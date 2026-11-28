@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
-import { healthApi } from '@/services/api';
+import { useEffect } from 'react';
 import type { HealthResponse } from '@/types/api';
-import { useSettingsStore } from '@/stores/settingsStore';
+import {
+  useHealthStore,
+  EXPECTED_CONTRACT_VERSION,
+  type BackendStatus,
+} from '@/stores/healthStore';
 
-export type BackendStatus = 'checking' | 'online' | 'offline';
+export { EXPECTED_CONTRACT_VERSION, type BackendStatus };
 
 /** 后端 `/health` 里各组件状态的自有字段（service/status 之外的部件）。 */
 export type BackendComponent = 'mongodb' | 'llm' | 'ffmpeg' | 'hyperframes' | 'queue';
@@ -16,59 +19,19 @@ export interface BackendHealthDetail {
   contractMismatch: boolean;
 }
 
-/** 前端实现的 AgentResult 合同版本（与后端 `/health.contract_version` 对齐）。 */
-export const EXPECTED_CONTRACT_VERSION = '2';
-
-// G5: 心跳轮询间隔（毫秒）——后端中途挂掉时前端能及时反映离线
-const POLL_INTERVAL_MS = 30_000;
-
 /**
- * 探测后端连接状态**与组件健康**：挂载时立即检查一次，随后每 30s 轮询一次（G5），
- * 让运行中后端离线也能被及时反映；apiBaseUrl 变化时重新探测。卸载时清除定时器。
- *
- * 为什么保留整份响应：`/health` 不只回 `status`——它还逐项报告 mongodb / llm /
- * ffmpeg / hyperframes / 队列积压。前端此前只读 `status`，等于把后端辛苦探测的
- * 组件信息全丢了（"连上了，但哪一部分不可用"看不见）。
+ * 探测后端连接状态**与组件健康**：底层由全局单例 `useHealthStore` 维护引用计数轮询（30s），
+ * 首页、侧栏、创作页与设置页共享同一份健康快照，切页不会重复探测或重置状态。
  */
 export function useBackendHealthDetail(): BackendHealthDetail {
-  const [state, setState] = useState<BackendHealthDetail>({
-    status: 'checking',
-    detail: null,
-    contractMismatch: false,
-  });
-  const apiBaseUrl = useSettingsStore((s) => s.apiBaseUrl);
+  const status = useHealthStore((s) => s.status);
+  const detail = useHealthStore((s) => s.detail);
+  const contractMismatch = useHealthStore((s) => s.contractMismatch);
+  const acquirePolling = useHealthStore((s) => s.acquirePolling);
 
-  useEffect(() => {
-    let alive = true;
-    let timer: ReturnType<typeof setInterval> | null = null;
+  useEffect(() => acquirePolling(), [acquirePolling]);
 
-    const check = () => {
-      healthApi
-        .check()
-        .then((data) => {
-          if (!alive) return;
-          const version = data?.contract_version;
-          setState({
-            status: 'online',
-            detail: data ?? null,
-            contractMismatch: Boolean(data) && version !== EXPECTED_CONTRACT_VERSION,
-          });
-        })
-        .catch(() => {
-          if (alive) setState({ status: 'offline', detail: null, contractMismatch: false });
-        });
-    };
-
-    check(); // 立即检查一次
-    timer = setInterval(check, POLL_INTERVAL_MS);
-
-    return () => {
-      alive = false;
-      if (timer) clearInterval(timer);
-    };
-  }, [apiBaseUrl]);
-
-  return state;
+  return { status, detail, contractMismatch };
 }
 
 /**
