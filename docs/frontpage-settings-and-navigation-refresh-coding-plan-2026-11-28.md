@@ -312,5 +312,9 @@ src/
 | WP-2.1 ~ WP-2.3 · Studio Editorial 首页、16:9 `ProjectCard`、独立 `/create` 启动台 | 已完成 | `2e8db3e` | `HomePage.test.tsx` + `CreatePage.test.tsx` + `splitScript` 26/26 passed |
 | WP-3.1 ~ WP-3.2 · 快捷键冷启动与冲突检测 + 设置中心功能补齐 | 已完成 | `b08029e` | `PreferencesPanel.test.tsx` + `KeybindingEngine.test.ts` 17/17 passed |
 | WP-4.1 · 全局 `Ctrl+K` 命令面板与编辑器衔接 | 已完成 | `13e66f3` | `CommandPalette.test.tsx` + `EditorToolbar.test.tsx` 15/15 passed |
-| WP-5.1 · 外围业务页与错误边界文本迁入 `src/locales/` + 静态巡检脚本 | 已完成 | `0ee5d18`、`ea45a73` | `check-i18n` 455 keys 100% 对齐；`tsc --noEmit` 通过；**187 文件 / 1471 passed（5 skipped）**；`npm run build` 成功（`en-*.js` 独立 chunk） |
-| WP-5.2 ~ WP-5.4 · 其余深层控制台子页与编辑器/Agent 面板存量中文迁移 | 待续批 | — | 架构底座与巡检工具已就绪，可按模块分批平滑迁入 `src/locales/*.json` |
+| WP-5.1 · 外围业务页与错误边界文本迁入 `src/locales/` + 静态巡检脚本 | 已完成 | `0ee5d18`、`ea45a73`、`871e930` | `check-i18n` 455 keys 对齐；新增 `npm run check:i18n` |
+| WP-5.1b & WP-5.2a · 其余外围页面与 `features/settings/*` 面板全量外置 | 已完成 | `2b0b94b` | 23 文件 +538 keys（总 993 keys）；33 文件 / 237 passed |
+| WP-5.2b · 管理控制台 20 页（`pages/admin/*`）全量外置 | 已完成 | `19a4ee1` | 20 文件 +570 keys（总 1563 keys）；11 文件 / 95 passed |
+| WP-5.3 · 编辑器核心与素材/属性/时间线/预览/通用组件全量外置 | 已完成 | `a76a7cd` | 36 文件 +743 keys（总 2306 keys）；66 文件 / 439 passed |
+| WP-5.4 · Agent / Copilot / Supervisor / Task / Pipeline / Plan / GenUI / Plugins / 核心服务全量外置 | 已完成 | `4812a51` | 79 文件 +893 keys（总 3199 keys）；90 文件 / 825 passed |
+| WP-5.5 · 残余快捷键表 / HTTP 状态错误 / 嵌套模板收口与全量回归验收 | 已完成 | `97e4ab7` | 33 文件 +113 keys（**总 3,312 keys** 100% 对齐，全仓残留硬编码 UI 文本 0 处）；`tsc --noEmit` 通过；**187 文件 / 1471 passed（5 skipped）**；`npm run build` 成功（`dist/assets/en-BmIBLrsr.js` 独立异步 chunk 136.76 kB / gzip 57.11 kB） |
