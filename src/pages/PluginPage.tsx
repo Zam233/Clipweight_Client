@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from '@tanstack/react-router';
+import { useTranslation } from 'react-i18next';
 import { StandardLayout } from '@/layouts/StandardLayout';
 import { Button } from '@/components/ui';
 import { Puzzle, ShieldAlert } from 'lucide-react';
@@ -15,6 +16,7 @@ import { usePluginSlots } from '@/features/plugins/usePluginSlots';
 import { usableContributions } from '@/features/plugins/slots';
 
 export function PluginPage() {
+  const { t } = useTranslation();
   const { pageId = '' } = useParams({ strict: false }) as { pageId?: string };
   const navigate = useNavigate();
   const rawPages = usePluginSlots('page');
@@ -39,15 +41,13 @@ export function PluginPage() {
     (page?.payload as { admin_only?: unknown } | undefined)?.admin_only === true;
   if (page && declaredAdminOnly && !isAdmin) {
     return (
-      <StandardLayout title="插件页面">
+      <StandardLayout title={t('pluginPage.title')}>
         <div className="max-w-2xl mx-auto py-16 text-center space-y-3">
           <ShieldAlert className="w-8 h-8 mx-auto text-on-surface-variant/60" />
-          <p className="text-body text-on-surface">该插件页面仅管理员可访问。</p>
-          <p className="text-label-sm text-on-surface-variant">
-            插件作者将该页面声明为 admin_only。如需访问，请联系管理员调整角色。
-          </p>
+          <p className="text-body text-on-surface">{t('pluginPage.adminOnly')}</p>
+          <p className="text-label-sm text-on-surface-variant">{t('pluginPage.adminOnlyDesc')}</p>
           <Button size="sm" variant="outline" onClick={() => navigate({ to: '/' })}>
-            返回首页
+            {t('common.backHome')}
           </Button>
         </div>
       </StandardLayout>
@@ -56,15 +56,13 @@ export function PluginPage() {
 
   if (!page) {
     return (
-      <StandardLayout title="插件页面">
+      <StandardLayout title={t('pluginPage.title')}>
         <div className="max-w-2xl mx-auto py-16 text-center space-y-3">
           <Puzzle className="w-8 h-8 mx-auto text-on-surface-variant/60" />
-          <p className="text-body text-on-surface">插件页面不存在或已被禁用。</p>
-          <p className="text-label-sm text-on-surface-variant">
-            若插件刚被启用/禁用，请稍候数秒后重试（贡献列表有 30 秒缓存）。
-          </p>
+          <p className="text-body text-on-surface">{t('pluginPage.notFound')}</p>
+          <p className="text-label-sm text-on-surface-variant">{t('pluginPage.notFoundDesc')}</p>
           <Button size="sm" variant="outline" onClick={() => navigate({ to: '/' })}>
-            返回首页
+            {t('common.backHome')}
           </Button>
         </div>
       </StandardLayout>
@@ -83,7 +81,7 @@ export function PluginPage() {
             contributionId={page.id}
           />
         ) : (
-          <p className="text-body-sm text-on-surface-variant">该插件页面未提供布局内容。</p>
+          <p className="text-body-sm text-on-surface-variant">{t('pluginPage.noLayout')}</p>
         )}
       </div>
     </StandardLayout>

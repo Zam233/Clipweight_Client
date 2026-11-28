@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { useTranslation } from 'react-i18next';
 import { InsideAppShellContext } from '@/layouts/AppShellLayout';
 import { projectApi } from '@/services/api';
 import { ProjectCard, type ProjectCardData } from '@/components/shared/ProjectCard';
@@ -19,6 +20,7 @@ const GRADIENTS: [string, string][] = [
 
 /* ── page ──────────────────────────────────────────────── */
 export function ProjectsPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const insideAppShell = useContext(InsideAppShellContext);
 
@@ -295,10 +297,10 @@ export function ProjectsPage() {
           <Film className="w-5 h-5 text-on-primary-container" />
         </div>
         <div className="leading-tight">
-          <p className="text-title-sm font-bold text-on-surface tracking-tight">我的项目</p>
-          <p className="font-mono text-caption text-on-surface-variant tracking-[0.18em]">MY PROJECTS</p>
+          <p className="text-title-sm font-bold text-on-surface tracking-tight">{t('projects.title')}</p>
+          <p className="font-mono text-caption text-on-surface-variant tracking-[0.18em]">{t('projects.subtitle')}</p>
         </div>
-        <Badge variant="default" className="ml-2">{filtered.length} 个项目</Badge>
+        <Badge variant="default" className="ml-2">{t('projects.count', { count: filtered.length })}</Badge>
         {/* A2: 回收站切换 */}
         <button onClick={handleToggleTrash}
           className={`ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-cw-sm text-label-sm transition-colors cursor-pointer ${
@@ -307,13 +309,13 @@ export function ProjectsPage() {
               : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
           }`}>
           {showTrash ? <ChevronLeft className="w-3.5 h-3.5" /> : <Trash2 className="w-3.5 h-3.5" />}
-          {showTrash ? '返回项目' : '回收站'}
+          {showTrash ? t('projects.backToProjects') : t('projects.trash')}
         </button>
         {!insideAppShell && (
           <button onClick={() => navigate({ to: '/' })}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-cw-sm text-label-sm text-on-surface-variant
               hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer">
-            返回主页
+            {t('common.backHome')}
           </button>
         )}
       </header>
@@ -321,11 +323,11 @@ export function ProjectsPage() {
       <div className="max-w-[1200px] mx-auto px-8 pb-10 flex gap-6">
         {/* ── folder sidebar ── */}
         <aside className="w-48 shrink-0 hidden md:block">
-          <p className="font-mono text-label-sm tracking-[0.2em] text-on-surface-variant uppercase mb-3">文件夹</p>
+          <p className="font-mono text-label-sm tracking-[0.2em] text-on-surface-variant uppercase mb-3">{t('projects.folders')}</p>
           <nav className="flex flex-col gap-0.5">
-            <FolderSidebarItem label="全部" active={selectedFolder === null}
+            <FolderSidebarItem label={t('projects.folderAll')} active={selectedFolder === null}
               onClick={() => setSelectedFolder(null)} count={projects.length} />
-            <FolderSidebarItem label="未分组" active={selectedFolder === ''}
+            <FolderSidebarItem label={t('projects.folderUnfiled')} active={selectedFolder === ''}
               onClick={() => setSelectedFolder('')} count={projects.filter((p) => !p.folder).length} />
             {folders.map((f) => (
               <FolderSidebarItem key={f} label={f} active={selectedFolder === f}

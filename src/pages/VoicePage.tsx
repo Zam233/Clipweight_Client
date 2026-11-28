@@ -1,5 +1,6 @@
 import { memo, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { useTranslation } from 'react-i18next';
 import { InsideAppShellContext } from '@/layouts/AppShellLayout';
 import { useVoiceStore } from '@/stores/voiceStore';
 import { useProjectStore } from '@/stores/projectStore';
@@ -69,6 +70,7 @@ const ACCEPTED_TYPES = ['.wav', '.mp3', '.m4a', '.flac', '.ogg'];
 const MAX_SIZE = 10 * 1024 * 1024;
 
 export function VoicePage({ embedded = false, onSelect }: { embedded?: boolean; onSelect?: (v: VoiceRecord) => void } = {}) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const insideAppShell = useContext(InsideAppShellContext);
   const voices = useVoiceStore((s) => s.voices);
@@ -107,11 +109,11 @@ export function VoicePage({ embedded = false, onSelect }: { embedded?: boolean; 
       {embedded ? (
         <div className="flex items-center justify-between px-5 py-3 border-b border-outline-variant/25 shrink-0">
           <div>
-            <h2 className="text-title-sm font-bold text-on-surface">音色库</h2>
-            <p className="text-caption text-on-surface-variant">选择或克隆配音音色</p>
+            <h2 className="text-title-sm font-bold text-on-surface">{t('voice.title')}</h2>
+            <p className="text-caption text-on-surface-variant">{t('voice.embeddedDesc')}</p>
           </div>
           <Button size="sm" onClick={() => setCloneOpen(true)}>
-            <Plus className="w-3.5 h-3.5" /> 克隆新音色
+            <Plus className="w-3.5 h-3.5" /> {t('voice.cloneNew')}
           </Button>
         </div>
       ) : (
@@ -120,19 +122,19 @@ export function VoicePage({ embedded = false, onSelect }: { embedded?: boolean; 
             {!insideAppShell && (
               <button onClick={() => navigate({ to: '/' })}
                 className="text-label-sm text-on-surface-variant hover:text-primary transition-colors mb-4 cursor-pointer">
-                ← 返回工作台
+                ← {t('common.backWorkspace')}
               </button>
             )}
             <div className="flex items-end justify-between flex-wrap gap-4">
               <div>
-                <p className="font-mono text-label-sm tracking-[0.3em] text-primary uppercase mb-1.5">Voice Clone</p>
-                <h1 className="font-display text-[34px] font-bold text-on-surface leading-tight">音色库</h1>
-                <p className="text-body text-on-surface-variant mt-1.5 max-w-[520px]">
-                  上传人声样本克隆专属音色，用于视频配音与语音合成。
+                <p className="font-mono text-label-sm tracking-[0.22em] text-primary uppercase mb-1">{t('voice.kicker')}</p>
+                <h1 className="font-display text-headline font-bold text-on-surface tracking-tight">{t('voice.title')}</h1>
+                <p className="text-body-sm text-on-surface-variant mt-1 max-w-[520px]">
+                  {t('voice.desc')}
                 </p>
               </div>
               <Button onClick={() => setCloneOpen(true)}>
-                <Plus className="w-4 h-4" /> 克隆新音色
+                <Plus className="w-4 h-4" /> {t('voice.cloneNew')}
               </Button>
             </div>
           </div>

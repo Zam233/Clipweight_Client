@@ -1,5 +1,6 @@
 import { useContext, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { useTranslation } from 'react-i18next';
 import { StandardLayout } from '@/layouts/StandardLayout';
 import { InsideAppShellContext } from '@/layouts/AppShellLayout';
 import {
@@ -62,6 +63,7 @@ const CONCEPTS = [
  * workflow walkthrough, and core concepts. Doubles as the Ctrl+/ cheat sheet.
  */
 export function HelpPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const insideAppShell = useContext(InsideAppShellContext);
   const [query, setQuery] = useState('');
@@ -76,11 +78,11 @@ export function HelpPage() {
   })).filter((g) => g.items.length > 0);
 
   return (
-    <StandardLayout title="帮助与教程">
+    <StandardLayout title={t('help.title')}>
       {!insideAppShell && (
         <button onClick={() => navigate({ to: '/' })}
           className="flex items-center gap-1.5 text-label-sm text-on-surface-variant hover:text-primary transition-colors mb-6 cursor-pointer">
-          <ArrowLeft className="w-3.5 h-3.5" /> 返回工作台
+          <ArrowLeft className="w-3.5 h-3.5" /> {t('common.backWorkspace')}
         </button>
       )}
 
@@ -89,14 +91,14 @@ export function HelpPage() {
         <section className="col-span-12 lg:col-span-7">
           <div className="flex items-center justify-between mb-4">
             <h2 className="flex items-center gap-2 text-title font-semibold text-on-surface">
-              <Keyboard className="w-5 h-5 text-primary" /> 快捷键
+              <Keyboard className="w-5 h-5 text-primary" /> {t('help.shortcutsTitle')}
             </h2>
             <div className="flex items-center gap-2 bg-surface-container rounded-cw-sm px-3 py-1.5 border border-outline-variant/30 focus-within:border-primary transition-colors">
               <Search className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索快捷键…"
+                placeholder={t('help.searchShortcuts')}
                 className="bg-transparent outline-none text-body-sm text-on-surface placeholder:text-on-surface-variant/50 w-36"
               />
             </div>

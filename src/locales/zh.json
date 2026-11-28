@@ -423,6 +423,63 @@
   "errors": {
     "notFoundCode": "404",
     "notFoundMsg": "页面不存在或已被移动",
-    "invalidProjectLink": "项目链接无效"
+    "invalidProjectLink": "项目链接无效",
+    "routeFailedTitle": "此页面渲染失败",
+    "routeFailedDesc": "该页面遇到了未预期的错误。你可以重试渲染，或返回工作台继续其他操作。",
+    "retryRender": "重试渲染",
+    "renderInterrupted": "界面渲染中断",
+    "renderInterruptedDesc": "编辑器遇到了一个未预期的错误。时间线保存在后端项目中——请先保存（Ctrl+S）再刷新；未保存的改动可能丢失。",
+    "regionFailed": "「{{region}}」这块没渲染出来",
+    "regionFailedDesc": "其余面板不受影响（点别的标签即可继续）。这条崩溃已自动上报后端。",
+    "componentStack": "崩溃位置（组件栈）",
+    "reloadPage": "重新加载",
+    "copyDetails": "复制详情",
+    "copied": "已复制"
+  },
+  "projects": {
+    "title": "我的项目",
+    "subtitle": "MY PROJECTS",
+    "count": "{{count}} 个项目",
+    "trash": "回收站",
+    "backToProjects": "返回项目",
+    "folders": "文件夹",
+    "folderAll": "全部",
+    "folderUnfiled": "未分组",
+    "newFolder": "新建文件夹",
+    "newFolderPlaceholder": "文件夹名…",
+    "searchPlaceholder": "搜索项目…",
+    "sortAria": "排序方式",
+    "sortUpdated": "最近编辑",
+    "sortName": "名称",
+    "trashDesc": "回收站 — 删除的项目可在此恢复或永久清除",
+    "trashEmpty": "回收站为空",
+    "restore": "恢复",
+    "purge": "永久删除",
+    "emptyAll": "还没有任何项目",
+    "emptyFiltered": "没有匹配的项目",
+    "backToCreate": "返回主页创建项目",
+    "offlineError": "后端未连接，无法加载项目",
+    "trashOfflineError": "后端未连接，无法加载回收站"
+  },
+  "voice": {
+    "kicker": "VOICE CLONE",
+    "title": "音色库",
+    "desc": "上传人声样本克隆专属音色，用于视频配音与语音合成。",
+    "embeddedDesc": "选择或克隆配音音色",
+    "cloneNew": "克隆新音色"
+  },
+  "help": {
+    "title": "帮助与教程",
+    "shortcutsTitle": "快捷键",
+    "searchShortcuts": "搜索快捷键…",
+    "conceptsTitle": "核心概念"
+  },
+  "pluginPage": {
+    "title": "插件页面",
+    "adminOnly": "该插件页面仅管理员可访问。",
+    "adminOnlyDesc": "插件作者将该页面声明为 admin_only。如需访问，请联系管理员调整角色。",
+    "notFound": "插件页面不存在或已被禁用。",
+    "notFoundDesc": "若插件刚被启用/禁用，请稍候数秒后重试（贡献列表有 30 秒缓存）。",
+    "noLayout": "该插件页面未提供布局内容。"
   }
 }

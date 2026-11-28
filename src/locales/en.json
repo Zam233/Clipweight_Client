@@ -423,6 +423,63 @@
   "errors": {
     "notFoundCode": "404",
     "notFoundMsg": "Page not found or moved",
-    "invalidProjectLink": "Invalid project link"
+    "invalidProjectLink": "Invalid project link",
+    "routeFailedTitle": "Page failed to render",
+    "routeFailedDesc": "An unexpected error occurred on this page. You can retry rendering or return to the workspace.",
+    "retryRender": "Retry Render",
+    "renderInterrupted": "Render Interrupted",
+    "renderInterruptedDesc": "The editor encountered an unexpected error. Your timeline is saved on the backend—save (Ctrl+S) before reloading to avoid losing unsaved edits.",
+    "regionFailed": "Panel \"{{region}}\" failed to render",
+    "regionFailedDesc": "Other panels remain usable. This crash has been reported to the backend.",
+    "componentStack": "Crash Location (Component Stack)",
+    "reloadPage": "Reload",
+    "copyDetails": "Copy Details",
+    "copied": "Copied"
+  },
+  "projects": {
+    "title": "Projects",
+    "subtitle": "MY PROJECTS",
+    "count": "{{count}} projects",
+    "trash": "Trash",
+    "backToProjects": "Back to Projects",
+    "folders": "Folders",
+    "folderAll": "All",
+    "folderUnfiled": "Unfiled",
+    "newFolder": "New Folder",
+    "newFolderPlaceholder": "Folder name…",
+    "searchPlaceholder": "Search projects…",
+    "sortAria": "Sort by",
+    "sortUpdated": "Recently Edited",
+    "sortName": "Name",
+    "trashDesc": "Trash — restore deleted projects or purge permanently",
+    "trashEmpty": "Trash is empty",
+    "restore": "Restore",
+    "purge": "Delete Permanently",
+    "emptyAll": "No projects yet",
+    "emptyFiltered": "No matching projects",
+    "backToCreate": "Go Home to Create",
+    "offlineError": "Backend offline; unable to load projects",
+    "trashOfflineError": "Backend offline; unable to load trash"
+  },
+  "voice": {
+    "kicker": "VOICE CLONE",
+    "title": "Voice Library",
+    "desc": "Upload vocal samples to clone custom voices for narration and TTS dubbing.",
+    "embeddedDesc": "Select or clone a dubbing voice",
+    "cloneNew": "Clone New Voice"
+  },
+  "help": {
+    "title": "Help & Guide",
+    "shortcutsTitle": "Keyboard Shortcuts",
+    "searchShortcuts": "Search shortcuts…",
+    "conceptsTitle": "Core Concepts"
+  },
+  "pluginPage": {
+    "title": "Plugin Page",
+    "adminOnly": "This plugin page is restricted to administrators.",
+    "adminOnlyDesc": "The plugin author marked this page as admin_only.",
+    "notFound": "Plugin page does not exist or is disabled.",
+    "notFoundDesc": "If you just toggled this plugin, wait a few seconds and retry (30s contribution cache).",
+    "noLayout": "This plugin page did not provide any layout content."
   }
 }
