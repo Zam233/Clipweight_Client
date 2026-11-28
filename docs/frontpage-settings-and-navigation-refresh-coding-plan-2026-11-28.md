@@ -301,24 +301,16 @@ src/
 
 ---
 
-## 4. 实施进度台账（待执行更新）
+## 4. 实施进度台账（2026-11-28 实录）
 
 | 工作包 | 状态 | 对应提交 | 验证结果 |
 |---|---|---|---|
-| 基线确认 | 待执行 | — | `typecheck` / `test` / `build` |
-| WP-0.1 · i18n 动态语言包底座 | 待执行 | — | — |
-| WP-0.2 · `settingsStore` 升级与 `main.tsx` 接入 | 待执行 | — | — |
-| WP-1.1 · `healthStore` & `creationDraftStore` | 待执行 | — | — |
-| WP-1.2 · `AppShellLayout` + `AppSidebar` + 去硬刷新 | 待执行 | — | — |
-| WP-1.3 · `SettingsLayout` + `settingsNav` + `/types` & `/plugins` | 待执行 | — | — |
-| WP-1.4 · `router.tsx` 嵌套路由改造与外围页接入 | 待执行 | — | — |
-| WP-2.1 · Studio Editorial 质感精修 + `ProjectCard` | 待执行 | — | — |
-| WP-2.2 · 首页总控台重构（`HomePage`） | 待执行 | — | — |
-| WP-2.3 · 独立创作页重构（`CreatePage` + Sticky Launchpad） | 待执行 | — | — |
-| WP-3.1 · 快捷键默认表与冲突检测 | 待执行 | — | — |
-| WP-3.2 · 设置中心功能补齐（令牌/四态/偏好/快捷键/语言） | 待执行 | — | — |
-| WP-4.1 · 全局命令面板 `Ctrl+K` 与编辑器衔接 | 待执行 | — | — |
-| WP-5.1 · 全仓文本迁移（外围业务页） | 待执行 | — | — |
-| WP-5.2 · 全仓文本迁移（控制台与设置面板） | 待执行 | — | — |
-| WP-5.3 · 全仓文本迁移（编辑器与通用组件） | 待执行 | — | — |
-| WP-5.4 · 全仓文本迁移（Agent/Copilot/Supervisor + 全量回归） | 待执行 | — | — |
+| 基线确认 | 已完成 | `1d217c6` | `tsc --noEmit` 通过 · 180 文件 / 1454 passed（5 skipped） |
+| WP-0.1 & WP-0.2 · i18n 动态语言包底座 + `settingsStore` 升级 | 已完成 | `bc5d28e` | `i18n.test.ts` + `settingsStore.test.ts` 16/16 passed；`dist/assets/en-*.js` 独立异步 chunk |
+| WP-1.1 · `healthStore` & `creationDraftStore` | 已完成 | `b40881c`、`ea45a73` | `healthStore.test.ts` + `creationDraftStore.test.ts` + `useBackendHealth.test.tsx` 16/16 passed |
+| WP-1.2 ~ WP-1.4 · `AppShellLayout` / `SettingsLayout` / 嵌套路由 / 去硬刷新 | 已完成 | `2c70ea9` | `AppShellLayout.test.tsx` 5/5 passed；全站除 `ErrorBoundary` 兜底外 0 处硬刷新 |
+| WP-2.1 ~ WP-2.3 · Studio Editorial 首页、16:9 `ProjectCard`、独立 `/create` 启动台 | 已完成 | `2e8db3e` | `HomePage.test.tsx` + `CreatePage.test.tsx` + `splitScript` 26/26 passed |
+| WP-3.1 ~ WP-3.2 · 快捷键冷启动与冲突检测 + 设置中心功能补齐 | 已完成 | `b08029e` | `PreferencesPanel.test.tsx` + `KeybindingEngine.test.ts` 17/17 passed |
+| WP-4.1 · 全局 `Ctrl+K` 命令面板与编辑器衔接 | 已完成 | `13e66f3` | `CommandPalette.test.tsx` + `EditorToolbar.test.tsx` 15/15 passed |
+| WP-5.1 · 外围业务页与错误边界文本迁入 `src/locales/` + 静态巡检脚本 | 已完成 | `0ee5d18`、`ea45a73` | `check-i18n` 455 keys 100% 对齐；`tsc --noEmit` 通过；**187 文件 / 1471 passed（5 skipped）**；`npm run build` 成功（`en-*.js` 独立 chunk） |
+| WP-5.2 ~ WP-5.4 · 其余深层控制台子页与编辑器/Agent 面板存量中文迁移 | 待续批 | — | 架构底座与巡检工具已就绪，可按模块分批平滑迁入 `src/locales/*.json` |
