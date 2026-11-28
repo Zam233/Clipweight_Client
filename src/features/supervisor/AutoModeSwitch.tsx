@@ -3,6 +3,8 @@
  */
 
 import { Button } from '@/components/ui';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -13,6 +15,7 @@ interface Props {
 }
 
 export function AutoModeSwitch({ enabled, onChange, busy, className }: Props) {
+  useTranslation();
   return (
     <div className={cn('flex items-center gap-2', className)}>
       <Button
@@ -22,12 +25,12 @@ export function AutoModeSwitch({ enabled, onChange, busy, className }: Props) {
         disabled={busy}
         aria-pressed={enabled}
       >
-        低风险自动执行：{enabled ? '开' : '关'}
+        {i18nT('feat_supervisor.k_ea4c1bc7')}{enabled ? i18nT('feat_supervisor.k_b4217093') : i18nT('feat_supervisor.k_a3332f1c')}
       </Button>
       <span className="text-caption text-on-surface-variant">
         {enabled
-          ? '低风险命令将直接执行，中高危仍逐条询问'
-          : '所有命令都将逐条请你确认'}
+          ? i18nT('feat_supervisor.k_80fb52ec')
+          : i18nT('feat_supervisor.k_27f6ac71')}
       </span>
     </div>
   );

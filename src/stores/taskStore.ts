@@ -10,6 +10,7 @@
  */
 
 import { create } from 'zustand';
+import { t as i18nT } from '@/i18n';
 
 import { taskApi } from '@/services/api/task';
 // 复用同一份任务事件规整（含 causation_id 等 trace 信封字段），避免 hydration 丢线索
@@ -415,7 +416,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       set({ error: '' });
       const res = await taskApi.resume(taskId);   // resume = 从当前检查点开跑
       if (res?.refused) {
-        set({ error: res.message || '任务已结束，无法开始' });
+        set({ error: res.message || i18nT('runtime.k_428de392') });
         return;
       }
       await get().load(taskId);
@@ -439,7 +440,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       // PRD B11：终态任务被后端拒绝（409 → refused）。这不是"网络错误"，
       // 而是明确结论——如实写进 error 让工具条/运行页都能显示，并且不重载状态。
       if (res?.refused) {
-        set({ error: res.message || '任务已结束，无法继续' });
+        set({ error: res.message || i18nT('runtime.k_5a254e83') });
         return;
       }
       await get().load(taskId);

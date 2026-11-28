@@ -10,6 +10,8 @@
  */
 
 import { AlertTriangle, Check, Loader2, Play, SkipForward, X } from 'lucide-react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 import { Badge, Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -26,6 +28,7 @@ interface Props {
 }
 
 function StepIcon({ step }: { step: PlanStep }) {
+  useTranslation();
   switch (step.status) {
     case 'done':
       return <Check className="w-3.5 h-3.5 text-success" />;
@@ -53,12 +56,12 @@ function estimateOf(plan: Plan): { known: boolean; total: number } {
 }
 
 export function PlanPanel({ task, busy, onStart, onReplan, className }: Props) {
+  useTranslation();
   const plan = task.plan;
   if (!plan) {
     return (
       <p className="text-caption text-on-surface-variant py-4">
-        还没有计划。点「生成计划」让主 Agent 先想一遍要做什么。
-      </p>
+        {i18nT('feat_task.k_3872a49a')} </p>
     );
   }
   const est = estimateOf(plan);
@@ -69,21 +72,20 @@ export function PlanPanel({ task, busy, onStart, onReplan, className }: Props) {
   return (
     <section
       className={cn('space-y-3', className)}
-      aria-label={hypothesis ? '初始假设' : '执行计划'}
+      aria-label={hypothesis ? i18nT('feat_task.k_4e33eec4') : i18nT('feat_task.k_822376cc')}
       data-hypothesis={hypothesis ? 'true' : 'false'}
     >
       <header className="flex items-center gap-2 flex-wrap">
         <h3 className="text-body-sm font-semibold text-on-surface">
-          {hypothesis ? '初始假设' : '计划'}（{plan.steps.length} 步）
-        </h3>
+          {hypothesis ? i18nT('feat_task.k_4e33eec4') : i18nT('feat_task.k_c17bb5de')}（{plan.steps.length} {i18nT('feat_task.k_9dc953da')} </h3>
         <Badge variant={hypothesis ? 'info' : 'default'}>
-          {hypothesis ? '仅供参考，不是执行进度' : `计划 v${plan.version}`}
+          {hypothesis ? i18nT('feat_task.k_4b8d57c4') : i18nT('feat_task.k_fe584c0e', { v0: plan.version })}
         </Badge>
-        {plan.version > 1 && <Badge variant="info">已改过 {plan.version - 1} 次</Badge>}
+        {plan.version > 1 && <Badge variant="info">{i18nT('feat_task.k_5598a7a0')} {plan.version - 1} {i18nT('feat_copilot.k_5e5b8169')}</Badge>}
         <span className="text-caption text-on-surface-variant ml-auto">
           {est.known
-            ? `${hypothesis ? '假设' : '预估'}成本 ${moneyText(est.total)}`
-            : '未配置模型单价，只能统计 token'}
+            ? `${hypothesis ? i18nT('feat_task.k_13c308cf') : i18nT('feat_task.k_545d6d31')}成本 ${moneyText(est.total)}`
+            : i18nT('feat_task.k_697bb9e1')}
         </span>
       </header>
 
@@ -92,9 +94,7 @@ export function PlanPanel({ task, busy, onStart, onReplan, className }: Props) {
           className="text-caption text-on-surface-variant rounded-cw-sm bg-surface-container px-2.5 py-2"
           data-testid="plan-hypothesis-note"
         >
-          主 agent 会边做边判断：实际步骤由现场情况决定，可能不按这里走。
-          想看真实发生了什么，请对照执行日志与子 agent 运行记录。
-        </p>
+          {i18nT('feat_task.k_6ae29038')} </p>
       )}
 
       {plan.rationale && (
@@ -118,7 +118,7 @@ export function PlanPanel({ task, busy, onStart, onReplan, className }: Props) {
                 <span className="text-body-sm text-on-surface">{stepLabel(step)}</span>
                 <Badge variant="default">{KIND_CN[step.kind] ?? step.kind}</Badge>
                 {hypothesis && step.status === 'pending' ? (
-                  <Badge variant="default">设想</Badge>
+                  <Badge variant="default">{i18nT('feat_task.k_b4642779')}</Badge>
                 ) : (
                   <Badge
                     variant={
@@ -134,8 +134,7 @@ export function PlanPanel({ task, busy, onStart, onReplan, className }: Props) {
                 )}
                 {step.attempt > 1 && (
                   <span className="text-caption text-on-surface-variant">
-                    第 {step.attempt} 次
-                  </span>
+                    {i18nT('feat_supervisor.k_dae828fe')} {step.attempt} {i18nT('feat_copilot.k_5e5b8169')} </span>
                 )}
               </div>
               {step.why && (
@@ -167,14 +166,12 @@ export function PlanPanel({ task, busy, onStart, onReplan, className }: Props) {
           disabled={busy || started || task.status === 'cancelled'}
         >
           <Play className="w-3.5 h-3.5 mr-1" />
-          {started ? '已开始' : hypothesis ? '开始（按现场推进）' : '按计划执行'}
+          {started ? i18nT('feat_task.k_6b9afe62') : hypothesis ? i18nT('feat_task.k_5a976124') : i18nT('feat_task.k_39e53435')}
         </Button>
         <Button size="sm" variant="outline" onClick={onReplan} disabled={busy || started}>
-          重新规划
-        </Button>
+          {i18nT('feat_task.k_c4a314cf')} </Button>
         <span className="text-caption text-on-surface-variant">
-          只在点开始之后才会真的花钱
-        </span>
+          {i18nT('feat_task.k_ab7d0641')} </span>
       </div>
     </section>
   );

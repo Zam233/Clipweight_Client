@@ -6,6 +6,7 @@
  */
 
 import { getApiClient } from './client';
+import { t as i18nT } from '@/i18n';
 import { apiBase } from './sse';
 import type {
   CreateTaskBody,
@@ -97,7 +98,7 @@ export const taskApi = {
           resumed: false,
           refused: true,
           reason: d.reason ?? 'task_terminal',
-          message: d.message ?? '任务已结束，无法继续',
+          message: d.message ?? i18nT('runtime.k_5a254e83'),
           terminalStatus: d.status,
         };
       }

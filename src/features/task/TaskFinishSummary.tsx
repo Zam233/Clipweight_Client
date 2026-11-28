@@ -12,6 +12,8 @@
  */
 
 import { cn } from '@/lib/utils';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { asText } from '@/lib/render';
 import type { BudgetEscrow, Closeout, TaskFinish, TaskStatus, TerminalReason } from '@/types/task';
 
@@ -31,6 +33,7 @@ interface Props {
 export function TaskFinishSummary({
   status, finish, className, terminalReason, blockerCode, closeout, escrow,
 }: Props) {
+  useTranslation();
   const reason = finish?.reason || '';
   const completed = finish?.completed ?? [];
   const unfinished = finish?.unfinished ?? [];
@@ -46,8 +49,7 @@ export function TaskFinishSummary({
         data-testid="task-finish-summary"
       >
         <p className="text-caption text-on-surface-variant/70">
-          任务已结束，但该任务没有保存收尾详情。
-        </p>
+          {i18nT('feat_task.k_77d6e2f0')} </p>
       </div>
     );
   }
@@ -63,7 +65,7 @@ export function TaskFinishSummary({
       data-reason={reason}
     >
       <p className="mb-1 flex flex-wrap items-baseline gap-2 text-label-sm">
-        <span className={bad ? 'text-error' : 'text-on-surface'}>结束原因</span>
+        <span className={bad ? 'text-error' : 'text-on-surface'}>{i18nT('feat_task.k_23b3518f')}</span>
         <span
           className={cn('font-medium', bad ? 'text-error' : 'text-on-surface')}
           data-testid="finish-reason"
@@ -72,7 +74,7 @@ export function TaskFinishSummary({
         </span>
         {!known && reason ? (
           <span className="text-caption text-on-surface-variant/60">
-            新终态（待适配）：{reason}
+            {i18nT('feat_task.k_54e00ed5')}{reason}
           </span>
         ) : null}
       </p>
@@ -80,31 +82,26 @@ export function TaskFinishSummary({
       {closeoutMode && (
         <p className="mb-1 text-caption text-on-surface-variant/80"
           data-testid="finish-closeout">
-          跑满了运行上限（第 {closeout?.trigger_round ?? 0} 轮），已切到收口模式
-          {closeout?.deliverable_status === 'delivered'
-            ? '并交付了收尾报告'
+          {i18nT('feat_task.k_38f62fa9')} {closeout?.trigger_round ?? 0} {i18nT('feat_task.k_b055b868')} {closeout?.deliverable_status === 'delivered'
+            ? i18nT('feat_task.k_be2d9177')
             : closeout?.deliverable_status === 'partial'
-              ? '，收尾报告只写出一部分'
-              : '，但收尾报告没有落盘'}。
-          {closeout?.report_path ? `报告位置：${closeout.report_path}` : ''}
+              ? i18nT('feat_task.k_eab3436c')
+              : i18nT('feat_task.k_67fbb1d1')}。
+          {closeout?.report_path ? i18nT('feat_task.k_d09128d5', { v0: closeout.report_path }) : ''}
         </p>
       )}
 
       {escrow && escrow.state !== 'disabled' && (
         <p className="mb-1 text-caption text-on-surface-variant/80"
           data-testid="finish-escrow">
-          质量预算预留 ${escrow.reserve_usd.toFixed(4)}：主 agent 用了
-          ${escrow.main_spent_usd.toFixed(4)}，质量阶段用了
-          ${escrow.quality_spent_usd.toFixed(4)}，未使用释放
-          ${escrow.released_usd.toFixed(4)}（预留不回流主 agent）
-        </p>
+          {i18nT('feat_task.k_2056b858')}{escrow.reserve_usd.toFixed(4)}{i18nT('feat_task.k_135fb408')}{escrow.main_spent_usd.toFixed(4)}{i18nT('feat_task.k_c3650dda')}{escrow.quality_spent_usd.toFixed(4)}{i18nT('feat_task.k_4564756e')}{escrow.released_usd.toFixed(4)}{i18nT('feat_task.k_3e13d069')} </p>
       )}
 
       {reasonEnum && reasonEnum !== 'achieved' && (
         <p className="mb-1 text-caption text-on-surface-variant/60"
           data-testid="finish-terminal-reason">
-          终态：{reasonEnum}
-          {blockerCode ? `（卡点：${blockerCode}）` : ''}
+          {i18nT('feat_task.k_6967133a')}{reasonEnum}
+          {blockerCode ? i18nT('feat_task.k_96766df9', { v0: blockerCode }) : ''}
         </p>
       )}
 
@@ -117,7 +114,7 @@ export function TaskFinishSummary({
 
       {completed.length > 0 && (
         <div className="mt-1">
-          <p className="text-caption text-on-surface-variant/70">已完成（{completed.length}）</p>
+          <p className="text-caption text-on-surface-variant/70">{i18nT('feat_task.k_b9d18907')}{completed.length}）</p>
           <ul className="mt-0.5 space-y-0.5" data-testid="finish-completed">
             {completed.map((item, i) => (
               <li key={`${item}-${i}`} className="text-caption text-primary">· {item}</li>
@@ -128,7 +125,7 @@ export function TaskFinishSummary({
 
       <div className="mt-1">
         <p className="text-caption text-on-surface-variant/70">
-          未完成（{unfinished.length}）
+          {i18nT('feat_task.k_45a1af04')}{unfinished.length}）
         </p>
         {unfinished.length > 0 ? (
           <ul className="mt-0.5 space-y-0.5" data-testid="finish-unfinished">
@@ -139,8 +136,7 @@ export function TaskFinishSummary({
         ) : (
           <p className="mt-0.5 text-caption text-on-surface-variant/60"
             data-testid="finish-unfinished-empty">
-            没有记录未完成事项
-          </p>
+            {i18nT('feat_task.k_b4ca2803')} </p>
         )}
       </div>
     </div>

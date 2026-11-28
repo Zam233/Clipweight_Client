@@ -14,6 +14,7 @@
  * - 返回结构化结果（拒绝/取消/成功/失败），调用方据此 toast / 回执，不把 403 当成功。
  */
 import { getApiClient } from '@/services/api';
+import { t as i18nT } from '@/i18n';
 import {
   authorizePluginCall,
   pluginCallNeedsConfirm,
@@ -64,7 +65,7 @@ function readableError(err: unknown): string {
   if (typeof detail === 'string' && detail.trim()) return detail;
   if (typeof e?.userMessage === 'string' && e.userMessage.trim()) return e.userMessage;
   if (typeof e?.message === 'string' && e.message.trim()) return e.message;
-  return '插件动作执行失败（后端不可达或被拒绝）';
+  return i18nT('feat_plugins.k_4d367ff1');
 }
 
 /**
@@ -81,7 +82,7 @@ export async function executePluginAction(
     return {
       ok: false,
       reason: 'missing_owner',
-      message: '插件动作缺少贡献归属（owner），已拒绝执行',
+      message: i18nT('feat_plugins.k_ebea0a6c'),
     };
   }
 
@@ -102,10 +103,10 @@ export async function executePluginAction(
     const label = options.label || endpoint;
     const confirmed =
       typeof window !== 'undefined' && typeof window.confirm === 'function'
-        ? window.confirm(`插件「${label}」请求执行操作：${endpoint}\n是否继续？`)
+        ? window.confirm(i18nT('feat_plugins.k_13f20e8b', { v0: label, v1: endpoint }))
         : false;
     if (!confirmed) {
-      return { ok: false, reason: 'cancelled', message: '用户取消，未发起请求' };
+      return { ok: false, reason: 'cancelled', message: i18nT('feat_plugins.k_f88c94b9') };
     }
   }
 
@@ -132,7 +133,7 @@ export function runPluginSlotAction(
 ): void {
   void executePluginAction(owner, spec, { contributionId, label }).then((result) => {
     if (!result.ok && result.reason !== 'cancelled') {
-      onError?.(result.message ?? '插件动作执行失败');
+      onError?.(result.message ?? i18nT('feat_plugins.k_7387a625'));
     }
   });
 }

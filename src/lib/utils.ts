@@ -1,4 +1,5 @@
 import { clsx, type ClassValue } from 'clsx';
+import { t as i18nT } from '@/i18n';
 import { twMerge } from 'tailwind-merge';
 import { formatTimecodeFromSeconds } from '@/lib/mediaTime';
 import type { ClipKind } from '@/types/timeline';
@@ -84,12 +85,12 @@ export function fmtDur(sec: number): string {
 export function relTime(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const min = Math.floor(diff / 60000);
-  if (min < 1) return '刚刚';
-  if (min < 60) return `${min} 分钟前`;
+  if (min < 1) return i18nT('feat_history.k_9e636642');
+  if (min < 60) return i18nT('feat_history.k_7de43be8', { v0: min });
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr} 小时前`;
+  if (hr < 24) return i18nT('feat_history.k_8ae6f191', { v0: hr });
   const day = Math.floor(hr / 24);
-  if (day < 7) return `${day} 天前`;
+  if (day < 7) return i18nT('feat_history.k_7eb3aff4', { v0: day });
   return new Date(iso).toLocaleDateString('zh-CN');
 }
 

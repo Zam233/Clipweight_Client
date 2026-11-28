@@ -1,3 +1,4 @@
+import { t as i18nT } from '@/i18n';
 /**
  * AgentResult v2 前端 decoder（X01a/X01b）。
  *
@@ -39,7 +40,7 @@ function isObj(v: unknown): v is Record<string, unknown> {
 
 export function decodeAgentResult(raw: unknown): DecodeResult<Record<string, unknown>> {
   if (!isObj(raw)) {
-    return { ok: false, error: 'AgentResult 不是对象', missing: [], invalid: [] };
+    return { ok: false, error: i18nT('runtime.k_36d929b3'), missing: [], invalid: [] };
   }
   const missing = REQUIRED.filter((k) => !(k in raw));
   const invalid: string[] = [];
@@ -78,7 +79,7 @@ export function decodeAgentResult(raw: unknown): DecodeResult<Record<string, unk
   if (missing.length || invalid.length) {
     return {
       ok: false,
-      error: `契约不符（missing=${missing.join(',') || '-'} invalid=${invalid.join(',') || '-'}）`,
+      error: i18nT('runtime.k_e8abec3c', { v0: missing.join(',') || '-', v1: invalid.join(',') || '-' }),
       missing,
       invalid,
     };

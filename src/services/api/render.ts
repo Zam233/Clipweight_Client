@@ -1,4 +1,5 @@
 import { getApiClient } from './client';
+import { t as i18nT } from '@/i18n';
 import { apiBase } from './sse';
 import type { RenderRequest, RenderProgress } from '@/types/api';
 
@@ -79,7 +80,7 @@ export const renderApi = {
   /** P0-10: 带凭据下载成片（/api 端点需 Authorization，改用 axios blob） */
   async downloadFile(filename: string, outputPath?: string): Promise<void> {
     const url = buildRenderDownloadUrl(outputPath, filename);
-    if (!url) throw new Error('无法确定下载路径');
+    if (!url) throw new Error(i18nT('runtime.k_6397b6d6'));
     const resp = await getApiClient().get(url, { responseType: 'blob', timeout: 600_000 });
     const blob = resp.data as Blob;
     const objectUrl = URL.createObjectURL(blob);

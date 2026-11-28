@@ -1,4 +1,5 @@
 import { getApiClient } from './client';
+import { t as i18nT } from '@/i18n';
 import { apiBase, fetchSseToken, withSseToken } from './sse';
 import type { RequirementsInitRequest, RequirementsChatRequest } from '@/types/api';
 import type { TaskEvent, TaskQuestionItem } from '@/types/task';
@@ -89,7 +90,7 @@ export const requirementsApi = {
         onChunk?.(chunk);
         if (chunk.type === 'error') {
           // 后端把流式异常转成 error 帧；不能静默返回 {}（否则 UI 会空转）。
-          const detail = typeof chunk.data === 'string' ? chunk.data : '对话处理失败';
+          const detail = typeof chunk.data === 'string' ? chunk.data : i18nT('runtime.k_c64ac5e1');
           throw new Error(detail);
         }
         if (chunk.type === 'result') { result = (chunk.data as Record<string, unknown>) ?? result; gotResult = true; }

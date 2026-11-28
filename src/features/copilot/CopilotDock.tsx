@@ -11,6 +11,8 @@
  * 不在此处重复订阅。
  */
 import React from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { RequirementsPane } from '@/features/agent/AgentPanel';
 import { WorkspaceMaterialsPanel } from '@/features/workspace/WorkspaceMaterialsPanel';
 import { CopilotTabBar } from './CopilotTabBar';
@@ -23,6 +25,7 @@ import { useCopilotStore } from '@/stores/copilotStore';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 function Placeholder({ title, hint }: { title: string; hint: string }) {
+  useTranslation();
   return (
     <div className="p-3 text-caption text-on-surface-variant">
       <p className="mb-1 text-label-sm text-on-surface">{title}</p>
@@ -32,6 +35,7 @@ function Placeholder({ title, hint }: { title: string; hint: string }) {
 }
 
 export function CopilotDock() {
+  useTranslation();
   const tabs = useCopilotStore((s) => s.tabs);
   const activeId = useCopilotStore((s) => s.activeId);
   const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
@@ -67,7 +71,7 @@ export function CopilotDock() {
       case 'artifact':
         return <CopilotArtifactTab path={String(active.payload?.path || '')} />;
       default:
-        return <Placeholder title={active?.title ?? '未选择'} hint="该标签暂未接入。" />;
+        return <Placeholder title={active?.title ?? i18nT('feat_copilot.k_53e2db70')} hint={i18nT('feat_copilot.k_8509f2bd')} />;
     }
   })();
 
@@ -77,7 +81,7 @@ export function CopilotDock() {
       <div className="min-h-0 flex-1 overflow-auto" data-testid="copilot-body">
         {/* 局部兜底：某个标签的数据形状炸了，只坏这一个面板，别把整个编辑器带走。
             key 用标签 id —— 切标签会重置错误状态，换一个面板就能继续工作。 */}
-        <ErrorBoundary key={active?.id ?? 'none'} region={active?.title ?? '副驾驶'}>
+        <ErrorBoundary key={active?.id ?? 'none'} region={active?.title ?? i18nT('feat_copilot.k_01ca44a1')}>
           {body}
         </ErrorBoundary>
       </div>

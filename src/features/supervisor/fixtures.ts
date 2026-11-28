@@ -12,6 +12,7 @@ import type {
   LedgerEntry,
   SubagentNode,
 } from '@/types/supervisor';
+import { t as i18nT } from '@/i18n';
 
 export const sampleLedgerEntries: LedgerEntry[] = [
   {
@@ -34,9 +35,9 @@ export const sampleLedgerEntries: LedgerEntry[] = [
     degradations: [
       {
         kind: 'material_placeholder',
-        detail: '素材源两次返回空结果，改用占位图',
+        get detail() { return i18nT('feat_supervisor.k_2f7428cd'); },
         scope: 'scene:3',
-        impact: '该段将出现占位图',
+        get impact() { return i18nT('feat_supervisor.k_e4ec4d7e'); },
       },
     ],
     warnings: ['素材源返回空'],
@@ -51,9 +52,9 @@ export const sampleLedgerEntries: LedgerEntry[] = [
     decision: 'fail',
     failure: {
       category: 'input_insufficient',
-      blocking_point: '第 3 段没有可用镜头，无法生成片段',
+      get blocking_point() { return i18nT('feat_supervisor.k_44067fcc'); },
       retryable: 'needs_upstream',
-      needs: [{ from_stage: 'structure', field: 'material_refs', why: '缺镜头引用' }],
+      needs: [{ from_stage: 'structure', field: 'material_refs', get why() { return i18nT('feat_supervisor.k_ff60035c'); } }],
     },
     degradations: [],
     warnings: [],
@@ -78,35 +79,34 @@ export const sampleAttribution: Attribution = {
   evidence_refs: ['le_material1'],
   confidence: 'high',
   unrepairable: true,
-  reason: '素材选材阶段出现资源缺失：素材源两次返回空结果，改用占位图（scene:3）',
+  get reason() { return i18nT('feat_supervisor.k_777da918'); },
   source: 'rule',
 };
 
 export const sampleDiagnosis: DiagnosisReport = {
-  conclusion:
-    '问题主要来自「素材选材」：素材源两次返回空结果，改用占位图（scene:3）。这是资源确实缺失，重试同一做法不会变好。',
+  get conclusion() { return i18nT('feat_supervisor.k_f1e3a3b3'); },
   problems: [
     {
       severity: 'error',
-      title: '第 3 段没有可用镜头，无法生成片段',
+      get title() { return i18nT('feat_supervisor.k_44067fcc'); },
       location: '',
       stage: 'edit',
       category: 'input_insufficient',
     },
     {
       severity: 'warning',
-      title: '素材源两次返回空结果，改用占位图',
+      get title() { return i18nT('feat_supervisor.k_2f7428cd'); },
       location: 'scene:3',
       stage: 'material',
       category: 'material_placeholder',
     },
   ],
-  evidence: [{ text: '素材选材第 1 次尝试降级：素材源两次返回空结果', ref: 'le_material1' }],
-  attempted: [{ action: '粗剪第 2 次尝试', outcome: '成功' }],
+  evidence: [{ get text() { return i18nT('feat_supervisor.k_5ce13f9c'); }, ref: 'le_material1' }],
+  attempted: [{ get action() { return i18nT('feat_supervisor.k_8123988a'); }, get outcome() { return i18nT('feat_sessionTimeline.k_51991a5d'); } }],
   suggestions: [
-    { id: 's_accept_degraded', label: '接受当前版本（降级已标注）', action: 'accept_degraded' },
-    { id: 's_retry_with_model', label: '换一个模型再试该阶段', action: 'retry_with_model' },
-    { id: 's_manual', label: '查看账本明细', action: 'manual' },
+    { id: 's_accept_degraded', get label() { return i18nT('feat_supervisor.k_9b61a279'); }, action: 'accept_degraded' },
+    { id: 's_retry_with_model', get label() { return i18nT('feat_supervisor.k_9ab07696'); }, action: 'retry_with_model' },
+    { id: 's_manual', get label() { return i18nT('feat_supervisor.k_bf2a9228'); }, action: 'manual' },
   ],
   cost: { tokens: 2460, spent_usd: null, budget_usd: null, subagent_tokens: 0 },
   mode: 'shadow',
@@ -117,13 +117,13 @@ export const sampleSubagents: SubagentNode[] = [
   {
     id: 'sa_1',
     parent_id: null,
-    role: '素材可用性核查员',
+    get role() { return i18nT('feat_supervisor.k_21c064d7'); },
     kind: 'ephemeral',
     status: 'running',
     model: { provider: 'anthropic', model: 'claude-haiku-x' },
     duration_ms: 1800,
     cost_usd: 0.002,
-    last_output: '正在检查 scene:3 是否为占位图…',
+    get last_output() { return i18nT('feat_supervisor.k_c77e62fc'); },
     cancellable: true,
   },
 ];
@@ -150,10 +150,10 @@ export const sampleExecRecords: ExecRecord[] = [
     kind: 'shell',
     riskLevel: 'med',
     riskReasons: ['删除既有目录，但限定在管线 workspace 内'],
-    dangerExplanation: '会删除本次管线产生的临时目录 tmp；不影响其他项目与系统文件。',
+    get dangerExplanation() { return i18nT('feat_supervisor.k_d5d96efc'); },
     autoMode: false,
     exitCode: null,
     durationMs: 0,
-    rejected: { reason: '等待用户授权' },
+    rejected: { get reason() { return i18nT('feat_supervisor.k_594610cd'); } },
   },
 ];

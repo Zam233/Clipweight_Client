@@ -1,3 +1,4 @@
+import { t as i18nT } from '@/i18n';
 /**
  * 任务接口错误 → 可读结论（PRD §4.3）。
  *
@@ -38,7 +39,7 @@ function _detail(detail: unknown): { reason: string; message: string } {
     if (Array.isArray(detail)) {
       const first = detail[0] as Record<string, unknown> | undefined;
       const msg = first ? String(first.msg ?? '') : '';
-      return { reason, message: msg || '請求参数不合法' };
+      return { reason, message: msg || i18nT('feat_task.k_83a79036') };
     }
     if (reason) return { reason, message: reason };
   }
@@ -58,12 +59,12 @@ const STATUS_CN: Record<number, string> = {
 };
 
 /** 把任意异常收敛成 `ApiFailure`；永远不抛。 */
-export function describeApiError(e: unknown, fallback = '请求失败'): ApiFailure {
+export function describeApiError(e: unknown, fallback = i18nT('feat_agent.k_8fdc4112')): ApiFailure {
   const err = (e ?? {}) as AxiosLike;
   const status = Number(err.response?.status ?? 0);
   const detail = err.response?.data?.detail;
   const parsed = _detail(detail);
-  const base = STATUS_CN[status] || (status >= 500 ? '服务端出错' : '');
+  const base = STATUS_CN[status] || (status >= 500 ? i18nT('feat_task.k_d03b5b8b') : '');
   const message = parsed.message || base || err.message || fallback;
   return {
     status,
@@ -80,19 +81,19 @@ export function describeApiError(e: unknown, fallback = '请求失败'): ApiFail
 export function describeRunActionError(e: unknown, action: 'detail' | 'message' | 'replay'): ApiFailure {
   const f = describeApiError(e);
   if (f.reason === 'waiting_answer') {
-    return { ...f, message: '任务正在等待你的回答，请先回答问题或取消任务' };
+    return { ...f, message: i18nT('feat_task.k_d7b7742d') };
   }
   if (action === 'detail' && f.status === 404) {
-    return { ...f, message: '该次运行记录已不可用（服务可能重启过）。刷新列表后重试。' };
+    return { ...f, message: i18nT('feat_task.k_7fa569f8') };
   }
   if (action === 'replay' && f.status === 409) {
-    return { ...f, message: '任务已结束或服务已重启，当前进程里没有可重放的运行实例。' };
+    return { ...f, message: i18nT('feat_task.k_e9667042') };
   }
   if (action === 'replay' && f.status === 400) {
-    return { ...f, message: '该运行记录缺少阶段信息，暂时无法重放。' };
+    return { ...f, message: i18nT('feat_task.k_cb6b9f67') };
   }
   if (action === 'message' && f.status === 404) {
-    return { ...f, message: '该次运行记录已不存在，请刷新任务记录。' };
+    return { ...f, message: i18nT('feat_task.k_656535e9') };
   }
   return f;
 }

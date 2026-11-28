@@ -14,6 +14,7 @@
  * **不认识任何具体依赖**（chrome / ffmpeg / 模型权重都一样能跑）。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
 
 import { asRecord, pickPath, probeEndpoint, triggerEndpoint } from './overlayActions';
 import { authorizePluginCall } from './pluginApiGuard';
@@ -268,7 +269,7 @@ export function useInstallableDependency(
           installing: false,
           failed: true,
           cancelled: false,
-          message: String(res.message ?? '安装未启动'),
+          message: String(res.message ?? i18nT('feat_plugins.k_62a76b64')),
         }));
         return;
       }
@@ -278,7 +279,7 @@ export function useInstallableDependency(
         ...prev,
         installing: false,
         failed: true,
-        message: e instanceof Error ? e.message : '安装请求失败',
+        message: e instanceof Error ? e.message : i18nT('feat_plugins.k_9ba47ba4'),
       }));
       return;
     }

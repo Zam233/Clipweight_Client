@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect } from 'react';
+import { t as i18nT } from '@/i18n';
 
 import { connectSseStream } from '@/services/api/sseStream';
 import { useTaskStore } from '@/stores/taskStore';
@@ -30,7 +31,7 @@ function errorText(err: unknown): string {
   const e = err as { response?: { status?: number }; message?: string } | undefined;
   const status = e?.response?.status;
   if (status) return `HTTP ${status}`;
-  return e?.message || '网络中断';
+  return e?.message || i18nT('feat_sessionTimeline.k_dc31a642');
 }
 
 export interface UseSessionTimelineOptions {
@@ -106,7 +107,7 @@ export function useSessionTimeline(
           const frame = asFrame(raw);
           if (!frame || frame.op === 'ping') return;
           applyFrame(sessionId, frame);
-          if (frame.op === 'error') setLink(sessionId, 'retry', frame.detail || '时间线流中断');
+          if (frame.op === 'error') setLink(sessionId, 'retry', frame.detail || i18nT('feat_sessionTimeline.k_319402e8'));
           else if (useSessionTimelineStore.getState().link[sessionId] !== 'live') {
             setLink(sessionId, 'live');
           }
@@ -118,7 +119,7 @@ export function useSessionTimeline(
           void pull(last, false);
         },
         onGiveUp: () => {
-          if (!closed) setLink(sessionId, 'down', '实时流多次重连失败');
+          if (!closed) setLink(sessionId, 'down', i18nT('feat_sessionTimeline.k_ee1dcc0d'));
         },
       });
     };

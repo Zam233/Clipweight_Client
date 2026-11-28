@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { t as i18nT } from '@/i18n';
 import { voiceApi } from '@/services/api/voice';
 import type { VoiceRecord } from '@/types/voice';
 
@@ -38,7 +39,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       const voices = await voiceApi.list();
       set({ voices, loading: false });
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : '加载音色列表失败';
+      const msg = e instanceof Error ? e.message : i18nT('runtime.k_9cf9efa5');
       set({ error: msg, loading: false });
     }
   },
@@ -61,7 +62,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
     } catch (e: unknown) {
       const detail =
         (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
-        (e instanceof Error ? e.message : '克隆失败');
+        (e instanceof Error ? e.message : i18nT('runtime.k_8b9b37c1'));
       set({ cloneStep: 'error', error: detail });
       return false;
     }
@@ -72,7 +73,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       await voiceApi.remove(id);
       set((s) => ({ voices: s.voices.filter((v) => v.id !== id) }));
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : '删除失败';
+      const msg = e instanceof Error ? e.message : i18nT('persona.k_72250c59');
       set({ error: msg });
     }
   },
@@ -88,7 +89,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       if (seq !== get().previewSeq) return;
       const detail =
         (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
-        (e instanceof Error ? e.message : '合成失败');
+        (e instanceof Error ? e.message : i18nT('voice.k_3be03f53'));
       set({ error: detail, previewLoading: false });
     }
   },

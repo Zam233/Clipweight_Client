@@ -9,6 +9,8 @@
  *   新增片段；事件被重置（seq 变小 / 数量归零）时整体重建。
  */
 import React from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
 import type { TaskEvent } from '@/types/task';
 import { parseTaskEvent } from '@/features/task/eventSchema';
@@ -67,6 +69,7 @@ function _accumulate(prev: Acc | null, events: TaskEvent[]): Acc {
 }
 
 export function ThinkingDisclosure({ events }: { events: TaskEvent[] }) {
+  useTranslation();
   const [open, setOpen] = React.useState(false);
   const accRef = React.useRef<Acc | null>(null);
   const acc = React.useMemo(() => {
@@ -87,8 +90,8 @@ export function ThinkingDisclosure({ events }: { events: TaskEvent[] }) {
         <Sparkles className="h-3 w-3" />
         <span>
           {acc.count
-            ? `思考了 ${acc.count} 段 · ${acc.text.length.toLocaleString()} 字 · ${open ? '收起' : '展开'}`
-            : '该模型未提供思考内容'}
+            ? `思考了 ${acc.count} 段 · ${acc.text.length.toLocaleString()} 字 · ${open ? i18nT('persona.k_5d581564') : i18nT('feat_copilot.k_b0e24833')}`
+            : i18nT('feat_copilot.k_36c463bd')}
         </span>
       </button>
       {open && acc.text && (
@@ -99,8 +102,7 @@ export function ThinkingDisclosure({ events }: { events: TaskEvent[] }) {
           {acc.text}
           {acc.truncated && (
             <span className="block pt-1 text-on-surface-variant/60">
-              （已到 {MAX_CHARS.toLocaleString()} 字上限，后续片段未继续追加）
-            </span>
+              {i18nT('feat_copilot.k_abf3084d')} {MAX_CHARS.toLocaleString()} {i18nT('feat_copilot.k_08debd1f')} </span>
           )}
         </pre>
       )}

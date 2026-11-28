@@ -6,6 +6,8 @@
  * binding, API calls, and conditional rendering.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui';
 import { Loader2, AlertCircle, CheckCircle2, Info, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -111,6 +113,7 @@ export function PluginLayoutRenderer({
   /** C4：管理页 UI 预览只读——button/file 禁用，image 不渲染外链。 */
   readOnly?: boolean;
 }) {
+  useTranslation();
   // C4：状态按贡献身份隔离——身份变化时清空残留（渲染期条件重置，React 官方模式），
   // 配合调用方传入的 React key 可保证不同 owner/id 的渲染器互不串用。
   const identity = stateKey ?? owner ?? '';
@@ -218,7 +221,7 @@ export function PluginLayoutRenderer({
       if (!result.ok) {
         // 取消（用户主动）不写 errorKey，避免预览里出现误报错。
         if (result.reason !== 'cancelled' && action.errorKey && safeStateKey(action.errorKey)) {
-          updates[action.errorKey] = result.message ?? '插件动作执行失败';
+          updates[action.errorKey] = result.message ?? i18nT('feat_plugins.k_7387a625');
         }
       } else {
         if (action.successKey && safeStateKey(action.successKey)) updates[action.successKey] = true;
@@ -543,10 +546,9 @@ export function PluginLayoutRenderer({
               <div
                 key={`unknown-${idx}`}
                 className="px-3 py-2 rounded-cw-sm border border-dashed border-outline-variant/50 text-caption text-on-surface-variant"
-                title={`未知控件类型: ${String((widget as { type?: unknown })?.type ?? '?')}`}
+                title={i18nT('feat_plugins.k_d9f0e767', { v0: String((widget as { type?: unknown })?.type ?? '?') })}
               >
-                此控件类型暂不支持（本版本前端未实现），已在插件 UI 中占位。
-              </div>
+                {i18nT('feat_plugins.k_e9134bb3')} </div>
             );
         }
       },

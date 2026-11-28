@@ -9,6 +9,8 @@
  * 兼容策略：事件里找不到该 run 时，回落到 supervisor 快照，并**明说是快照**。
  */
 import React from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { supervisorApi } from '@/services/api';
 import { useTaskStore } from '@/stores/taskStore';
 import { useTaskEvents } from '@/features/task/useTaskEvents';
@@ -48,7 +50,7 @@ export function foldRunDetail(events: TaskEvent[], runId: string): RunDetail | n
     const prev = acc.detail;
     acc.detail = {
       runId,
-      label: String(d.stage || d.role || d.kind || '') || prev?.label || '子 agent',
+      label: String(d.stage || d.role || d.kind || '') || prev?.label || i18nT('feat_copilot.k_e1492a39'),
       status: ev.type === 'agent_run_start'
         ? 'running'
         : String(d.status || (ev.type === 'agent_run_end' ? 'done' : prev?.status || 'running')),
@@ -70,6 +72,7 @@ export function foldRunDetail(events: TaskEvent[], runId: string): RunDetail | n
 }
 
 export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; subagentId?: string }) {
+  useTranslation();
   // Dock 只挂载激活标签：从轨迹切到本标签时轨迹会卸载。若这里不自己订阅，
   // 共享流会被关掉，详情就冻结在点击那一刻（收不到后续 update/end）。
   useTaskEvents(taskId ?? null, Boolean(taskId));
@@ -101,34 +104,34 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
   }, [taskId, subagentId, run]);
 
   if (!taskId || !subagentId) {
-    return <div className="p-3 text-caption text-on-surface-variant">缺少子 agent 标识。</div>;
+    return <div className="p-3 text-caption text-on-surface-variant">{i18nT('feat_copilot.k_419e49ca')}</div>;
   }
   if (run) {
     return (
       <div className="space-y-2 p-3 text-caption" data-testid="subagent-tab" data-source="events">
         <p className="text-label-sm text-on-surface">{run.label}</p>
         <dl className="grid grid-cols-[80px_1fr] gap-1 text-on-surface-variant">
-          <dt>状态</dt>
+          <dt>{i18nT('feat_workspace.k_62e951a6')}</dt>
           <dd className="text-on-surface" data-run-status={run.status}>
             {run.status}
-            {run.replayed && <span className="ml-1 text-on-surface-variant/60">（回放）</span>}
+            {run.replayed && <span className="ml-1 text-on-surface-variant/60">{i18nT('feat_copilot.k_8561412e')}</span>}
           </dd>
-          <dt>成本</dt>
+          <dt>{i18nT('feat_copilot.k_5354b098')}</dt>
           <dd className="text-on-surface">
-            {run.cost == null ? '未知' : `$${run.cost.toFixed(4)}`}
+            {run.cost == null ? i18nT('common.unknown') : `$${run.cost.toFixed(4)}`}
           </dd>
-          <dt>耗时</dt>
+          <dt>{i18nT('feat_copilot.k_a9704e19')}</dt>
           <dd className="text-on-surface">{run.durationMs ? `${run.durationMs}ms` : '—'}</dd>
           {run.reportPath && (
             <>
-              <dt>报告</dt>
+              <dt>{i18nT('feat_copilot.k_93e6f95f')}</dt>
               <dd className="break-all text-on-surface">{run.reportPath}</dd>
             </>
           )}
         </dl>
         {run.failure && (
           <div data-testid="subagent-failure">
-            <p className="text-error">失败原因</p>
+            <p className="text-error">{i18nT('feat_copilot.k_918468e7')}</p>
             <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-cw-sm bg-surface-container p-2 text-error/90">
               {String(run.failure.blocking_point || run.failure.category || '')}
               {run.failure.retryable ? `（retryable=${String(run.failure.retryable)}）` : ''}
@@ -137,13 +140,13 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
         )}
         {run.needs.length > 0 && (
           <div data-testid="subagent-needs">
-            <p className="text-on-surface-variant/70">还缺什么</p>
+            <p className="text-on-surface-variant/70">{i18nT('feat_copilot.k_89d9521d')}</p>
             <ul className="mt-1 space-y-0.5">
               {run.needs.slice(0, 5).map((need, i) => (
                 <li key={i} className="text-on-surface-variant">
-                  · {String(need.field || need.name || '输入')}
+                  · {String(need.field || need.name || i18nT('feat_copilot.k_e8850440'))}
                   {need.from_stage || need.from
-                    ? `（来自 ${String(need.from_stage || need.from)}）`
+                    ? i18nT('feat_copilot.k_4b3bdf7f', { v0: String(need.from_stage || need.from) })
                     : ''}
                 </li>
               ))}
@@ -152,24 +155,23 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
         )}
         {run.summary && (
           <>
-            <p className="text-on-surface-variant/70">结论</p>
+            <p className="text-on-surface-variant/70">{i18nT('feat_copilot.k_32b3f16d')}</p>
             <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-cw-sm bg-surface-container p-2">
               {asText(run.summary)}
             </pre>
           </>
         )}
         {!run.summary && run.status === 'running' && (
-          <p className="text-on-surface-variant/70">还在跑，暂无结论。</p>
+          <p className="text-on-surface-variant/70">{i18nT('feat_copilot.k_1b5c5efa')}</p>
         )}
       </div>
     );
   }
-  if (error) return <div className="p-3 text-caption text-error">加载失败：{error}</div>;
+  if (error) return <div className="p-3 text-caption text-error">{i18nT('admin_supervisorAdmin.k_e6d92111')}{error}</div>;
   if (!snapshot) {
     return (
       <div className="p-3 text-caption text-on-surface-variant">
-        这个子 agent 没有事件记录（可能还没开始，或来自旧任务）。
-      </div>
+        {i18nT('feat_copilot.k_9daa3b47')} </div>
     );
   }
 
@@ -177,22 +179,21 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
     <div className="space-y-2 p-3 text-caption" data-testid="subagent-tab" data-source="snapshot">
       <p className="text-label-sm text-on-surface">{snapshot.role || snapshot.id}</p>
       <p className="text-caption text-on-surface-variant/60">
-        数据来自 supervisor 快照（该 run 没有 agent_run_* 事件）
-      </p>
+        {i18nT('feat_copilot.k_814b8931')} </p>
       <dl className="grid grid-cols-[80px_1fr] gap-1 text-on-surface-variant">
-        <dt>状态</dt><dd className="text-on-surface">{snapshot.status || '—'}</dd>
-        <dt>成本</dt>
+        <dt>{i18nT('feat_workspace.k_62e951a6')}</dt><dd className="text-on-surface">{snapshot.status || '—'}</dd>
+        <dt>{i18nT('feat_copilot.k_5354b098')}</dt>
         <dd className="text-on-surface">
-          {snapshot.cost_usd == null ? '未知' : `$${snapshot.cost_usd}`}
+          {snapshot.cost_usd == null ? i18nT('common.unknown') : `$${snapshot.cost_usd}`}
         </dd>
-        <dt>耗时</dt>
+        <dt>{i18nT('feat_copilot.k_a9704e19')}</dt>
         <dd className="text-on-surface">
           {snapshot.duration_ms ? `${snapshot.duration_ms}ms` : '—'}
         </dd>
       </dl>
       {snapshot.last_output && (
         <>
-          <p className="text-on-surface-variant/70">输出结论</p>
+          <p className="text-on-surface-variant/70">{i18nT('feat_copilot.k_52d97a21')}</p>
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-cw-sm bg-surface-container p-2">
             {snapshot.last_output}
           </pre>

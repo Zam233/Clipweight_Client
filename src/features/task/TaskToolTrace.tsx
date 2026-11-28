@@ -13,6 +13,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ChevronRight, ListTree } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -51,6 +53,7 @@ function _splitAttempt(key: string): { stage: string; attempt: string } {
 }
 
 function TraceRow({ call }: { call: TaskToolCall }) {
+  useTranslation();
   const ok = _ok(call.status);
   const internal = call.source === 'internal';
   const isSkill = call.kind === 'skill';
@@ -66,7 +69,7 @@ function TraceRow({ call }: { call: TaskToolCall }) {
       <span className={cn('w-1.5 shrink-0 self-center h-1.5 rounded-full',
         ok ? 'bg-primary' : 'bg-error')} />
       {isSkill && (
-        <span className="shrink-0 rounded-cw-xs bg-primary/15 px-1 text-primary">技能</span>
+        <span className="shrink-0 rounded-cw-xs bg-primary/15 px-1 text-primary">{i18nT('feat_copilot.k_53da139b')}</span>
       )}
       <span className="w-40 shrink-0 truncate font-mono text-on-surface" title={displayName}>
         {displayName}
@@ -82,10 +85,9 @@ function TraceRow({ call }: { call: TaskToolCall }) {
       {internal && (
         <span
           className="shrink-0 rounded-cw-xs bg-surface-container-high px-1 text-on-surface-variant/70"
-          title="后端内部动作（非 LLM 主动发起）"
+          title={i18nT('feat_task.k_78d8acb0')}
         >
-          内部
-        </span>
+          {i18nT('feat_sessionTimeline.k_d162da4e')} </span>
       )}
       {call.args_brief && (
         <span className="min-w-0 truncate text-on-surface-variant/70" title={call.args_brief}>
@@ -109,6 +111,7 @@ export function TaskToolTrace({
   pageSize = PAGE,
   className,
 }: Props) {
+  useTranslation();
   const [stage, setStage] = useState(initialStage);
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<TaskToolCalls | null>(null);
@@ -141,7 +144,7 @@ export function TaskToolTrace({
         setItems((prev) => (offset > 0 ? [...prev, ...res.items] : res.items));
       } catch (e) {
         if (requestId !== reqSeq.current) return;
-        setError((e as Error)?.message || '轨迹读取失败');
+        setError((e as Error)?.message || i18nT('feat_task.k_74a4190a'));
         if (offset === 0) {
           setData(null);
           setItems([]);
@@ -214,16 +217,15 @@ export function TaskToolTrace({
           open && 'rotate-90')}
       />
       <ListTree className="w-3.5 h-3.5 text-on-surface-variant" />
-      <span className="text-label-sm text-on-surface">全量工具轨迹</span>
+      <span className="text-label-sm text-on-surface">{i18nT('feat_task.k_eecfdc3d')}</span>
       {data && (
         <span className="text-caption text-on-surface-variant/70" data-testid="tool-trace-stats">
-          共 {total} 次
-          {data.failed > 0 && <span className="text-error">（失败 {data.failed}）</span>}
-          {data.internal > 0 && <span>（内部 {data.internal}）</span>}
-          {data.attempt > 0 && <span>· 第 {data.attempt} 次尝试</span>}
+          {i18nT('feat_assets.k_3b6ef811')} {total} {i18nT('feat_copilot.k_5e5b8169')} {data.failed > 0 && <span className="text-error">{i18nT('feat_task.k_0b5dd8da')} {data.failed}）</span>}
+          {data.internal > 0 && <span>{i18nT('feat_task.k_9236b982')} {data.internal}）</span>}
+          {data.attempt > 0 && <span>{i18nT('feat_task.k_39a26997')} {data.attempt} {i18nT('feat_task.k_d55ac45d')}</span>}
         </span>
       )}
-      {loading && <span className="text-caption text-on-surface-variant/50">读取中…</span>}
+      {loading && <span className="text-caption text-on-surface-variant/50">{i18nT('settingsPanels.k_f950213a')}</span>}
     </button>
   );
 
@@ -267,7 +269,7 @@ export function TaskToolTrace({
           {data.path && (
             <button
               type="button"
-              title="复制轨迹文件路径"
+              title={i18nT('feat_task.k_5992ff34')}
               className="mt-1 block max-w-full truncate font-mono text-caption text-on-surface-variant/50 underline decoration-dotted hover:text-on-surface"
               onClick={() => { void navigator.clipboard?.writeText(data.path); }}
             >
@@ -275,9 +277,9 @@ export function TaskToolTrace({
             </button>
           )}
           {items.length === 0 ? (
-            <p className="mt-1 text-caption text-on-surface-variant/70">这份轨迹是空的。</p>
+            <p className="mt-1 text-caption text-on-surface-variant/70">{i18nT('feat_task.k_a367e2b6')}</p>
           ) : (
-            <ul className="mt-1 space-y-0.5" aria-label="全量工具调用">
+            <ul className="mt-1 space-y-0.5" aria-label={i18nT('feat_task.k_c2548c17')}>
               {items.map((call, i) => (
                 <TraceRow key={`${i}-${call.tool}`} call={call} />
               ))}
@@ -291,8 +293,7 @@ export function TaskToolTrace({
               className="mt-1 rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-caption text-primary hover:border-primary disabled:opacity-50"
               onClick={() => void load(data.stage, data.attempt, items.length)}
             >
-              加载更多（还有 {total - items.length} 次）
-            </button>
+              {i18nT('feat_task.k_082dcf5c')} {total - items.length} {i18nT('feat_task.k_b9b192c9')} </button>
           )}
         </>
       )}

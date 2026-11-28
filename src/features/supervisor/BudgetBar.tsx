@@ -7,6 +7,8 @@
  */
 
 import { cn } from '@/lib/utils';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import type { BudgetSnapshot } from '@/types/supervisor';
 
 interface Props {
@@ -15,17 +17,17 @@ interface Props {
 }
 
 export function BudgetBar({ budget, className }: Props) {
+  useTranslation();
   if (!budget) {
     return (
       <p className={cn('text-caption text-on-surface-variant', className)}>
-        成本数据尚未就绪。
-      </p>
+        {i18nT('feat_supervisor.k_fb6c12b7')} </p>
     );
   }
 
   const subagentLine = (budget.subagentSpentUsd ?? 0) > 0 && (
     <p className="text-caption text-on-surface-variant mt-1">
-      其中子代理花费 ≈ ${(budget.subagentSpentUsd ?? 0).toFixed(4)}
+      {i18nT('feat_supervisor.k_3828e043')}{(budget.subagentSpentUsd ?? 0).toFixed(4)}
     </p>
   );
 
@@ -33,10 +35,9 @@ export function BudgetBar({ budget, className }: Props) {
     return (
       <div className={cn('space-y-1', className)}>
         <p className="text-body-sm text-on-surface">
-          已花 ≈ ${budget.spent_usd.toFixed(4)}
+          {i18nT('feat_supervisor.k_5a98b9a9')}{budget.spent_usd.toFixed(4)}
           <span className="text-caption text-on-surface-variant ml-2">
-            （未设置预算 · 无上限）
-          </span>
+            {i18nT('feat_supervisor.k_d2759829')} </span>
         </p>
         {subagentLine}
       </div>
@@ -56,7 +57,7 @@ export function BudgetBar({ budget, className }: Props) {
     <div className={cn('space-y-1.5', className)}>
       <div className="flex items-center justify-between text-caption text-on-surface-variant">
         <span>
-          已花 ≈ ${budget.spent_usd.toFixed(4)}
+          {i18nT('feat_supervisor.k_5a98b9a9')}{budget.spent_usd.toFixed(4)}
           {budget.budget_usd != null ? ` / $${budget.budget_usd.toFixed(2)}` : ''}
         </span>
         <span>{pct}%</span>
@@ -65,10 +66,10 @@ export function BudgetBar({ budget, className }: Props) {
         <div className={cn('h-full transition-all duration-300', barColor)} style={{ width: `${pct}%` }} />
       </div>
       {budget.level === 'blocked' && (
-        <p className="text-caption text-error">预算已耗尽：新的重做与派工已被拒绝。</p>
+        <p className="text-caption text-error">{i18nT('feat_supervisor.k_c79655fa')}</p>
       )}
       {budget.level === 'warn' && (
-        <p className="text-caption text-warning">预算已用 70% 以上：模型已收窄到便宜/标准档。</p>
+        <p className="text-caption text-warning">{i18nT('feat_supervisor.k_a442b6cf')}</p>
       )}
       {subagentLine}
     </div>

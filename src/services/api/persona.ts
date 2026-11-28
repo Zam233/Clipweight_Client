@@ -1,4 +1,5 @@
 import { getApiClient } from './client';
+import { t as i18nT } from '@/i18n';
 import { streamPostSse } from './ssePost';
 import { personaFromBackend, type Persona } from '@/types/persona';
 
@@ -249,7 +250,7 @@ export const personaApi = {
         const event = raw as { type?: string; text?: string; detail?: string; partial?: string };
         if (event?.type === 'delta' && typeof event.text === 'string') handlers.onDelta?.(event.text);
         else if (event?.type === 'done') handlers.onDone?.(event as never);
-        else if (event?.type === 'error') handlers.onError?.(event.detail ?? '流式生成失败', event.partial);
+        else if (event?.type === 'error') handlers.onError?.(event.detail ?? i18nT('runtime.k_e6029c1d'), event.partial);
       },
     });
   },

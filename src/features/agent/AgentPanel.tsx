@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { applyProceedResult } from './proceedResult';
 import { useAgentStore, loadRequirementsDraft, clearRequirementsDraft } from '@/stores/agentStore';
@@ -71,9 +73,9 @@ import {
 } from 'lucide-react';
 
 const PHASE_LABELS: Record<PipelinePhase, string> = {
-  idle: '待命', structure: '结构', material: '素材', edit: '剪辑',
-  animation: '动画', audio: '音效', quality: '质检',
-  self_heal: '自愈', completed: '完成', failed: '失败',
+  get idle() { return i18nT('feat_agent.k_1a0db8dc'); }, get structure() { return i18nT('feat_agent.k_953c96d7'); }, get material() { return i18nT('feat_workspace.k_75e00c77'); }, get edit() { return i18nT('feat_agent.k_801f1d23'); },
+  get animation() { return i18nT('export.k_135f634f'); }, get audio() { return i18nT('feat_agent.k_505e64c2'); }, get quality() { return i18nT('feat_agent.k_ba360761'); },
+  get self_heal() { return i18nT('feat_agent.k_1df800af'); }, get completed() { return i18nT('export.k_33246f6a'); }, get failed() { return i18nT('export.k_3e3c8068'); },
 };
 
 const PHASE_ORDER: PipelinePhase[] = ['structure', 'material', 'edit', 'animation', 'audio', 'quality'];
@@ -123,11 +125,11 @@ function errText(e: unknown): string {
   const detail = anyE?.response?.data?.detail;
   if (typeof detail === 'string' && detail) return detail;
   if (anyE?.code === 'ERR_NETWORK' || anyE?.code === 'ECONNABORTED') {
-    return '无法连接后端服务（离线模式）';
+    return i18nT('feat_agent.k_e32054d0');
   }
   return anyE?.response?.status
-    ? `请求失败 (HTTP ${anyE.response.status})`
-    : '请求失败';
+    ? i18nT('feat_agent.k_dd5c92ef', { v0: anyE.response.status })
+    : i18nT('feat_agent.k_8fdc4112');
 }
 
 /** 轮70：消息时间戳格式化（非法/缺失 → 空串，调用方跳过渲染）。 */
@@ -184,6 +186,7 @@ function RequirementsBubble({
   /** GenUI 动作回调（目前只有 `ask` 有语义：把问题发回当前需求会话） */
   onGenUIAction?: (event: GenUIActionEvent) => void;
 }) {
+  useTranslation();
   const isUser = m.role === 'user';
   const isError = /^(会话创建失败|消息发送失败|时间线编辑失败|初始化失败|管线启动失败)/.test(m.content);
   return (
@@ -200,7 +203,7 @@ function RequirementsBubble({
           // 重复感靠卡片自身折叠解决，不能靠"把正文丢掉"来解决。
           : <Markdown text={m.content} />}
         {m.streaming && (
-          <span className="inline-block w-1.5 h-3.5 align-text-bottom ml-0.5 bg-primary animate-pulse" aria-label="正在输出" />
+          <span className="inline-block w-1.5 h-3.5 align-text-bottom ml-0.5 bg-primary animate-pulse" aria-label={i18nT('feat_agent.k_91796bb7')} />
         )}
         {m.creative_brief && (
           <div className="mt-2 pt-2 border-t border-outline-variant/20">
@@ -230,6 +233,7 @@ function RequirementsBubble({
 }
 
 export function RequirementsPane() {
+  useTranslation();
   const agentTimeline = useAgentStore((s) => s.agentTimeline);
   const setAgentTimeline = useAgentStore((s) => s.setAgentTimeline);
   // G5: 后端心跳——离线时显示横幅，区分"未连接"与"请求失败"
@@ -239,8 +243,7 @@ export function RequirementsPane() {
     <div className="flex flex-col h-full bg-surface-container-low" data-testid="requirements-pane">
       {backend === 'offline' && (
         <div className="px-3 py-1 text-caption font-medium text-warning bg-warning/10 border-b border-warning/30 shrink-0">
-          后端离线 — 当前为离线演示模式
-        </div>
+          {i18nT('feat_agent.k_53ddac06')} </div>
       )}
 
       <div className="flex-1 overflow-hidden min-h-0">
@@ -263,10 +266,12 @@ export function RequirementsPane() {
  * 但它不再有自己的标题行与标签——标签统一由 CopilotTabBar 提供。
  */
 export function AgentPanel() {
+  useTranslation();
   return <RequirementsPane />;
 }
 
 function RequirementsView() {
+  useTranslation();
   const status = useAgentStore((s) => s.requirementsStatus);
   // B5：推理强度（存在 projectStore，切标签/刷新不丢）
   const reasoningEffort = useProjectStore((s) => s.reasoningEffort);
@@ -324,12 +329,12 @@ function RequirementsView() {
     ? ''
     : (stageHint
       || (status === 'brief_ready' || status === 'brief_confirmed'
-        ? '正在修改创作方案…'
+        ? i18nT('feat_agent.k_8fc6061d')
         : status === 'planning'
-          ? '正在生成制作规划书…'
+          ? i18nT('feat_agent.k_c93d461a')
           : status === 'plan_ready' || status === 'plan_confirmed'
-            ? '正在处理规划…'
-            : '正在思考…'));
+            ? i18nT('feat_agent.k_7c03c38e')
+            : i18nT('feat_agent.k_4cc57deb')));
   const [draftLoaded, setDraftLoaded] = useState(false);
   const requirementsSessionId = useAgentStore((s) => s.requirementsSessionId);
 
@@ -474,7 +479,7 @@ function RequirementsView() {
     ans: { questionId: string; optionId?: string | null; text?: string | null },
   ) => {
     const sid = useAgentStore.getState().requirementsSessionId;
-    if (!sid) throw new Error('会话不存在，请重新开始对话');
+    if (!sid) throw new Error(i18nT('feat_agent.k_02328822'));
     // 问题可能属于「需求会话」也可能属于「任务」（阶段子代理提问，如质检
     // replan_closure）。需求侧 answer 只接受 requirements-owned 问题，任务问题
     // 会 404（question_not_found）——实测 E2E 点选项直接“提交失败 404”。
@@ -515,19 +520,19 @@ function RequirementsView() {
     const sid = useAgentStore.getState().requirementsSessionId;
     if (!sid) {
       addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-        content: '请先开始需求会话，再上传参考文件。' });
+        content: i18nT('feat_agent.k_ebc3b7d9') });
       return;
     }
     setBusy(true);
     try {
       const res = await requirementsApi.upload(sid, file);
       addMessage({ id: uid('m'), role: 'system', timestamp: new Date().toISOString(),
-        content: `已上传 ${res?.file_name ?? file.name}` });
+        content: i18nT('feat_agent.k_852ccc65', { v0: res?.file_name ?? file.name }) });
     } catch (e: unknown) {
       const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-        ?? (e instanceof Error ? e.message : '上传失败');
+        ?? (e instanceof Error ? e.message : i18nT('create.uploadFailed'));
       addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-        content: `上传失败：${detail}` });
+        content: i18nT('feat_agent.k_ae389a72', { v0: detail }) });
     } finally { setBusy(false); }
   };
 
@@ -582,7 +587,7 @@ function RequirementsView() {
     if (!topic.trim()) return;
     setBusy(true);
     setStatus('gathering');
-    addMessage({ id: uid('m'), role: 'user', content: `选题：${topic}`, timestamp: new Date().toISOString() });
+    addMessage({ id: uid('m'), role: 'user', content: i18nT('feat_agent.k_860fe007', { v0: topic }), timestamp: new Date().toISOString() });
     try {
       // E2E 修复：init 传完整上下文（此前仅 topic，导致脚本/配音/素材源/Persona 丢失）
       const st = useProjectStore.getState();
@@ -607,11 +612,11 @@ function RequirementsView() {
         },
       });
       setSession(res.session_id);
-      await sendChat(res.session_id, `我的选题是：${topic}。请帮我生成创意简报。`);
+      await sendChat(res.session_id, i18nT('feat_agent.k_640e5300', { v0: topic }));
     } catch (e) {
       // 批B：失败如实上屏（旧实现静默降级假简报 → 用户确认假方案后管线无法启动）
       addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-        content: `会话创建失败：${errText(e)}` });
+        content: i18nT('feat_agent.k_db432b18', { v0: errText(e) }) });
       setStatus('gathering');
     } finally { setBusy(false); }
   };
@@ -648,7 +653,7 @@ function RequirementsView() {
       }
       void refreshQuestions(sessionId);
     } catch (e) {
-      toast(`停止失败：${asText((e as Error)?.message || e)}`, 'error');
+      toast(i18nT('feat_agent.k_43295a94', { v0: asText((e as Error)?.message || e) }), 'error');
     } finally {
       setStopping(false);
     }
@@ -766,7 +771,7 @@ function RequirementsView() {
       if (dispatchTaskId && dispatchTaskId !== contTaskId) {
         void useTaskStore.getState().load(dispatchTaskId).catch(() => { /* 轮询兜底 */ });
       }
-      const finalContent = (res.reply ?? res.message ?? '已收到。') as string;
+      const finalContent = (res.reply ?? res.message ?? i18nT('feat_agent.k_ba519aac')) as string;
       if (streamId) {
         // 流式气泡已存在 → 用权威回复替换（delta 与最终 reply 内容一致，此处兜底差异）
         useAgentStore.getState().updateRequirementsMessage(streamId, {
@@ -782,7 +787,7 @@ function RequirementsView() {
     } catch (e) {
       // P1-35：主动取消不是错误——中性提示
       const aborted = signal.aborted || (e instanceof DOMException && e.name === 'AbortError');
-      const text = aborted ? '已停止生成。' : `消息发送失败：${errText(e)}`;
+      const text = aborted ? i18nT('feat_agent.k_653c4820') : i18nT('feat_agent.k_e4fde4be', { v0: errText(e) });
       if (streamId) {
         useAgentStore.getState().updateRequirementsMessage(streamId, {
           content: text, streaming: false,
@@ -824,7 +829,7 @@ function RequirementsView() {
 
     if (event.action.type === 'select') {
       const value = text('value');
-      if (sid && value) void sendChat(sid, `选择：${value}`);
+      if (sid && value) void sendChat(sid, i18nT('feat_agent.k_f6a0e553', { v0: value }));
       return;
     }
 
@@ -833,11 +838,11 @@ function RequirementsView() {
       if (busy) return;
       const isPlan = event.scope === 'plan';
       if (!isPlan && event.scope !== 'brief') return; // 来源不明不猜
-      const what = isPlan ? '制作规划书' : '创意简报';
-      const next = isPlan ? '启动制作管线' : '继续生成制作规划书';
+      const what = isPlan ? i18nT('feat_agent.k_ccf4bfa9') : i18nT('feat_agent.k_64d2e094');
+      const next = isPlan ? i18nT('feat_agent.k_b7553072') : i18nT('feat_agent.k_584d7e12');
       const ok = typeof window === 'undefined'
         ? false
-        : window.confirm(`确认提交这份${what}？确认后会${next}。`);
+        : window.confirm(i18nT('feat_agent.k_43f02351', { v0: what, v1: next }));
       if (!ok) return;
       if (isPlan) void confirmPlan();
       else void confirmBrief();
@@ -891,8 +896,8 @@ function RequirementsView() {
       if (selectionChanged) {
         addMessage({
           id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-          content: `注意：确认卡生成后你的选区变了。这次仍按**确认时选中的 ${selection.ids.length} 个片段**执行；`
-            + '要按当前选区来，请重新发一次指令。',
+          content: i18nT('feat_agent.k_b9423fb1', { v0: selection.ids.length })
+            + i18nT('feat_agent.k_25c31784'),
         });
       }
       if (res.applied && res.timeline) {
@@ -901,7 +906,7 @@ function RequirementsView() {
         const lines = res.report?.preview ?? [];
         addMessage({
           id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-          content: ['已按确认的意图改好，请在上面审阅改动：', ...lines.map((l) => `· ${l}`)].join('\n'),
+          content: [i18nT('feat_agent.k_cbb4699a'), ...lines.map((l) => `· ${l}`)].join('\n'),
         });
       } else {
         // 没执行成功：把"为什么"如实说清楚，并把问题挂回卡上让用户改口径
@@ -909,7 +914,7 @@ function RequirementsView() {
         const why = (errs.length ? errs : (res.problems ?? [])).map((p) => p.message).slice(0, 3);
         addMessage({
           id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-          content: `这次没有改动时间线：${why.join('；') || '没有可执行的改动'}`,
+          content: `这次没有改动时间线：${why.join('；') || i18nT('feat_agent.k_f44adda4')}`,
         });
         setIntentPending({
           sid, message,
@@ -922,7 +927,7 @@ function RequirementsView() {
     } catch {
       addMessage({
         id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-        content: '执行失败（后端未响应或指令无法执行），时间线未变。',
+        content: i18nT('feat_agent.k_656397a0'),
       });
     } finally {
       setBusy(false);
@@ -938,7 +943,7 @@ function RequirementsView() {
       const label = clipText(clip, kind);
       return `${label}(${kind})`;
     });
-    const content = `【选中素材】${labels.join('、')}\n${message}`;
+    const content = i18nT('feat_agent.k_8e68309c', { v0: labels.join('、'), v1: message });
     addMessage({ id: uid('m'), role: 'user', content, timestamp: new Date().toISOString() });
     setBusy(true);
     cancelInFlight();
@@ -997,14 +1002,14 @@ function RequirementsView() {
         useAgentStore.getState().setAgentTimeline(res.proposed_timeline);
       }
       const att = resolveMessageAttachments(res.status, null, null);
-      addMessage({ id: uid('m'), role: 'assistant', content: res.reply ?? '已根据你的指令调整时间线。',
+      addMessage({ id: uid('m'), role: 'assistant', content: res.reply ?? i18nT('feat_agent.k_5027ba33'),
         timestamp: new Date().toISOString(),
         creative_brief: att.creative_brief, production_plan: att.production_plan });
     } catch (e) {
       const aborted = editSignal.aborted || (e instanceof DOMException && e.name === 'AbortError');
       if (!aborted) {
         addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-          content: `时间线编辑失败：${errText(e)}` });
+          content: i18nT('feat_agent.k_70ce1014', { v0: errText(e) }) });
       }
     } finally { setBusy(false); chatAbortRef.current = null; }
   };
@@ -1019,7 +1024,7 @@ function RequirementsView() {
     // "点了没后续"（用户 2026-10-31 实测反馈）。
     addMessage({
       id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-      content: '已确认创意简报，正在生成制作规划书…（这一步通常要几十秒）',
+      content: i18nT('feat_agent.k_bf46138e'),
     });
     try {
       const sid = ag.requirementsSessionId;
@@ -1073,7 +1078,7 @@ function RequirementsView() {
       }
       // 批B：无会话 = 后端未连接/初始化失败——如实提示（旧实现伪造假规划书）
       addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-        content: '会话未建立，无法生成规划书。请刷新页面重新发起需求。' });
+        content: i18nT('feat_agent.k_fa57bf2d') });
       setStatus('gathering');
     } catch (e) {
       // 失败要说原因并给可重试的路（PRD §3.2 的 brief_ready 回退）
@@ -1084,8 +1089,8 @@ function RequirementsView() {
       addMessage({
         id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
         content: reason === 'no_brief'
-          ? '还没有创意简报，无法生成规划书。先聊出方案并确认。'
-          : `派发规划书失败：${(e as Error)?.message || '未知错误'}。可再点一次「确认简报」重试。`,
+          ? i18nT('feat_agent.k_db691183')
+          : `派发规划书失败：${(e as Error)?.message || i18nT('export.k_5f76edc5')}。可再点一次「确认简报」重试。`,
       });
       setStatus('brief_ready');
       useAgentStore.getState().setRequirementsBusy(false);
@@ -1102,19 +1107,19 @@ function RequirementsView() {
       // 批B：已在运行则拒绝（旧实现刷新后草稿状态回 plan_ready → 重复启动双倍开销）
       if (ag.requirementsStatus === 'pipeline_running') {
         addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-          content: '管线已在运行中，请勿重复启动。' });
+          content: i18nT('feat_agent.k_619e7e60') });
         return;
       }
       if (!sid) {
         addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-          content: '离线模式无法启动管线，请连接后端后重试。' });
+          content: i18nT('feat_agent.k_34e0ea7c') });
         return;
       }
       setStatus('pipeline_running');
       // 轮70：新一轮启动即清除上一轮失败残留的错误横幅
       useAgentStore.getState().setError(null);
       addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-        content: '已确认规划书，正在启动制作管线…' });
+        content: i18nT('feat_agent.k_bf94e887') });
       const st = useProjectStore.getState();
       const res = await requirementsApi.proceed(
         sid,
@@ -1160,7 +1165,7 @@ function RequirementsView() {
     } catch {
       setStatus('plan_ready');
       addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-        content: '管线启动失败，请稍后重试。' });
+        content: i18nT('feat_agent.k_7203ae20') });
     } finally {
       useAgentStore.getState().setRequirementsBusy(false);
     }
@@ -1180,27 +1185,23 @@ function RequirementsView() {
           <div className="bg-agent-bubble/40 border border-primary-container/40 rounded-cw-md p-3">
             <div className="flex items-center gap-2 mb-2">
               <Sparkles className="w-4 h-4 text-primary" />
-              <span className="text-body-sm font-medium text-on-surface">需求 Agent</span>
+              <span className="text-body-sm font-medium text-on-surface">{i18nT('feat_agent.k_50523df2')}</span>
             </div>
             <p className="text-label-sm text-on-surface-variant leading-relaxed">
-              你好！我是需求 Agent。输入选题，我会先帮你梳理<b className="text-on-surface">创意简报</b>，
-              确认后再生成完整的<b className="text-on-surface">制作规划书</b>，然后启动生产管线。
-            </p>
+              {i18nT('feat_agent.k_7b704d92')}<b className="text-on-surface">{i18nT('feat_agent.k_64d2e094')}</b>{i18nT('feat_agent.k_070b525e')}<b className="text-on-surface">{i18nT('feat_agent.k_ccf4bfa9')}</b>{i18nT('feat_agent.k_73a47a57')} </p>
             <div className="mt-3">
               <input value={topic} onChange={(e) => setTopic(e.target.value)}
                 onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) startSession();
               }}
-                placeholder="输入视频选题…" className="w-full bg-surface-container rounded-cw-xs px-3 py-2 text-body-sm text-on-surface
+                placeholder={i18nT('feat_agent.k_cd2f72b5')} className="w-full bg-surface-container rounded-cw-xs px-3 py-2 text-body-sm text-on-surface
                   outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/50" />
               <Button size="sm" onClick={startSession} disabled={!topic.trim() || busy} className="mt-2 w-full">
                 {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                开始需求分析
-              </Button>
+                {i18nT('feat_agent.k_20548dad')} </Button>
               {loadRequirementsDraft() && (
                 <button onClick={() => clearRequirementsDraft()} className="text-caption text-on-surface-variant/50 hover:text-error cursor-pointer mt-1.5 block w-full text-center">
-                  清除已保存的会话草稿
-                </button>
+                  {i18nT('feat_agent.k_6bd6c9c0')} </button>
               )}
             </div>
           </div>
@@ -1214,7 +1215,7 @@ function RequirementsView() {
             className="mb-2 w-full text-caption text-primary hover:underline disabled:opacity-50"
             onClick={() => void loadEarlierMessages()}
           >
-            {loadingEarlier ? '加载中…' : '加载更早的消息'}
+            {loadingEarlier ? i18nT('common.loading') : i18nT('feat_agent.k_4bf919ed')}
           </button>
         )}
 
@@ -1226,10 +1227,10 @@ function RequirementsView() {
               busyLabel={busyLabel}
               reasoningNote={reasoningState === 'unsupported'
                 ? (reasoningMeta.reason === 'phase_not_streaming'
-                  ? '该阶段无思考流（不是模型不提供）'
-                  : '该模型不提供思考内容')
+                  ? i18nT('feat_agent.k_084e22a8')
+                  : i18nT('feat_agent.k_146244be'))
                 : reasoningState === 'fallback'
-                  ? '思考内容不可用（流式已回退）'
+                  ? i18nT('feat_agent.k_343cb1da')
                   : ''}
               onAnswerQuestion={async (a) => { await answerRequirementQuestion(a); }}
               renderContent={(it) => {
@@ -1307,20 +1308,18 @@ function RequirementsView() {
                   onClick={() => setReasoningOpen((v) => !v)}
                   aria-expanded={reasoningOpen}
                 >
-                  正在思考（{reasoningText.length.toLocaleString()} 字）
-                  {reasoningOpen ? ' ▴' : ' ▾'}
+                  {i18nT('feat_agent.k_58572ec4')}{reasoningText.length.toLocaleString()} {i18nT('persona.k_83442815')} {reasoningOpen ? ' ▴' : ' ▾'}
                 </button>
               ) : reasoningState === 'unsupported' ? (
                 // 模型不回吐思考：明说，且不给可点控件
                 <span data-testid="live-thinking-unsupported">
                   {reasoningMeta.reason === 'phase_not_streaming'
-                    ? '该阶段无思考流（不是模型不提供）'
-                    : '该模型不提供思考内容'}
+                    ? i18nT('feat_agent.k_084e22a8')
+                    : i18nT('feat_agent.k_146244be')}
                 </span>
               ) : reasoningState === 'fallback' ? (
                 <span data-testid="live-thinking-fallback" title={reasoningMeta.detail || ''}>
-                  思考内容不可用（流式已回退）
-                </span>
+                  {i18nT('feat_agent.k_343cb1da')} </span>
               ) : (
                 // 请求在路上、还没收到能力声明或第一块思考：按阶段说人话
                 <span data-testid="live-thinking-pending">{busyLabel}</span>
@@ -1354,7 +1353,7 @@ function RequirementsView() {
           <TaskQuestionCard
             events={questionEvents}
             questions={questions.filter((q) => (q.status ?? 'pending') === 'pending')}
-            askerLabel="需求 agent"
+            askerLabel={i18nT('feat_agent.k_1ae0536c')}
             onSubmit={answerRequirementQuestion}
           />
         </div>
@@ -1371,7 +1370,7 @@ function RequirementsView() {
           <div className="flex items-center gap-2">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
             <span className="text-caption text-on-surface-variant">
-              主 agent 正在执行（{status === 'planning' ? '生成规划书' : '跑任务'}）…
+              {i18nT('feat_agent.k_f581a85a')}{status === 'planning' ? i18nT('feat_agent.k_1bc86175') : i18nT('feat_agent.k_fe0db3e4')}）…
             </span>
             <button
               type="button"
@@ -1381,12 +1380,11 @@ function RequirementsView() {
               className="ml-auto flex items-center gap-1 rounded-cw-sm border border-error/50 px-2.5 py-1 text-caption text-error hover:bg-error/10 disabled:opacity-50"
             >
               {stopping ? <Loader2 className="h-3 w-3 animate-spin" /> : <Square className="h-3 w-3" />}
-              {stopping ? '停止中…' : '停止任务'}
+              {stopping ? i18nT('feat_agent.k_b5826da4') : i18nT('feat_agent.k_c57181ba')}
             </button>
           </div>
           <p className="mt-1 text-caption text-on-surface-variant/60">
-            停止后会留一条记录：主 agent 知道是你主动叫停，继续说一句就能接着做。
-          </p>
+            {i18nT('feat_agent.k_732ea05e')} </p>
         </div>
       )}
 
@@ -1396,8 +1394,7 @@ function RequirementsView() {
               选了但 provider 不支持时，后端记 degradation 并在任务事件流里显示"已忽略" */}
           <div className="mb-2 flex items-center gap-2">
             <label className="text-caption text-on-surface-variant/70" htmlFor="reasoning-effort">
-              推理强度
-            </label>
+              {i18nT('feat_agent.k_66778fde')} </label>
             <select
               id="reasoning-effort"
               data-testid="reasoning-effort"
@@ -1407,15 +1404,14 @@ function RequirementsView() {
                 e.target.value as '' | 'low' | 'medium' | 'high',
               )}
             >
-              <option value="">跟随模型配置</option>
-              <option value="low">低</option>
-              <option value="medium">中</option>
-              <option value="high">高</option>
+              <option value="">{i18nT('feat_agent.k_57029b9c')}</option>
+              <option value="low">{i18nT('persona.k_b9ee259b')}</option>
+              <option value="medium">{i18nT('persona.k_0869071c')}</option>
+              <option value="high">{i18nT('persona.k_b096b3f5')}</option>
             </select>
             {reasoningEffort !== '' && (
               <span className="text-caption text-on-surface-variant/60">
-                不支持该参数的模型会忽略（见执行日志降级说明）
-              </span>
+                {i18nT('feat_agent.k_dc017a25')} </span>
             )}
           </div>
           {/* R6：意图确认卡 —— 有未答问题/解析失败时先让用户看清"将改动什么"再执行 */}
@@ -1432,7 +1428,7 @@ function RequirementsView() {
                   setIntentPending(null);
                   addMessage({
                     id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-                    content: '已取消这次修改，时间线未变。',
+                    content: i18nT('feat_agent.k_8c12d10f'),
                   });
                 }}
               />
@@ -1440,22 +1436,21 @@ function RequirementsView() {
           )}
           {selectedClips.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 mb-2">
-              <span className="text-caption text-on-surface-variant/60">选中素材</span>
+              <span className="text-caption text-on-surface-variant/60">{i18nT('feat_agent.k_63e8c5f8')}</span>
               {selectedClips.map(({ clip, kind }) => (
                 <span key={clip.id}
                   className="flex items-center gap-1.5 px-2 py-0.5 rounded-cw-full bg-primary-container/60 text-label-sm text-on-primary-container">
                   <span className="text-caption text-primary uppercase">{kind}</span>
                   <span className="max-w-[130px] truncate">{clipText(clip, kind)}</span>
                   <button onClick={() => useSelectionStore.getState().selectClip(clip.id, true)}
-                    className="hover:text-error cursor-pointer" title="移除标签">
+                    className="hover:text-error cursor-pointer" title={i18nT('feat_agent.k_420c29ee')}>
                     <X className="w-3 h-3" />
                   </button>
                 </span>
               ))}
               <button onClick={() => useSelectionStore.getState().deselectAll()}
                 className="text-caption text-on-surface-variant/60 hover:text-error cursor-pointer">
-                清除全部
-              </button>
+                {i18nT('feat_agent.k_2e9ab493')} </button>
             </div>
           )}
           <div className="flex gap-2">
@@ -1471,7 +1466,7 @@ function RequirementsView() {
               }}
             />
             <Button size="icon" variant="outline" disabled={busy}
-              onClick={() => uploadInputRef.current?.click()} title="上传参考文件">
+              onClick={() => uploadInputRef.current?.click()} title={i18nT('feat_agent.k_9bda6b94')}>
               <Paperclip className="w-3.5 h-3.5" />
             </Button>
             <textarea value={input} rows={1}
@@ -1501,18 +1496,18 @@ function RequirementsView() {
                     sendEdit(sid, m);
                   } else {
                     if (selectedClipIds.length > 0) {
-                      toast('选区已失效（片段可能已被删除）：这次按普通对话处理', 'info');
+                      toast(i18nT('feat_agent.k_abe8a5a5'), 'info');
                     }
                     sendChat(sid, m);
                   }
                 }
               }}
-              placeholder={selectedClipIds.length > 0 ? '描述对选中素材的修改…（Shift+Enter 换行）' : '继续与需求 Agent 对话…（Shift+Enter 换行）'}
+              placeholder={selectedClipIds.length > 0 ? i18nT('feat_agent.k_0e891247') : i18nT('feat_agent.k_cf2c8c9f')}
               className="flex-1 bg-surface-container rounded-cw-sm px-3 py-2 text-body-sm text-on-surface resize-none
                 outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/50" />
             {busy ? (
               // P1-35：进行中提供「停止」——中断在途请求（网络层真正 abort）
-              <Button size="icon" variant="outline" onClick={cancelInFlight} title="停止生成">
+              <Button size="icon" variant="outline" onClick={cancelInFlight} title={i18nT('feat_agent.k_76349aa6')}>
                 <Square className="w-3.5 h-3.5" />
               </Button>
             ) : (
@@ -1529,7 +1524,7 @@ function RequirementsView() {
                     sendEdit(sid, m);
                   } else {
                     if (selectedClipIds.length > 0) {
-                      toast('选区已失效（片段可能已被删除）：这次按普通对话处理', 'info');
+                      toast(i18nT('feat_agent.k_abe8a5a5'), 'info');
                     }
                     sendChat(sid, m);
                   }
@@ -1547,6 +1542,7 @@ function RequirementsView() {
 
 /** 执行日志面板（B1：由副驾驶 `logs` 标签直接渲染，不再藏在 AgentPanel 内部）。 */
 export function LogPanel() {
+  useTranslation();
   const logEntries = useAgentStore((s) => s.logEntries);
   const toggleExpand = useAgentStore((s) => s.toggleLogExpand);
   const clearLogs = useAgentStore((s) => s.clearLogs);
@@ -1570,18 +1566,17 @@ export function LogPanel() {
     <div className="flex flex-col h-full" data-testid="log-panel">
       <div className="flex items-center gap-2 px-3 py-1.5 border-b border-outline-variant/20 shrink-0">
         <span className="text-caption text-on-surface-variant font-mono">
-          {logEntries.length} 条
-        </span>
+          {logEntries.length} {i18nT('admin_typeForge.k_bce2ef61')} </span>
         <button onClick={() => setGrouped(!grouped)}
           className="text-caption text-on-surface-variant hover:text-on-surface cursor-pointer ml-auto">
-          {grouped ? '展开全部' : '分组'}
+          {grouped ? i18nT('feat_agent.k_64edd632') : i18nT('feat_agent.k_97d8a6c0')}
         </button>
         <button
           onClick={() => {
             const text = logEntries
               .map((e) => `[${new Date(e.timestamp).toLocaleTimeString()}] ${e.agent}/${e.type}: ${e.summary}`)
               .join('\n');
-            const blob = new Blob([text || '（空）'], { type: 'text/plain;charset=utf-8' });
+            const blob = new Blob([text || i18nT('feat_chatforge.k_c6db2737')], { type: 'text/plain;charset=utf-8' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
             a.download = `pipeline_log_${Date.now()}.log`;
@@ -1589,14 +1584,12 @@ export function LogPanel() {
             URL.revokeObjectURL(a.href);
           }}
           className="text-caption text-on-surface-variant hover:text-on-surface cursor-pointer"
-          title="导出日志"
+          title={i18nT('feat_agent.k_252fed94')}
         >
-          导出
-        </button>
+          {i18nT('admin_videoEditor.k_18889679')} </button>
         <button onClick={clearLogs}
           className="text-caption text-on-surface-variant hover:text-error cursor-pointer">
-          清空
-        </button>
+          {i18nT('common.clear')} </button>
       </div>
       <div ref={scrollRef}
         onScroll={(e) => {
@@ -1605,7 +1598,7 @@ export function LogPanel() {
         }}
         className="flex-1 overflow-y-auto p-2 min-h-0 font-mono text-label-sm leading-relaxed">
         {logEntries.length === 0 && (
-          <div className="text-center py-8 text-on-surface-variant/40 text-label-sm">等待操作…</div>
+          <div className="text-center py-8 text-on-surface-variant/40 text-label-sm">{i18nT('feat_agent.k_503de3fd')}</div>
         )}
         {grouped && groups
           ? groups.map((g, gi) => <AgentGroup key={gi} group={g} onToggle={toggleExpand}
@@ -1622,6 +1615,7 @@ function AgentGroup({ group, onToggle, defaultOpen = false }: {
   onToggle: (id: string) => void;
   defaultOpen?: boolean;
 }) {
+  useTranslation();
   const { agent, entries } = group;
   // E7: 默认折叠（已有）；最后一组默认展开，便于查看最近活动
   const [folded, setFolded] = useState(agent !== 'system' && !defaultOpen);
@@ -1634,7 +1628,7 @@ function AgentGroup({ group, onToggle, defaultOpen = false }: {
         className="w-full flex items-center gap-1.5 px-1.5 py-1 rounded-cw-xs hover:bg-surface-container/50 transition-colors cursor-pointer text-label-sm">
         {folded ? <ChevronRight className="w-3 h-3 shrink-0" /> : <ChevronDown className="w-3 h-3 shrink-0" />}
         <span className="font-semibold text-on-surface">{agent}</span>
-        <span className="text-on-surface-variant/50 ml-auto">{entries.length} 条</span>
+        <span className="text-on-surface-variant/50 ml-auto">{entries.length} {i18nT('admin_typeForge.k_bce2ef61')}</span>
         <span className="text-on-surface-variant/30 text-caption ml-1 truncate max-w-[120px]">{typeSummary}</span>
       </button>
       {!folded && (
@@ -1647,6 +1641,7 @@ function AgentGroup({ group, onToggle, defaultOpen = false }: {
 }
 
 function LogLineBase({ entry, onToggle }: { entry: LogEntry; onToggle: (id: string) => void }) {
+  useTranslation();
   return (
     <div className="group">
       <button onClick={() => onToggle(entry.id)}
@@ -1675,6 +1670,7 @@ function LogLineBase({ entry, onToggle }: { entry: LogEntry; onToggle: (id: stri
 const LogLine = memo(LogLineBase);
 
 function BottomBar() {
+  useTranslation();
   const phase = useAgentStore((s) => s.phase);
   const progress = useAgentStore((s) => s.progress);
   const pipelineId = useAgentStore((s) => s.pipelineId);
@@ -1723,13 +1719,13 @@ function BottomBar() {
   const handleStop = useCallback(async () => {
     if (!pipelineId) return;
     // 批B：取消不可逆（中间产物保留），先确认
-    if (!window.confirm('确认取消当前管线？已生成的中间结果将保留，可在规划书确认后重新启动。')) return;
+    if (!window.confirm(i18nT('feat_agent.k_ec546598'))) return;
     setCancelling(true);
     try {
       await pipelineApi.cancel(pipelineId);
-      addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'info', summary: '已发送取消请求…' });
+      addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'info', summary: i18nT('feat_agent.k_9f43cec4') });
     } catch (e) {
-      addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'error', summary: `取消失败: ${(e as Error)?.message || '未知错误'}` });
+      addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'error', summary: `取消失败: ${(e as Error)?.message || i18nT('export.k_5f76edc5')}` });
     } finally {
       setCancelling(false);
     }
@@ -1797,7 +1793,7 @@ function BottomBar() {
                   useAgentStore.getState().addSuggestion({
                     id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
                     type: 'pace' as const,
-                    message: `[质检${i.severity === 'error' ? '错误' : '警告'}] ${i.message}`,
+                    message: `[质检${i.severity === 'error' ? i18nT('feat_agent.k_b859c7be') : i18nT('feat_agent.k_5521e368')}] ${i.message}`,
                     confidence: i.severity === 'error' ? 0.9 : 0.7,
                   });
                 });
@@ -1833,8 +1829,8 @@ function BottomBar() {
       } else {
         updatePhase('failed');
         useAgentStore.getState().setRequirementsStatus('error');
-        useAgentStore.getState().setError(errMsg || '管线执行失败');
-        addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'error', summary: errMsg || '管线执行失败' });
+        useAgentStore.getState().setError(errMsg || i18nT('feat_agent.k_f4a3413b'));
+        addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'error', summary: errMsg || i18nT('feat_agent.k_f4a3413b') });
       }
       es.close();
       esRef.current = null;
@@ -1990,7 +1986,7 @@ function BottomBar() {
       if (retryCountRef.current >= 5) {
         setSseDisconnected(true);
         addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'error',
-          summary: 'SSE 连接已断开（多次重连失败），请手动刷新恢复追踪' });
+          summary: i18nT('feat_agent.k_120f8665') });
         return; // 已 close + 不调度 → 无后台重连
       }
       if (!retryTimerRef.current) {
@@ -1999,7 +1995,7 @@ function BottomBar() {
           if (!finished && !esRef.current) openSSE(pid);
         }, 3000);
       }
-      addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'warning', summary: 'SSE 连接中断，3s 后重连…' });
+      addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'warning', summary: i18nT('feat_agent.k_a048eb47') });
     };
     });
   }, [addLogEntry, updatePhase]);
@@ -2040,13 +2036,12 @@ function BottomBar() {
     <div className="border-t border-outline-variant/20 shrink-0 bg-surface-container-low">
       {sseDisconnected && (
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-caption font-medium text-error bg-error/10 border-b border-error/30">
-          <span>连接已断开</span>
+          <span>{i18nT('feat_agent.k_570f6d33')}</span>
           <button
             onClick={handleManualReconnect}
             className="flex items-center gap-1 text-label-sm text-error hover:text-on-error hover:bg-error/15 px-2 py-0.5 rounded-cw-xs cursor-pointer border border-error/40"
           >
-            <RefreshCw className="w-3 h-3" /> 重新连接
-          </button>
+            <RefreshCw className="w-3 h-3" /> {i18nT('feat_agent.k_bac95e1e')} </button>
         </div>
       )}
       {/* 用户 2026-10-31：底部大「停止」按钮删掉——输入区的发送按钮在生成中已经是
@@ -2059,11 +2054,12 @@ function BottomBar() {
 }
 
 function BriefCard({ brief, onGenUIAction, onConfirm, busy, onReview }: { brief: NonNullable<ReturnType<typeof useAgentStore.getState>['creativeBrief']>; onGenUIAction?: (event: GenUIActionEvent) => void; onConfirm: () => void; busy: boolean; onReview?: () => void }) {
+  useTranslation();
   return (
     <div className="bg-surface-container border border-primary/30 rounded-cw-md overflow-hidden text-left" data-testid="brief-card">
       <div className="flex items-center gap-2 px-3 py-2 bg-primary/10 border-b border-primary/20">
         <FileText className="w-3.5 h-3.5 text-primary" />
-        <span className="text-label font-medium text-primary">创意简报</span>
+        <span className="text-label font-medium text-primary">{i18nT('feat_agent.k_64d2e094')}</span>
       </div>
       {/* 展示 spec（契约来自插件；渲染前已过前端第二道闸）。
           它**不替代**下面的字段：权威数据永远是字段本身；插件未装/被禁用时整块不渲染。
@@ -2079,83 +2075,82 @@ function BriefCard({ brief, onGenUIAction, onConfirm, busy, onReview }: { brief:
         {/* 落地纪律：简报表单字段全是**模型产物**，运行时形状可能不是字符串
             （实测出现 `{"name": "..."}`，整页崩在 "Objects are not valid as a React child"）。
             一律过 asText，结构化内容退化成 JSON 文本显示，绝不白屏。 */}
-        <span className="block"><span className="text-on-surface-variant">标题：</span>{asText(brief.title)}</span>
-        <span className="block"><span className="text-on-surface-variant">概述：</span>{asText(brief.overview)}</span>
-        <span className="block"><span className="text-on-surface-variant">目标受众：</span>{asText(brief.target_audience)}</span>
-        <span className="block"><span className="text-on-surface-variant">核心信息：</span>{asText(brief.core_message)}</span>
+        <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_5825a055')}</span>{asText(brief.title)}</span>
+        <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_cece1634')}</span>{asText(brief.overview)}</span>
+        <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_17e4867e')}</span>{asText(brief.target_audience)}</span>
+        <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_04ebdac0')}</span>{asText(brief.core_message)}</span>
         {brief.style_direction && (
-          <span className="block"><span className="text-on-surface-variant">风格方向：</span>{asText(brief.style_direction)}</span>
+          <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_08207cbf')}</span>{asText(brief.style_direction)}</span>
         )}
         {brief.structure_suggestion && (
-          <span className="block"><span className="text-on-surface-variant">结构建议：</span>{asText(brief.structure_suggestion)}</span>
+          <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_da442334')}</span>{asText(brief.structure_suggestion)}</span>
         )}
-        <span className="block"><span className="text-on-surface-variant">时长预估：</span>{asText(brief.duration_estimate)}</span>
+        <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_a3444a06')}</span>{asText(brief.duration_estimate)}</span>
         {textList(brief.key_elements).length > 0 && (
-          <span className="block"><span className="text-on-surface-variant">关键元素：</span>{textList(brief.key_elements).join('、')}</span>
+          <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_a8c98cd7')}</span>{textList(brief.key_elements).join('、')}</span>
         )}
         {textList(brief.special_requirements).length > 0 && (
-          <span className="block"><span className="text-on-surface-variant">特殊要求：</span>{textList(brief.special_requirements).join('、')}</span>
+          <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_9f3fd16f')}</span>{textList(brief.special_requirements).join('、')}</span>
         )}
         {brief.production_plan && (
-          <span className="block"><span className="text-on-surface-variant">制作方案：</span>{asText(brief.production_plan)}</span>
+          <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_e1e5d841')}</span>{asText(brief.production_plan)}</span>
         )}
         {brief.reference_style && (
-          <span className="block"><span className="text-on-surface-variant">参考风格：</span>{asText(brief.reference_style)}</span>
+          <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_e97de21e')}</span>{asText(brief.reference_style)}</span>
         )}
         {brief.bgm_requirement && (
-          <span className="block"><span className="text-on-surface-variant">BGM需求：</span>{asText(brief.bgm_requirement)}</span>
+          <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_691b9978')}</span>{asText(brief.bgm_requirement)}</span>
         )}
         {brief.era_background && (
-          <span className="block"><span className="text-on-surface-variant">年代背景：</span>{asText(brief.era_background)}</span>
+          <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_196ffa54')}</span>{asText(brief.era_background)}</span>
         )}
         {brief.material_requirements && (
           <div className="mt-1 pt-1 border-t border-outline-variant/10">
             {asText(brief.material_requirements.type) && (
-              <span className="block"><span className="text-on-surface-variant">素材类型：</span>{asText(brief.material_requirements.type)}</span>
+              <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_2d1b1264')}</span>{asText(brief.material_requirements.type)}</span>
             )}
             {asText(brief.material_requirements.source) && (
-              <span className="block"><span className="text-on-surface-variant">推荐来源：</span>{asText(brief.material_requirements.source)}</span>
+              <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_1a97dac2')}</span>{asText(brief.material_requirements.source)}</span>
             )}
             {asText(brief.material_requirements.preference) && (
-              <span className="block"><span className="text-on-surface-variant">素材偏好：</span>{asText(brief.material_requirements.preference)}</span>
+              <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_99a4180a')}</span>{asText(brief.material_requirements.preference)}</span>
             )}
           </div>
         )}
         {brief.animation_style && (
           <div className="mt-1 pt-1 border-t border-outline-variant/10">
             {asText(brief.animation_style.style) && (
-              <span className="block"><span className="text-on-surface-variant">动画风格：</span>{asText(brief.animation_style.style)}</span>
+              <span className="block"><span className="text-on-surface-variant">{i18nT('persona.k_e17b84b7')}</span>{asText(brief.animation_style.style)}</span>
             )}
             {asText(brief.animation_style.tone) && (
-              <span className="block"><span className="text-on-surface-variant">色调倾向：</span>{asText(brief.animation_style.tone)}</span>
+              <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_da4516ac')}</span>{asText(brief.animation_style.tone)}</span>
             )}
           </div>
         )}
         {brief.asset_ratio && (
-          <span className="block"><span className="text-on-surface-variant">素材/动画占比：</span>实拍 {asText(brief.asset_ratio.footage)} · MG {asText(brief.asset_ratio.mg)}</span>
+          <span className="block"><span className="text-on-surface-variant">{i18nT('feat_agent.k_57167d83')}</span>{i18nT('feat_agent.k_ebdf5b66')} {asText(brief.asset_ratio.footage)} · MG {asText(brief.asset_ratio.mg)}</span>
         )}
       </div>
       <div className="flex gap-2 px-3 pb-3">
         {onReview && (
           <Button size="sm" variant="outline" onClick={onReview} className="flex-1">
-            <FileText className="w-3.5 h-3.5" /> 审阅
-          </Button>
+            <FileText className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_843264eb')} </Button>
         )}
         <Button size="sm" onClick={onConfirm} disabled={busy} className="flex-1">
-          <Check className="w-3.5 h-3.5" /> 确认简报
-        </Button>
+          <Check className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_4869bfb6')} </Button>
       </div>
     </div>
   );
 }
 
 function PlanCard({ markdown, plan, onGenUIAction, onConfirm, busy, onReview }: { markdown?: string; plan?: unknown; onGenUIAction?: (event: GenUIActionEvent) => void; onConfirm: () => void; busy: boolean; onReview?: () => void }) {
+  useTranslation();
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="bg-surface-container border border-primary/30 rounded-cw-md overflow-hidden text-left" data-testid="plan-card">
       <div className="flex items-center gap-2 px-3 py-2 bg-primary/10 border-b border-primary/20">
         <ListChecks className="w-3.5 h-3.5 text-primary" />
-        <span className="text-label font-medium text-primary">制作规划书</span>
+        <span className="text-label font-medium text-primary">{i18nT('feat_agent.k_ccf4bfa9')}</span>
       </div>
       {/* 展示 spec 概览（几段、多长、用了哪些镜头）；它不替代 markdown 正文——
           用户确认的仍是下面这份规划书。契约缺失时整块不渲染。 */}
@@ -2171,18 +2166,16 @@ function PlanCard({ markdown, plan, onGenUIAction, onConfirm, busy, onReview }: 
           <Markdown text={markdown || ''} />
         </div>
         <button onClick={() => setExpanded(!expanded)} className="text-label text-primary hover:underline mt-1.5 cursor-pointer">
-          {expanded ? '收起' : '展开全文'}
+          {expanded ? i18nT('persona.k_5d581564') : i18nT('feat_agent.k_cabb83a7')}
         </button>
       </div>
       <div className="flex gap-2 px-3 pb-3">
         {onReview && (
           <Button size="sm" variant="outline" onClick={onReview} className="flex-1">
-            <FileText className="w-3.5 h-3.5" /> 审阅
-          </Button>
+            <FileText className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_843264eb')} </Button>
         )}
         <Button size="sm" onClick={onConfirm} disabled={busy} className="flex-1">
-          <Zap className="w-3.5 h-3.5" /> 确认并启动管线
-        </Button>
+          <Zap className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_ba6b6c06')} </Button>
       </div>
     </div>
   );
@@ -2225,13 +2218,13 @@ function normalizePhase(name: string): PipelinePhase | null {
 
 export function demoBrief(topic: string) {
   return {
-    title: `《${topic}》`, overview: `围绕「${topic}」展开的知识型视频，以问题驱动叙事。`,
-    target_audience: '对该主题感兴趣的大众观众',
-    core_message: `用 3 个关键论点把「${topic}」讲清楚。`,
-    style_direction: '理性克制 + 信息密度高',
-    structure_suggestion: '钩子 → 背景 → 论点×3 → 总结',
-    duration_estimate: '3-5 分钟',
-    key_elements: ['数据可视化', '关键词标注', 'B-roll 穿插'],
+    title: `《${topic}》`, overview: i18nT('feat_agent.k_0091eddd', { v0: topic }),
+    target_audience: i18nT('feat_agent.k_7c57fef1'),
+    core_message: i18nT('feat_agent.k_f5277e98', { v0: topic }),
+    style_direction: i18nT('feat_agent.k_17cf15f1'),
+    structure_suggestion: i18nT('feat_agent.k_c55ea181'),
+    duration_estimate: i18nT('feat_agent.k_7aa2bd23'),
+    key_elements: [i18nT('feat_agent.k_d281bfcc'), i18nT('settingsPanels.k_65b15b94'), i18nT('feat_agent.k_702b3dff')],
     special_requirements: [],
   };
 }
@@ -2245,7 +2238,7 @@ function clipText(clip: Clip, kind: string): string {
 }
 
 function demoPlanMarkdown(topic: string) {
-  return `# 制作规划书：${topic || '未命名选题'}\n\n## 一、整体结构\n- 00:00-00:20  钩子\n- 00:20-01:00  背景\n- 01:00-03:30  三个核心论点\n- 03:30-04:00  总结\n\n## 二、场景列表\n1. 开场钩子\n2. 数据展示\n3. 论点一\n4. 论点二\n5. 论点三\n6. 结尾引导`;
+  return `# 制作规划书：${topic || i18nT('feat_agent.k_207f0fd1')}\n\n## 一、整体结构\n- 00:00-00:20  钩子\n- 00:20-01:00  背景\n- 01:00-03:30  三个核心论点\n- 03:30-04:00  总结\n\n## 二、场景列表\n1. 开场钩子\n2. 数据展示\n3. 论点一\n4. 论点二\n5. 论点三\n6. 结尾引导`;
 }
 
 

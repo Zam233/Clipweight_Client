@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 /** trace 里的 `prompt_resolution` 事件（后端 `emit_prompt_resolution` 产出）。 */
 export interface PromptResolutionEvent {
@@ -19,12 +21,12 @@ export interface PromptResolutionEvent {
 }
 
 const LAYER_LABELS: Record<string, string> = {
-  L0_platform: '平台底线',
-  L1_user: '用户输入',
-  L2_prompt: '类型提示词',
-  L3_category: '类型参数',
+  get L0_platform() { return i18nT('feat_pipeline.k_e34656cf'); },
+  get L1_user() { return i18nT('feat_pipeline.k_a10aaeea'); },
+  get L2_prompt() { return i18nT('feat_pipeline.k_630aa59a'); },
+  get L3_category() { return i18nT('feat_pipeline.k_cf19a864'); },
   L4_persona: 'Persona',
-  L5_default: '默认值',
+  get L5_default() { return i18nT('feat_pipeline.k_d93919c3'); },
 };
 
 function isResolution(event: unknown): event is PromptResolutionEvent {
@@ -43,6 +45,7 @@ interface Props {
  * 没有该类事件时明确说"本次运行没有类型规范裁决"，不显示空表格。
  */
 export function TypeConformancePanel({ events }: Props) {
+  useTranslation();
   const resolutions = useMemo(
     () => (events ?? []).filter(isResolution).reverse(),
     [events],
@@ -65,17 +68,16 @@ export function TypeConformancePanel({ events }: Props) {
   if (resolutions.length === 0) {
     return (
       <div className="mt-3 pt-2.5 border-t border-outline-variant/15" data-testid="type-conformance">
-        <p className="text-label text-on-surface-variant mb-1">类型符合度</p>
+        <p className="text-label text-on-surface-variant mb-1">{i18nT('feat_pipeline.k_aba5dd05')}</p>
         <p className="font-mono text-caption text-on-surface-variant">
-          本次运行没有类型规范裁决记录（该类型可能未声明规范）。
-        </p>
+          {i18nT('feat_pipeline.k_967498a6')} </p>
       </div>
     );
   }
 
   return (
     <div className="mt-3 pt-2.5 border-t border-outline-variant/15" data-testid="type-conformance">
-      <p className="text-label text-on-surface-variant mb-2">类型符合度</p>
+      <p className="text-label text-on-surface-variant mb-2">{i18nT('feat_pipeline.k_aba5dd05')}</p>
 
       {strictConflicts.length > 0 && (
         <div
@@ -83,8 +85,7 @@ export function TypeConformancePanel({ events }: Props) {
           data-testid="type-conflict-banner"
         >
           <p className="font-mono text-caption text-warning">
-            类型规范改写了 {strictConflicts.length} 处参数（strict，用户值被覆盖）：
-            {strictConflicts.map((conflict) => conflict.key ?? conflict.code).join('、')}
+            {i18nT('feat_pipeline.k_b5ae5831')} {strictConflicts.length} {i18nT('feat_pipeline.k_fe6e7aa4')} {strictConflicts.map((conflict) => conflict.key ?? conflict.code).join('、')}
           </p>
         </div>
       )}
@@ -95,8 +96,7 @@ export function TypeConformancePanel({ events }: Props) {
           data-testid="type-deformation-banner"
         >
           <p className="font-mono text-caption text-error">
-            {deformations.length} 处类型变形：只能回落到类型合法域或显式切换类型，不提供豁免。
-          </p>
+            {deformations.length} {i18nT('feat_pipeline.k_fac33d64')} </p>
         </div>
       )}
       <div className="space-y-2">
@@ -109,13 +109,12 @@ export function TypeConformancePanel({ events }: Props) {
           return (
             <div key={`${event.agent ?? 'agent'}-${index}`} className="bg-surface rounded-cw-sm border border-outline-variant/30 p-2.5">
               <div className="flex items-center gap-2 mb-1.5">
-                <span className="font-mono text-caption text-primary">{detail.category_id || '未指定类型'}</span>
+                <span className="font-mono text-caption text-primary">{detail.category_id || i18nT('feat_pipeline.k_02329eb0')}</span>
                 {detail.stage && (
-                  <span className="font-mono text-caption text-on-surface-variant">阶段 {detail.stage}</span>
+                  <span className="font-mono text-caption text-on-surface-variant">{i18nT('feat_copilot.k_4ca39faa')} {detail.stage}</span>
                 )}
                 <span className="font-mono text-caption text-on-surface-variant">
-                  {params.length} 参数 · {conflicts.length} 冲突 · {slots.length} 槽位
-                </span>
+                  {params.length} {i18nT('feat_pipeline.k_67b55132')} {conflicts.length} {i18nT('feat_pipeline.k_8edb1f1f')} {slots.length} {i18nT('feat_pipeline.k_966deef9')} </span>
               </div>
 
               {params.length > 0 && (
@@ -127,7 +126,7 @@ export function TypeConformancePanel({ events }: Props) {
                         <td className="text-on-surface pr-2">{String(entry?.value)}</td>
                         <td className="text-on-surface-variant">
                           {LAYER_LABELS[String(entry?.source_layer)] ?? entry?.source_layer ?? '—'}
-                          {entry?.overridden_by ? `（被 ${entry.overridden_by} 覆盖）` : ''}
+                          {entry?.overridden_by ? i18nT('feat_pipeline.k_597763e8', { v0: entry.overridden_by }) : ''}
                         </td>
                       </tr>
                     ))}
@@ -147,17 +146,17 @@ export function TypeConformancePanel({ events }: Props) {
 
               {(detail.dropped_slots?.length ?? 0) > 0 && (
                 <p className="font-mono text-caption text-on-surface-variant mt-1">
-                  超预算丢弃槽位：{detail.dropped_slots?.join(', ')}
+                  {i18nT('settingsPanels.k_cf87a847')}{detail.dropped_slots?.join(', ')}
                 </p>
               )}
 
               {deformation && (
                 <div className="mt-1.5 bg-error/10 border border-error/30 rounded-cw-xs px-2 py-1.5">
                   <p className="font-mono text-caption text-error">
-                    类型变形（{deformation.code}）：{(deformation.reasons ?? []).join('；')}
+                    {i18nT('feat_pipeline.k_4cd3dcda')}{deformation.code}）：{(deformation.reasons ?? []).join('；')}
                   </p>
                   <p className="font-mono text-caption text-on-surface-variant">
-                    {deformation.note || '只能回落到类型合法域或切换类型'}
+                    {deformation.note || i18nT('feat_pipeline.k_e89fcbc3')}
                   </p>
                 </div>
               )}

@@ -1,4 +1,5 @@
 import { getApiClient } from './client';
+import { t as i18nT } from '@/i18n';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 /**
@@ -48,7 +49,7 @@ export async function streamPostSse(
       const text = await resp.text().catch(() => '');
       throw new Error(text || `HTTP ${resp.status}`);
     }
-    if (!resp.body) throw new Error('响应没有可读流（浏览器不支持流式读取？）');
+    if (!resp.body) throw new Error(i18nT('runtime.k_fa254dbd'));
 
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();

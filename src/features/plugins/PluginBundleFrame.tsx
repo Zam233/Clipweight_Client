@@ -14,6 +14,8 @@
  * 2. 回退：`src` 直连端点（开放模式/无令牌时可用）。
  */
 import { useEffect, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { getApiClient } from '@/services/api';
 import { apiBase } from '@/services/api/sse';
 import { authorizePluginCall, pluginCallNeedsConfirm, toPluginProxyRequest } from './pluginApiGuard';
@@ -52,6 +54,7 @@ export function PluginBundleFrame({ pluginId, title, contributionId }: {
   /** C4：贡献 id，写入 proxy.body.contribution_id 供后端核对归属。 */
   contributionId?: string;
 }) {
+  useTranslation();
   const ref = useRef<HTMLIFrameElement>(null);
   const [html, setHtml] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
@@ -108,10 +111,10 @@ export function PluginBundleFrame({ pluginId, title, contributionId }: {
         // 取消时如实回 cancelled，不当作失败。
         if (pluginCallNeedsConfirm(decision.call.endpoint) || decision.call.method !== 'GET') {
           const confirmed = typeof window !== 'undefined' && typeof window.confirm === 'function'
-            ? window.confirm(`插件「${title}」请求执行操作：${decision.call.endpoint}\n是否继续？`)
+            ? window.confirm(i18nT('feat_plugins.k_13f20e8b', { v0: title, v1: decision.call.endpoint }))
             : false;
           if (!confirmed) {
-            reply({ type: 'result', ok: false, error: '用户取消，未发起请求', reason: 'cancelled' });
+            reply({ type: 'result', ok: false, error: i18nT('feat_plugins.k_f88c94b9'), reason: 'cancelled' });
             return;
           }
         }

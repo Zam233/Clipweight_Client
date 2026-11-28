@@ -7,16 +7,19 @@
  * - `+` 菜单用于新增（工作区 / 文档）；轨迹是固定标签，不再出现在菜单里。
  */
 import React from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useCopilotStore, type CopilotTab } from '@/stores/copilotStore';
 
 const NEW_TAB_MENU: Array<{ kind: CopilotTab['kind']; title: string; id: string }> = [
-  { kind: 'workspace', title: '工作区', id: 'workspace' },
-  { kind: 'docs', title: '文档', id: 'docs:list' },
+  { kind: 'workspace', get title() { return i18nT('feat_assets.k_a1ff8da4'); }, id: 'workspace' },
+  { kind: 'docs', get title() { return i18nT('feat_copilot.k_10691272'); }, id: 'docs:list' },
 ];
 
 export function CopilotTabBar() {
+  useTranslation();
   const tabs = useCopilotStore((s) => s.tabs);
   const activeId = useCopilotStore((s) => s.activeId);
   const setActive = useCopilotStore((s) => s.setActive);
@@ -54,7 +57,7 @@ export function CopilotTabBar() {
             {tab.closable && (
               <button
                 type="button"
-                aria-label={`关闭 ${tab.title}`}
+                aria-label={i18nT('feat_copilot.k_f4e2ce29', { v0: tab.title })}
                 data-close-for={tab.id}
                 className="rounded p-0.5 opacity-60 hover:opacity-100 hover:bg-surface-container-highest"
                 onClick={(e) => {
@@ -71,7 +74,7 @@ export function CopilotTabBar() {
       <div className="relative shrink-0">
         <button
           type="button"
-          aria-label="新增标签"
+          aria-label={i18nT('feat_copilot.k_71f86583')}
           className="rounded p-1 text-on-surface-variant hover:bg-surface-container"
           onClick={() => setMenuOpen((v) => !v)}
         >

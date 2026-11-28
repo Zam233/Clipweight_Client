@@ -1,4 +1,6 @@
 import type { AnimationCall } from './contextApi';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 const statusColor = (status: string) => {
   if (status === 'success' || status === 'ok') return '#16a34a';
@@ -7,7 +9,8 @@ const statusColor = (status: string) => {
 };
 
 export function AnimationActivityFeed({ calls }: { calls: AnimationCall[] }) {
-  if (!calls.length) return <div style={{ opacity: 0.6, fontSize: 12 }}>暂无 Tool / Skill 调用</div>;
+  useTranslation();
+  if (!calls.length) return <div style={{ opacity: 0.6, fontSize: 12 }}>{i18nT('feat_animation.k_ee476783')}</div>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {calls.map((c) => (

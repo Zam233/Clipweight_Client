@@ -1,4 +1,5 @@
 import { getApiClient } from './client';
+import { t as i18nT } from '@/i18n';
 
 /** 源类型（对应「模型提供商」页顶部 tab） */
 export type ProviderKind = 'llm' | 'embedding' | 'rerank' | 'tts' | 'image';
@@ -42,11 +43,11 @@ export function validateGeneration(raw: Partial<Record<keyof ModelGeneration, st
     if (input === undefined || input === null || input === '') return;
     const num = typeof input === 'number' ? input : Number(input);
     if (!Number.isFinite(num)) {
-      errors[key] = `${limits.label} 必须是数字`;
+      errors[key] = i18nT('runtime.k_8dd2518f', { v0: limits.label });
       return;
     }
     if (num < limits.min || num > limits.max) {
-      errors[key] = `${limits.label} 需在 ${limits.min}–${limits.max} 之间`;
+      errors[key] = i18nT('runtime.k_cb5c0a23', { v0: limits.label, v1: limits.min, v2: limits.max });
       return;
     }
     value[key] = limits.int ? Math.round(num) : num;
@@ -218,13 +219,13 @@ export const KIND_ROLES: Record<ProviderKind, ProviderRole[]> = {
 };
 
 export const ROLE_LABELS: Record<ProviderRole, string> = {
-  main: '主 LLM',
+  get main() { return i18nT('runtime.k_06df4212'); },
   flash: 'Flash LLM',
-  vision: '视觉 LLM',
-  embed: '嵌入模型',
-  rerank: '重排序模型',
-  tts: '语音 TTS',
-  image: '图像模型',
+  get vision() { return i18nT('runtime.k_2bee30fa'); },
+  get embed() { return i18nT('runtime.k_501dda39'); },
+  get rerank() { return i18nT('runtime.k_4e814056'); },
+  get tts() { return i18nT('admin_providers.k_38340c27'); },
+  get image() { return i18nT('runtime.k_86f96a17'); },
 };
 
 export function providersForKind(

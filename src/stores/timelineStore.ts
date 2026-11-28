@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { t as i18nT } from '@/i18n';
 import type { Timeline, Track, Clip, ClipKind, TimelineMarker } from '@/types/timeline';
 import { createEmptyTimeline, createDefaultClip, computeTotalDuration } from '@/types/timeline';
 import { uid } from '@/lib/utils';
@@ -900,7 +901,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
     }));
     tracks.push({
       id: nestTrackId,
-      name: `嵌套序列 ${ids.length}`,
+      name: i18nT('runtime.k_b88ae2c8', { v0: ids.length }),
       kind: 'video',
       index: tracks.length,
       locked: false,

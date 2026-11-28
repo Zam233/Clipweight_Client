@@ -1,4 +1,5 @@
 import { getApiClient } from './client';
+import { t as i18nT } from '@/i18n';
 
 export interface ShotParams {
   min_shot_sec: number;
@@ -85,16 +86,16 @@ export const STAGE_SLOTS = [
   'quality',
 ] as const;
 export const SLOT_LABELS: Record<string, string> = {
-  genre: '类型同一性（必填）',
-  anti_patterns: '本类型不是什么',
-  lexicon: '术语口径',
-  structure: '结构',
-  material: '选片',
-  edit: '剪辑',
-  animation: '动画',
-  audio: '音频',
-  subtitle: '字幕',
-  quality: '质检',
+  get genre() { return i18nT('runtime.k_a88d0335'); },
+  get anti_patterns() { return i18nT('runtime.k_1403a8f9'); },
+  get lexicon() { return i18nT('runtime.k_2c82f7a0'); },
+  get structure() { return i18nT('feat_agent.k_953c96d7'); },
+  get material() { return i18nT('runtime.k_df481d6a'); },
+  get edit() { return i18nT('feat_agent.k_801f1d23'); },
+  get animation() { return i18nT('export.k_135f634f'); },
+  get audio() { return i18nT('export.k_461189f1'); },
+  get subtitle() { return i18nT('admin_typeMaker.k_aaa5f2e9'); },
+  get quality() { return i18nT('feat_agent.k_ba360761'); },
 };
 
 export interface TypeListItem {

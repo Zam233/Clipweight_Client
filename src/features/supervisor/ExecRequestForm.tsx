@@ -10,6 +10,8 @@
  */
 
 import { useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -25,15 +27,16 @@ interface Props {
 }
 
 const OUTCOME_CN: Record<ExecResponse['status'], string> = {
-  done: '已执行',
-  failed: '已执行但失败（非 0 退出）',
-  pending_approval: '等待你授权后才会执行',
-  rejected: '已被拒绝（安全底线，不可授权）',
-  refused: '被策略拒绝',
-  expired: '授权已过期',
+  get done() { return i18nT('feat_supervisor.k_ab1f366c'); },
+  get failed() { return i18nT('feat_supervisor.k_8cff51dd'); },
+  get pending_approval() { return i18nT('feat_supervisor.k_f6558037'); },
+  get rejected() { return i18nT('feat_supervisor.k_363dea53'); },
+  get refused() { return i18nT('feat_supervisor.k_abc08e2f'); },
+  get expired() { return i18nT('feat_supervisor.k_d8f503dc'); },
 };
 
 export function ExecRequestForm({ onSubmit, busy, result, className }: Props) {
+  useTranslation();
   const [kind, setKind] = useState<Kind>('shell');
   const [command, setCommand] = useState('');
   const [code, setCode] = useState('');
@@ -53,38 +56,36 @@ export function ExecRequestForm({ onSubmit, busy, result, className }: Props) {
       }}
     >
       <label className="block text-caption text-on-surface-variant">
-        执行类型
-        <select
+        {i18nT('feat_supervisor.k_72bdae54')} <select
           className="mt-1 w-full bg-surface-container rounded-cw-sm px-2 py-1 text-body-sm text-on-surface"
           value={kind}
           onChange={(e) => setKind(e.target.value as Kind)}
         >
-          <option value="shell">命令行（bash / pwsh）</option>
-          <option value="python">Python 脚本</option>
+          <option value="shell">{i18nT('feat_supervisor.k_e965cf7d')}</option>
+          <option value="python">{i18nT('feat_supervisor.k_59575d41')}</option>
         </select>
       </label>
 
       <label className="block text-caption text-on-surface-variant">
-        {kind === 'shell' ? '命令' : '脚本正文'}
+        {kind === 'shell' ? i18nT('feat_supervisor.k_b114b915') : i18nT('feat_supervisor.k_cf333920')}
         <textarea
           className="mt-1 w-full bg-surface-container rounded-cw-sm px-2 py-1 text-body-sm text-on-surface font-mono"
           rows={3}
           value={kind === 'shell' ? command : code}
-          placeholder={kind === 'shell' ? '例如：python -m pytest tests -q' : "print('hello')"}
+          placeholder={kind === 'shell' ? i18nT('feat_supervisor.k_5952d3c0') : "print('hello')"}
           onChange={(e) => (kind === 'shell' ? setCommand(e.target.value) : setCode(e.target.value))}
         />
       </label>
 
       <div className="flex items-center gap-2">
         <Button size="sm" type="submit" disabled={disabled}>
-          提交执行
-        </Button>
+          {i18nT('feat_supervisor.k_0b87aa1d')} </Button>
         <span className="text-caption text-on-surface-variant">
           {result
             ? `${OUTCOME_CN[result.status] ?? result.status}${
                 result.status === 'rejected' && result.reason ? `：${result.reason}` : ''
               }`
-            : '中高风险会先问你，不会静默执行'}
+            : i18nT('feat_supervisor.k_d2cee016')}
         </span>
       </div>
     </form>

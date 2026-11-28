@@ -12,6 +12,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { HelpCircle } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -72,7 +74,8 @@ function fromEvents(events: TaskEvent[]): TaskQuestionItem[] {
   return out.filter((q) => !answered.has(q.question_id));
 }
 
-export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = [], askerLabel = '主 agent', className }: Props) {
+export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = [], askerLabel = i18nT('feat_copilot.k_bbc3017f'), className }: Props) {
+  useTranslation();
   const [remote, setRemote] = useState<TaskQuestionItem[]>([]);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState('');
@@ -117,7 +120,7 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
       text: (text ?? '').trim() || null,
     };
     if (!body.optionId && !body.text) {
-      setError((e) => ({ ...e, [qid]: '请选择一项，或填写自由文本' }));
+      setError((e) => ({ ...e, [qid]: i18nT('feat_task.k_8ceb5be2') }));
       return;
     }
     setBusy(qid);
@@ -128,14 +131,14 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
       } else if (taskId) {
         await taskApi.answer(taskId, body);
       }
-      setAnswered((a) => ({ ...a, [qid]: body.optionId || body.text || '已提交' }));
+      setAnswered((a) => ({ ...a, [qid]: body.optionId || body.text || i18nT('feat_sessionTimeline.k_61215789') }));
       setDraft((d) => ({ ...d, [qid]: '' }));
     } catch (e) {
       const f = describeApiError(e);
       if (f.reason === 'already_answered') {
-        setAnswered((a) => ({ ...a, [qid]: '已回答' }));
+        setAnswered((a) => ({ ...a, [qid]: i18nT('feat_task.k_0d6d4e10') }));
       } else if (f.reason === 'question_expired' || f.status === 410) {
-        setError((x) => ({ ...x, [qid]: '该问题已失效（超时或服务重启），请让主 agent 重新提问' }));
+        setError((x) => ({ ...x, [qid]: i18nT('feat_task.k_d7d36a60') }));
       } else {
         setError((x) => ({ ...x, [qid]: f.message }));
       }
@@ -150,10 +153,10 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
     <section
       className={cn('border-b border-outline-variant/20 px-3 py-2', className)}
       data-testid="task-question-card"
-      aria-label="待回答的问题"
+      aria-label={i18nT('feat_task.k_0e77fcd2')}
     >
       <p className="mb-1 flex items-center gap-1 text-label-sm text-warning">
-        <HelpCircle className="w-3.5 h-3.5" /> {askerLabel} 在等你回答（{shown.length}）
+        <HelpCircle className="w-3.5 h-3.5" /> {askerLabel} {i18nT('feat_task.k_391e4e21')}{shown.length}）
       </p>
       <ul className="space-y-1.5">
         {shown.map((q) => {
@@ -198,7 +201,7 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
                   >
                     {asText(o.label)}
                     {q.default_option_id === o.id && (
-                      <span className="ml-1 text-on-surface-variant/60">（超时默认）</span>
+                      <span className="ml-1 text-on-surface-variant/60">{i18nT('feat_task.k_87ec3379')}</span>
                     )}
                   </button>
                 ))}
@@ -209,7 +212,7 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
                   <input
                     value={draft[qid] ?? ''}
                     onChange={(e) => setDraft((d) => ({ ...d, [qid]: e.target.value }))}
-                    placeholder="或者直接写你的想法…"
+                    placeholder={i18nT('feat_task.k_363fd0d5')}
                     data-question-free-text={qid}
                     disabled={locked}
                     className="w-full rounded-cw-xs bg-surface-container-high px-1.5 py-0.5 text-caption text-on-surface"
@@ -221,21 +224,19 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
                     className="shrink-0 rounded-cw-xs border border-outline-variant/40 px-1.5 py-0.5 text-caption text-on-surface-variant hover:border-primary disabled:opacity-40"
                     onClick={() => void submit(q, null, draft[qid] ?? '')}
                   >
-                    提交
-                  </button>
+                    {i18nT('feat_sessionTimeline.k_09cbc97a')} </button>
                 </div>
               )}
 
               <p className="mt-1 flex flex-wrap gap-2 text-caption text-on-surface-variant/60">
                 {q.deadline_at ? (
                   <span data-question-countdown={qid} aria-live="polite">
-                    {expired ? '已超时，等主 agent 重新提问' : `剩余 ${_fmtLeft(leftMs)}`}
+                    {expired ? i18nT('feat_task.k_45fd4550') : i18nT('feat_task.k_b56d4690', { v0: _fmtLeft(leftMs) })}
                   </span>
                 ) : null}
                 {q.context_refs && q.context_refs.length > 0 ? (
                   <span title={q.context_refs.join('\n')}>
-                    依据 {q.context_refs.length} 项
-                  </span>
+                    {i18nT('feat_task.k_d984d98f')} {q.context_refs.length} {i18nT('settingsPanels.k_64728a77')} </span>
                 ) : null}
               </p>
 
@@ -248,7 +249,7 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
               {answered[qid] && (
                 <p className="mt-1 text-caption text-primary" aria-live="polite"
                   data-testid="task-question-receipt" data-question-receipt={qid}>
-                  已提交：{answered[qid]}
+                  {i18nT('feat_task.k_34d0b7bd')}{answered[qid]}
                 </p>
               )}
             </li>

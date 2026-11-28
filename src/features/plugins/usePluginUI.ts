@@ -6,6 +6,7 @@
  *   if (layout) return <PluginLayoutRenderer layout={layout} />;
  */
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
 import { getApiClient } from '@/services/api';
 import type { UILayout } from './types';
 
@@ -31,7 +32,7 @@ export function usePluginUI(pluginId: string) {
         }
       } catch {
         if (alive) {
-          setError('无法加载插件界面');
+          setError(i18nT('feat_plugins.k_2aba4d3f'));
         }
       } finally {
         if (alive) setLoading(false);

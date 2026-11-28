@@ -11,6 +11,8 @@
  */
 
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { FolderOpen, Film } from 'lucide-react';
 import { handleArtifactClick } from '@/features/copilot/artifactOpen';
@@ -53,6 +55,7 @@ function formatSize(size: number): string {
 const _RETRY_DELAYS = [1000, 2000, 4000, 8000];
 
 export function TaskArtifacts({ taskId, enabled = true }: Props) {
+  useTranslation();
   const navigate = useNavigate();
   const [snap, setSnap] = useState<ResultSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
@@ -143,37 +146,34 @@ export function TaskArtifacts({ taskId, enabled = true }: Props) {
   };
 
   return (
-    <section className="space-y-1.5" aria-label="任务产物">
+    <section className="space-y-1.5" aria-label={i18nT('feat_task.k_683c9d7f')}>
       <h2 className="text-body-sm font-semibold text-on-surface flex items-center gap-1.5">
-        <Film className="w-4 h-4" /> 产物
-      </h2>
+        <Film className="w-4 h-4" /> {i18nT('feat_sessionTimeline.k_0fc6c7ff')} </h2>
       {snap.has_timeline ? (
         <p className="text-caption text-on-surface-variant">
-          {snap.tracks} 条轨道 · {snap.clips} 个片段 · {durationText(snap.duration_sec)}
+          {snap.tracks} {i18nT('feat_task.k_20d77f46')} {snap.clips} {i18nT('feat_task.k_1cefe6b0')} {durationText(snap.duration_sec)}
           {snap.output_path ? ` · ${snap.output_path}` : ''}
         </p>
       ) : (
         <p className="text-caption text-on-surface-variant">
-          这条任务还没有可编辑的时间线（管线未产出，或还没执行到出片那一步）。
-          <button
+          {i18nT('feat_task.k_6c4838d9')} <button
             type="button"
             data-testid="artifacts-recheck"
             className="ml-2 underline decoration-dotted hover:text-on-surface"
             onClick={() => setManualTick((n) => n + 1)}
           >
-            重新检查
-          </button>
+            {i18nT('feat_task.k_4fab9865')} </button>
         </p>
       )}
       {snap.output_path && (
         // PRD B9：产物路径要能直接复制（后端返回什么就显示什么，不拼接本地路径）
         <div className="flex items-center gap-2 text-caption text-on-surface-variant">
-          <span className="font-mono text-caption text-on-surface-variant/70">产物路径</span>
+          <span className="font-mono text-caption text-on-surface-variant/70">{i18nT('feat_task.k_3e0fab9b')}</span>
           {/* 直接点击 → 应用内新开标签预览；Ctrl/⌘+点击 → 系统默认程序打开 */}
           <button
             type="button"
             data-testid="artifact-path"
-            title="点击在应用内打开；Ctrl/⌘+点击用系统默认程序打开"
+            title={i18nT('feat_task.k_01fd7141')}
             className="min-w-0 flex-1 truncate text-left font-mono text-caption text-on-surface underline decoration-dotted hover:text-primary"
             onClick={(e) => { void handleArtifactClick(e, snap.output_path); }}
           >
@@ -185,8 +185,7 @@ export function TaskArtifacts({ taskId, enabled = true }: Props) {
             className="shrink-0 rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-caption hover:border-outline cursor-pointer"
             onClick={() => { void navigator.clipboard?.writeText(snap.output_path); }}
           >
-            复制
-          </button>
+            {i18nT('admin_scriptTools.k_4edd1d00')} </button>
         </div>
       )}
       {artifacts.length > 0 && (
@@ -198,7 +197,7 @@ export function TaskArtifacts({ taskId, enabled = true }: Props) {
             return (
               <li key={item.artifact_id} className="rounded-cw-sm border border-outline-variant/30 p-2">
                 <div className="flex items-center gap-2 text-caption text-on-surface-variant">
-                  <span className="font-medium text-on-surface">{item.role || '产物'}</span>
+                  <span className="font-medium text-on-surface">{item.role || i18nT('feat_sessionTimeline.k_0fc6c7ff')}</span>
                   <span>{item.mime}</span>
                   <span>{formatSize(item.size)}</span>
                   {item.status !== 'ready' && <span className="text-error">{item.status}</span>}
@@ -224,8 +223,7 @@ export function TaskArtifacts({ taskId, enabled = true }: Props) {
                     target="_blank"
                     rel="noreferrer"
                   >
-                    打开 / 下载
-                  </a>
+                    {i18nT('feat_task.k_bc140007')} </a>
                 ) : null}
               </li>
             );
@@ -235,11 +233,9 @@ export function TaskArtifacts({ taskId, enabled = true }: Props) {
       {artifactError && <p className="text-caption text-error">{artifactError}</p>}
       <div className="flex items-center gap-2">
         <Button size="sm" onClick={() => void openInEditor()} disabled={busy || !snap.has_timeline}>
-          <FolderOpen className="w-3.5 h-3.5 mr-1" /> 在编辑器中打开
-        </Button>
+          <FolderOpen className="w-3.5 h-3.5 mr-1" /> {i18nT('feat_task.k_52dace65')} </Button>
         <span className="text-caption text-on-surface-variant">
-          会新建一个项目，不影响本次任务记录
-        </span>
+          {i18nT('feat_task.k_e1f19a34')} </span>
       </div>
       {error && <p className="text-caption text-error">{error}</p>}
     </section>

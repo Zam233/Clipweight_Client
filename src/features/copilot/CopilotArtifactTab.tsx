@@ -10,6 +10,8 @@
  */
 
 import React from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Copy, ExternalLink, FileText } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -34,6 +36,7 @@ function basename(path: string): string {
 }
 
 export function CopilotArtifactTab({ path }: { path: string }) {
+  useTranslation();
   const [text, setText] = React.useState('');
   const [meta, setMeta] = React.useState<{ size: number; truncated: boolean; chars: number } | null>(null);
   const [error, setError] = React.useState('');
@@ -57,7 +60,7 @@ export function CopilotArtifactTab({ path }: { path: string }) {
           setText(res.text || '');
           setMeta({ size: res.size, truncated: res.truncated, chars: res.chars });
         } catch (e) {
-          if (alive) setError((e as Error)?.message || '读取失败');
+          if (alive) setError((e as Error)?.message || i18nT('feat_copilot.k_d9f607a2'));
         }
         return;
       }
@@ -73,14 +76,14 @@ export function CopilotArtifactTab({ path }: { path: string }) {
   const openSystem = React.useCallback(async () => {
     try {
       await workspaceApi.reveal(path);
-      setNote('已交给系统打开');
+      setNote(i18nT('feat_copilot.k_5f2b0725'));
     } catch (e) {
-      setNote(`系统打开失败：${(e as Error)?.message || '未知错误'}`);
+      setNote(`系统打开失败：${(e as Error)?.message || i18nT('export.k_5f76edc5')}`);
     }
   }, [path]);
 
   if (!path) {
-    return <div className="p-3 text-caption text-on-surface-variant">没有指定产物路径。</div>;
+    return <div className="p-3 text-caption text-on-surface-variant">{i18nT('feat_copilot.k_d0242549')}</div>;
   }
 
   return (
@@ -91,7 +94,7 @@ export function CopilotArtifactTab({ path }: { path: string }) {
           <span className="truncate" data-testid="artifact-viewer-name">{basename(path)}</span>
           {meta && (
             <span className="shrink-0 text-caption text-on-surface-variant/60">
-              {(meta.size / 1024).toFixed(1)} KB{meta.truncated ? ` · 只显示前 ${meta.chars} 字` : ''}
+              {(meta.size / 1024).toFixed(1)} KB{meta.truncated ? i18nT('feat_copilot.k_f41bcecb', { v0: meta.chars }) : ''}
             </span>
           )}
         </div>
@@ -103,16 +106,14 @@ export function CopilotArtifactTab({ path }: { path: string }) {
             onClick={() => void openSystem()}
           >
             <ExternalLink className="mr-0.5 inline h-3 w-3" />
-            在系统中打开
-          </button>
+            {i18nT('feat_copilot.k_f3ee4aa4')} </button>
           <button
             type="button"
             className="rounded-cw-xs border border-outline-variant/40 px-1.5 py-0.5 text-caption text-on-surface-variant hover:bg-surface-container"
-            onClick={() => { void navigator.clipboard?.writeText(path); setNote('路径已复制'); }}
+            onClick={() => { void navigator.clipboard?.writeText(path); setNote(i18nT('feat_copilot.k_8de2389a')); }}
           >
             <Copy className="mr-0.5 inline h-3 w-3" />
-            复制路径
-          </button>
+            {i18nT('feat_copilot.k_e0c29eae')} </button>
           <span className="truncate font-mono text-caption text-on-surface-variant/50" title={path}>
             {path}
           </span>
@@ -156,8 +157,7 @@ export function CopilotArtifactTab({ path }: { path: string }) {
 
         {!isText && !isImage && !isVideo && !isAudio && (
           <p className={cn('text-caption text-on-surface-variant')}>
-            这种格式（{suffix || '无扩展名'}）应用内不预览。点「在系统中打开」用系统默认程序查看。
-          </p>
+            {i18nT('feat_copilot.k_e655d0e5')}{suffix || i18nT('feat_copilot.k_a4e41956')}{i18nT('feat_copilot.k_718c5926')} </p>
         )}
       </div>
     </div>

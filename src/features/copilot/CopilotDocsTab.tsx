@@ -4,11 +4,14 @@
  * 只读展示：编辑权在主 agent 的 `edit_file` 与用户的对话改写，前端不提供编辑。
  */
 import React from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { FileText, RefreshCw } from 'lucide-react';
 import { workspaceApi, type WorkspaceDoc, type WorkspaceReport } from '@/services/api';
 import { asText } from '@/lib/render';
 
 export function CopilotDocsTab({ projectId }: { projectId: string }) {
+  useTranslation();
   const [docs, setDocs] = React.useState<WorkspaceDoc[]>([]);
   const [reports, setReports] = React.useState<WorkspaceReport[]>([]);
   const [openSeq, setOpenSeq] = React.useState<number | null>(null);
@@ -32,7 +35,7 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
       setDocs(d.docs ?? []);
       setReports(r.reports ?? []);
     } catch (e) {
-      setNote(`加载失败：${String((e as Error)?.message || e)}`);
+      setNote(i18nT('feat_copilot.k_581fdca8', { v0: String((e as Error)?.message || e) }));
     } finally {
       setLoading(false);
     }
@@ -51,13 +54,13 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
     try {
       const res = await workspaceApi.report(projectId, seq);
       if (res.schema_version !== 2) {
-        setProtoError(`协议错误：报告 DTO schema_version=${String(res.schema_version)}`);
+        setProtoError(i18nT('feat_copilot.k_5d110bf4', { v0: String(res.schema_version) }));
       }
       setContent(res.content ?? '');
       setNextOffset(res.next_offset ?? null);
     } catch (e) {
       setContent('');
-      setProtoError(`读取失败：${String((e as Error)?.message || e)}`);
+      setProtoError(i18nT('feat_copilot.k_ec9db4a9', { v0: String((e as Error)?.message || e) }));
     }
   };
 
@@ -70,7 +73,7 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
       setContent((prev) => `${prev}${res.content ?? ''}`);
       setNextOffset(res.next_offset ?? null);
     } catch (e) {
-      setProtoError(`续读失败：${String((e as Error)?.message || e)}`);
+      setProtoError(i18nT('feat_copilot.k_de4f8153', { v0: String((e as Error)?.message || e) }));
     } finally {
       setLoadingMore(false);
     }
@@ -89,17 +92,17 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
     : docs.find((d) => d.name === openDoc)?.path ?? '';
 
   if (!projectId) {
-    return <div className="p-3 text-caption text-on-surface-variant">尚未绑定项目。</div>;
+    return <div className="p-3 text-caption text-on-surface-variant">{i18nT('feat_copilot.k_4b1ac5da')}</div>;
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="docs-tab">
       <div className="flex items-center justify-between border-b border-outline-variant/20 px-3 py-1.5">
-        <span className="text-label-sm text-on-surface">工作区文档</span>
+        <span className="text-label-sm text-on-surface">{i18nT('feat_copilot.k_925f86ec')}</span>
         <button
           type="button"
           className="rounded p-1 text-on-surface-variant hover:bg-surface-container"
-          aria-label="刷新文档"
+          aria-label={i18nT('feat_copilot.k_af4ba547')}
           onClick={() => void load()}
         >
           <RefreshCw className={loading ? 'h-3 w-3 animate-spin' : 'h-3 w-3'} />
@@ -108,8 +111,8 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
       {note && <p className="px-3 py-1 text-caption text-error">{note}</p>}
 
       <div className="max-h-40 overflow-auto border-b border-outline-variant/20 px-3 py-1">
-        <p className="mb-1 text-caption text-on-surface-variant/70">需求文档</p>
-        {docs.length === 0 && <p className="text-caption text-on-surface-variant/60">（还没有 docs/*.md）</p>}
+        <p className="mb-1 text-caption text-on-surface-variant/70">{i18nT('feat_copilot.k_c8953a64')}</p>
+        {docs.length === 0 && <p className="text-caption text-on-surface-variant/60">{i18nT('feat_copilot.k_3e211e41')}</p>}
         {docs.map((d) => (
           <button
             key={d.path}
@@ -124,8 +127,8 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
       </div>
 
       <div className="max-h-40 overflow-auto border-b border-outline-variant/20 px-3 py-1">
-        <p className="mb-1 text-caption text-on-surface-variant/70">子 agent 报告</p>
-        {reports.length === 0 && <p className="text-caption text-on-surface-variant/60">（还没有报告）</p>}
+        <p className="mb-1 text-caption text-on-surface-variant/70">{i18nT('feat_copilot.k_420043c6')}</p>
+        {reports.length === 0 && <p className="text-caption text-on-surface-variant/60">{i18nT('feat_copilot.k_ed18b694')}</p>}
         {reports.map((r) => (
           <button
             key={r.seq}
@@ -135,11 +138,11 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
             onClick={() => void readReport(r.seq)}
           >
             #{r.seq} {asText(r.stage)}（{asText(r.status)}）— {r.schema_version !== 2
-              ? '协议错误'
+              ? i18nT('feat_copilot.k_a8d55ce2')
               : (asText(r.summary || r.handoff_summary)
-                || (r.report_state === 'unavailable' ? '正文不可读'
-                  : r.report_state === 'not_applicable' ? '（无需报告）'
-                  : '（无摘要）'))}
+                || (r.report_state === 'unavailable' ? i18nT('feat_copilot.k_f099d7e5')
+                  : r.report_state === 'not_applicable' ? i18nT('feat_copilot.k_610c1420')
+                  : i18nT('feat_copilot.k_0d8880c8')))}
           </button>
         ))}
       </div>
@@ -155,8 +158,7 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
             className="shrink-0 rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-caption text-on-surface-variant hover:border-outline hover:text-on-surface cursor-pointer"
             onClick={() => copyPath(openPath)}
           >
-            复制路径
-          </button>
+            {i18nT('feat_copilot.k_e0c29eae')} </button>
         </div>
       )}
 
@@ -174,12 +176,12 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
             disabled={loadingMore}
             onClick={() => void loadMore()}
           >
-            {loadingMore ? '加载中…' : '继续读取'}
+            {loadingMore ? i18nT('common.loading') : i18nT('feat_copilot.k_061f7c16')}
           </button>
         </div>
       )}
       <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap px-3 py-2 text-caption text-on-surface">
-        {content || (openSeq || openDoc ? '' : '点上面的条目看内容（只读）。')}
+        {content || (openSeq || openDoc ? '' : i18nT('feat_copilot.k_49f42f18'))}
       </pre>
     </div>
   );

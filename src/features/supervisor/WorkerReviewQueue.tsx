@@ -6,6 +6,8 @@
  */
 
 import { useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 import { Badge, Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -21,15 +23,15 @@ interface Props {
 }
 
 export function WorkerReviewQueue({ items, onReview, busyId, className }: Props) {
+  useTranslation();
   if (items.length === 0) {
     return (
       <p className={cn('text-caption text-on-surface-variant py-4', className)}>
-        没有待审核的子代理。
-      </p>
+        {i18nT('feat_supervisor.k_609e6490')} </p>
     );
   }
   return (
-    <ul className={cn('space-y-2', className)} aria-label="待审核子代理">
+    <ul className={cn('space-y-2', className)} aria-label={i18nT('feat_supervisor.k_04866193')}>
       {items.map((item) => (
         <WorkerReviewCard
           key={item.id}
@@ -51,6 +53,7 @@ export function WorkerReviewCard({
   busy?: boolean;
   onReview?: (workerId: string, approve: boolean, confirmHighRisk: boolean) => void;
 }) {
+  useTranslation();
   const [confirmed, setConfirmed] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
   const needsConfirm = item.risk.level === 'high';
@@ -60,20 +63,19 @@ export function WorkerReviewCard({
       <div className="flex items-center gap-2">
         <span className="text-body-sm text-on-surface">{item.role}</span>
         <Badge variant={item.risk.level === 'high' ? 'error' : item.risk.level === 'med' ? 'warning' : 'success'}>
-          风险：{riskLabel(item.risk.level)}
+          {i18nT('feat_supervisor.k_52a2ee0d')}{riskLabel(item.risk.level)}
         </Badge>
-        {item.hasExecPermission && <Badge variant="info">含执行权限</Badge>}
+        {item.hasExecPermission && <Badge variant="info">{i18nT('feat_supervisor.k_83308279')}</Badge>}
       </div>
 
       <p className="text-caption text-on-surface-variant">
-        独立判定：{item.risk.reasons.join('；') || '（无理由）'}
+        {i18nT('feat_supervisor.k_ac5389dc')}{item.risk.reasons.join('；') || i18nT('feat_supervisor.k_26058deb')}
       </p>
       <p className="text-caption text-on-surface-variant/80">
-        该判定来自独立模型，未参考秘书的说法。
-      </p>
+        {i18nT('feat_supervisor.k_fe493aa3')} </p>
 
       <div className="text-caption text-on-surface-variant">
-        工具：{item.toolAllowlist.length ? item.toolAllowlist.join('、') : '（无）'}
+        {i18nT('feat_supervisor.k_5faf4304')}{item.toolAllowlist.length ? item.toolAllowlist.join('、') : i18nT('settingsPanels.k_6238bf9a')}
       </div>
 
       <button
@@ -82,11 +84,11 @@ export function WorkerReviewCard({
         onClick={() => setShowPrompt((v) => !v)}
         aria-expanded={showPrompt}
       >
-        {showPrompt ? '收起任务说明' : '查看完整任务说明'}
+        {showPrompt ? i18nT('feat_supervisor.k_7c7c5800') : i18nT('feat_supervisor.k_b82f2858')}
       </button>
       {showPrompt && (
         <pre className="text-caption text-on-surface-variant whitespace-pre-wrap break-all bg-surface-container-low rounded-cw-sm p-2 max-h-40 overflow-auto">
-          {item.systemPrompt || '（未提供）'}
+          {item.systemPrompt || i18nT('feat_supervisor.k_cd427acf')}
         </pre>
       )}
 
@@ -97,21 +99,18 @@ export function WorkerReviewCard({
             checked={confirmed}
             onChange={(e) => setConfirmed(e.target.checked)}
           />
-          我已了解风险，仍要批准
-        </label>
+          {i18nT('feat_supervisor.k_ff0c282b')} </label>
       )}
 
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="outline" disabled={busy} onClick={() => onReview?.(item.id, false, false)}>
-          拒绝
-        </Button>
+          {i18nT('feat_copilot.k_03e210a6')} </Button>
         <Button
           size="sm"
           disabled={busy || (needsConfirm && !confirmed)}
           onClick={() => onReview?.(item.id, true, needsConfirm && confirmed)}
         >
-          批准
-        </Button>
+          {i18nT('feat_supervisor.k_62e26d21')} </Button>
       </div>
     </li>
   );

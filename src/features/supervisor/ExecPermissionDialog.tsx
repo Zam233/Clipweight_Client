@@ -11,6 +11,8 @@
  */
 
 import { useEffect, useId, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -28,6 +30,7 @@ interface Props {
 }
 
 export function ExecPermissionDialog({ approval, onApprove, onReject, busy, className }: Props) {
+  useTranslation();
   const [confirmed, setConfirmed] = useState(false);
   const [stage, setStage] = useState<1 | 2>(1);
   const [finalConfirmed, setFinalConfirmed] = useState(false);
@@ -55,8 +58,8 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
   const expiresText = expiresMs == null
     ? ''
     : expiresMs > 0
-      ? `剩余 ${Math.ceil(expiresMs / 1000)}s`
-      : '已过期';
+      ? i18nT('feat_supervisor.k_cab8fca2', { v0: Math.ceil(expiresMs / 1000) })
+      : i18nT('feat_supervisor.k_1354374f');
 
   if (!approval) return null;
 
@@ -75,7 +78,7 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={stage === 2 ? '再次确认执行' : '命令授权'}
+      aria-label={stage === 2 ? i18nT('feat_supervisor.k_3249e825') : i18nT('feat_supervisor.k_92cab386')}
       className={cn(
         'fixed inset-0 z-50 flex items-center justify-center bg-black/50',
         className,
@@ -85,21 +88,20 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
         <header className="flex items-center gap-2">
           <ExecLevelBadge level={approval.riskLevel} />
           <h3 className="text-body-sm font-semibold text-on-surface">
-            {stage === 2 ? '再次确认：这一步会真的执行' : '需要你确认执行'}
+            {stage === 2 ? i18nT('feat_supervisor.k_c5bb7893') : i18nT('feat_supervisor.k_79c00151')}
           </h3>
           {stage === 2 && (
-            <span className="text-caption text-warning">第 2 / 2 步</span>
+            <span className="text-caption text-warning">{i18nT('feat_supervisor.k_ecda7f90')}</span>
           )}
         </header>
 
         {approval.hardFloor && (
           <p className="text-caption text-error">
-            这条命令命中了安全底线（读凭据 / 不可逆破坏）。它仍然可以执行，但需要你连过两道确认。
-          </p>
+            {i18nT('feat_supervisor.k_66d9f3b9')} </p>
         )}
 
         <p className="text-caption text-on-surface">
-          {approval.dangerExplanation || approval.riskReasons.join('；') || '该命令被判定为有风险'}
+          {approval.dangerExplanation || approval.riskReasons.join('；') || i18nT('feat_supervisor.k_3a8288c3')}
         </p>
 
         {approval.riskReasons.length > 0 && (
@@ -118,13 +120,13 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
           {approval.cwd && <p>cwd：<code>{approval.cwd}</code></p>}
           {approval.exec_request_id && <p>request：<code>{approval.exec_request_id}</code></p>}
           {approval.expiresAt && (
-            <p>授权有效期至：{approval.expiresAt}{expiresText ? `（${expiresText}）` : ''}</p>
+            <p>{i18nT('feat_supervisor.k_85f8d1e3')}{approval.expiresAt}{expiresText ? `（${expiresText}）` : ''}</p>
           )}
         </div>
 
         {approval.history && approval.history.length > 0 && (
           <details className="text-caption text-on-surface-variant" open={approval.history.length <= 3}>
-            <summary className="cursor-pointer">此前执行（{approval.history.length}）</summary>
+            <summary className="cursor-pointer">{i18nT('feat_supervisor.k_1e185994')}{approval.history.length}）</summary>
             <ul className="mt-1 space-y-0.5">
               {approval.history.slice(-8).map((h) => (
                 <li key={h.exec_request_id}>
@@ -140,7 +142,7 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
 
         {approval.riskReport?.affected_paths && approval.riskReport.affected_paths.length > 0 && (
           <p className="text-caption text-on-surface-variant">
-            可能影响：{approval.riskReport.affected_paths.join('；')}
+            {i18nT('feat_supervisor.k_dbc90b00')}{approval.riskReport.affected_paths.join('；')}
           </p>
         )}
 
@@ -152,15 +154,13 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
               checked={confirmed}
               onChange={(e) => setConfirmed(e.target.checked)}
             />
-            我已了解风险，仍要执行
-          </label>
+            {i18nT('feat_supervisor.k_015ce98b')} </label>
         )}
 
         {stage === 2 && (
           <>
             <p className="text-caption text-on-surface">
-              再确认一次：执行后**没有撤销**。如果你只是想看看情况，请点「拒绝」。
-            </p>
+              {i18nT('feat_supervisor.k_ebe2c71e')} </p>
             <label htmlFor={finalId} className="flex items-center gap-2 text-caption text-error">
               <input
                 id={finalId}
@@ -168,8 +168,7 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
                 checked={finalConfirmed}
                 onChange={(e) => setFinalConfirmed(e.target.checked)}
               />
-              我确认要执行这条极高风险命令
-            </label>
+              {i18nT('feat_supervisor.k_ad89db37')} </label>
           </>
         )}
 
@@ -181,11 +180,11 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
             disabled={busy}
             autoFocus
           >
-            {stage === 2 ? '退回去' : '拒绝'}
+            {stage === 2 ? i18nT('feat_supervisor.k_376ed2ef') : i18nT('feat_copilot.k_03e210a6')}
           </Button>
           {stage === 1 ? (
             <Button size="sm" onClick={firstStep} disabled={busy || (needsConfirm && !confirmed)}>
-              {needsDouble ? '继续' : '允许执行'}
+              {needsDouble ? i18nT('feat_supervisor.k_1fc1afc5') : i18nT('feat_supervisor.k_d5fde612')}
             </Button>
           ) : (
             <Button
@@ -193,8 +192,7 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
               onClick={() => onApprove?.(needsConfirm, true)}
               disabled={busy || !finalConfirmed}
             >
-              确认执行
-            </Button>
+              {i18nT('feat_agent.k_ae1109f3')} </Button>
           )}
         </footer>
       </div>

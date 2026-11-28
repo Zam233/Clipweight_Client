@@ -1,4 +1,6 @@
 import { useState, useRef, useCallback } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { applyProceedResult } from './proceedResult';
 import { useAgentStore } from '@/stores/agentStore';
@@ -27,6 +29,7 @@ interface ReviewPanelProps {
 type AnnType = 'comment' | 'dislike' | 'like';
 
 export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: ReviewPanelProps) {
+  useTranslation();
   const navigate = useNavigate();
   const addAnnotation = useAgentStore((s) => s.addAnnotation);
   const removeAnnotation = useAgentStore((s) => s.removeAnnotation);
@@ -82,11 +85,11 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
     if (annotations.length === 0 || !sessionId) return;
     setSubmitting(true);
     const lines = annotations.map((a) => {
-      const tag = a.type === 'dislike' ? '[删除/不喜欢]' : a.type === 'like' ? '[保留/喜欢]' : `[${a.type || '反馈'}]`;
+      const tag = a.type === 'dislike' ? i18nT('feat_agent.k_83580598') : a.type === 'like' ? i18nT('feat_agent.k_8c6d1aa9') : `[${a.type || i18nT('feat_agent.k_42a36e94')}]`;
       const note = a.note ? ` — ${a.note}` : '';
       return `${tag}「${a.text}」${note}`;
     });
-    const msg = `以下是我对方案/规划书的反馈：\n${lines.join('\n')}\n\n请根据以上反馈重新生成。`;
+    const msg = i18nT('feat_agent.k_1ea869e7', { v0: lines.join('\n') });
     addMessage({ id: uid('m'), role: 'user', content: msg, timestamp: new Date().toISOString() });
     try {
       const res = await requirementsApi.chat({ session_id: sessionId, message: msg });
@@ -96,7 +99,7 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
       // Only reset brief during gathering/brief_ready; preserve it after confirmation
       if (newBrief && (st === 'gathering' || st === 'brief_ready')) { setBrief(newBrief); setStatus('brief_ready'); }
       if (newPlan) { setPlan(newPlan); setStatus('plan_ready'); }
-      addMessage({ id: uid('m'), role: 'assistant', content: res.reply ?? '已根据反馈更新方案。',
+      addMessage({ id: uid('m'), role: 'assistant', content: res.reply ?? i18nT('feat_agent.k_058f12ea'),
         timestamp: new Date().toISOString(),
         creative_brief: (st === 'gathering' || st === 'brief_ready') ? newBrief : null,
         production_plan: newPlan });
@@ -109,11 +112,11 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
       const isNetwork = code === 'ERR_NETWORK' || code === 'ECONNABORTED' || (!hasResponse && code !== undefined);
       if (isNetwork) {
         addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-          content: '（离线模式）已记录反馈。' });
+          content: i18nT('feat_agent.k_879b04dd') });
         onBack();
       } else {
         addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-          content: '反馈发送失败，请稍后重试。' });
+          content: i18nT('feat_agent.k_acc0f034') });
       }
     } finally { setSubmitting(false); }
   };
@@ -134,13 +137,13 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
         if (!sessionId) {
           setStatus('plan_ready');
           addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-            content: '会话未建立，无法启动管线。请返回需求面板重新发起。' });
+            content: i18nT('feat_agent.k_2d8aacbf') });
           return;
         }
         setStatus('pipeline_running');
         useAgentStore.getState().setError(null);
         addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-          content: '已确认规划书，启动管线中…请切换到「执行日志」标签查看进度。' });
+          content: i18nT('feat_agent.k_91ef5bf1') });
         const res = await requirementsApi.proceed(
           sessionId,
           st.personaId ?? 'default',
@@ -167,19 +170,19 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
         }
       } else {
         setStatus('brief_confirmed');
-        addMessage({ id: uid('m'), role: 'user', content: '确认，请生成完整的制作规划书。', timestamp: new Date().toISOString() });
+        addMessage({ id: uid('m'), role: 'user', content: i18nT('feat_agent.k_f54f7d31'), timestamp: new Date().toISOString() });
         if (sessionId) {
           try {
-            const res = await requirementsApi.chat({ session_id: sessionId, message: '确认，请生成完整的制作规划书。' });
+            const res = await requirementsApi.chat({ session_id: sessionId, message: i18nT('feat_agent.k_f54f7d31') });
             const plan = res.production_plan ?? null;
             if (plan) { setPlan(plan); setStatus('plan_ready'); }
             // assistant 回复按统一附件规则挂载（规划书消息不再挂旧的创意简报，避免消息内容错配）
             const att = resolveMessageAttachments(res.status, null, plan);
-            addMessage({ id: uid('m'), role: 'assistant', content: res.reply ?? '制作规划书已生成。',
+            addMessage({ id: uid('m'), role: 'assistant', content: res.reply ?? i18nT('feat_agent.k_87c4822f'),
               timestamp: new Date().toISOString(), creative_brief: att.creative_brief, production_plan: att.production_plan });
           } catch {
             addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-              content: '（离线模式）已记录确认。连接后端后可重新生成制作规划书。' });
+              content: i18nT('feat_agent.k_f18f95d8') });
           }
         }
       }
@@ -187,7 +190,7 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
       // 启动失败：回滚状态并提示，避免卡在 pipeline_running 无法重试（仅 plan 分支走此路径）
       setStatus('plan_ready');
       addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-        content: '管线启动失败，请稍后重试。' });
+        content: i18nT('feat_agent.k_7203ae20') });
     } finally {
       useAgentStore.getState().setRequirementsBusy(false);
       setConfirming(false);
@@ -201,17 +204,15 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
           <ChevronLeft className="w-4 h-4" />
         </button>
         <span className="text-label-sm font-medium text-on-surface">
-          {planMarkdown ? '审阅规划书' : '审阅简报'}
+          {planMarkdown ? i18nT('feat_agent.k_d2dcd48d') : i18nT('feat_agent.k_a4d2c4f1')}
         </span>
         <div className="flex items-center gap-1.5 ml-auto">
           <Button size="sm" variant="outline" onClick={sendFeedback} disabled={submitting || annotations.length === 0}>
             {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            发送反馈
-          </Button>
+            {i18nT('feat_agent.k_abf1d3c4')} </Button>
           <Button size="sm" onClick={confirm} disabled={confirming}>
             {confirming ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-            确认实施
-          </Button>
+            {i18nT('feat_agent.k_f07b229e')} </Button>
         </div>
       </div>
 
@@ -229,55 +230,55 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
                 hideActions
                 className="pb-3 border-b border-outline-variant/20"
               />
-              <div><span className="text-on-surface-variant">概述：</span>{asText(brief.overview)}</div>
-              <div><span className="text-on-surface-variant">目标受众：</span>{asText(brief.target_audience)}</div>
-              <div><span className="text-on-surface-variant">核心信息：</span>{asText(brief.core_message)}</div>
-              <div><span className="text-on-surface-variant">风格方向：</span>{asText(brief.style_direction)}</div>
-              <div><span className="text-on-surface-variant">结构建议：</span>{asText(brief.structure_suggestion)}</div>
-              <div><span className="text-on-surface-variant">时长预估：</span>{asText(brief.duration_estimate)}</div>
+              <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_cece1634')}</span>{asText(brief.overview)}</div>
+              <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_17e4867e')}</span>{asText(brief.target_audience)}</div>
+              <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_04ebdac0')}</span>{asText(brief.core_message)}</div>
+              <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_08207cbf')}</span>{asText(brief.style_direction)}</div>
+              <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_da442334')}</span>{asText(brief.structure_suggestion)}</div>
+              <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_a3444a06')}</span>{asText(brief.duration_estimate)}</div>
               {textList(brief.key_elements).length > 0 && (
-                <div><span className="text-on-surface-variant">关键元素：</span>{textList(brief.key_elements).join('、')}</div>
+                <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_a8c98cd7')}</span>{textList(brief.key_elements).join('、')}</div>
               )}
               {textList(brief.special_requirements).length > 0 && (
-                <div><span className="text-on-surface-variant">特殊要求：</span>{textList(brief.special_requirements).join('、')}</div>
+                <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_9f3fd16f')}</span>{textList(brief.special_requirements).join('、')}</div>
               )}
               {brief.production_plan && (
-                <div><span className="text-on-surface-variant">制作方案：</span>{asText(brief.production_plan)}</div>
+                <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_e1e5d841')}</span>{asText(brief.production_plan)}</div>
               )}
               {brief.reference_style && (
-                <div><span className="text-on-surface-variant">参考风格：</span>{asText(brief.reference_style)}</div>
+                <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_e97de21e')}</span>{asText(brief.reference_style)}</div>
               )}
               {brief.bgm_requirement && (
-                <div><span className="text-on-surface-variant">BGM需求：</span>{asText(brief.bgm_requirement)}</div>
+                <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_691b9978')}</span>{asText(brief.bgm_requirement)}</div>
               )}
               {brief.era_background && (
-                <div><span className="text-on-surface-variant">年代背景：</span>{asText(brief.era_background)}</div>
+                <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_196ffa54')}</span>{asText(brief.era_background)}</div>
               )}
               {brief.material_requirements && (
                 <div className="pt-1 border-t border-outline-variant/10 space-y-1">
                   {asText(brief.material_requirements.type) && (
-                    <div><span className="text-on-surface-variant">素材类型：</span>{asText(brief.material_requirements.type)}</div>
+                    <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_2d1b1264')}</span>{asText(brief.material_requirements.type)}</div>
                   )}
                   {asText(brief.material_requirements.source) && (
-                    <div><span className="text-on-surface-variant">推荐来源：</span>{asText(brief.material_requirements.source)}</div>
+                    <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_1a97dac2')}</span>{asText(brief.material_requirements.source)}</div>
                   )}
                   {asText(brief.material_requirements.preference) && (
-                    <div><span className="text-on-surface-variant">素材偏好：</span>{asText(brief.material_requirements.preference)}</div>
+                    <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_99a4180a')}</span>{asText(brief.material_requirements.preference)}</div>
                   )}
                 </div>
               )}
               {brief.animation_style && (
                 <div className="pt-1 border-t border-outline-variant/10 space-y-1">
                   {asText(brief.animation_style.style) && (
-                    <div><span className="text-on-surface-variant">动画风格：</span>{asText(brief.animation_style.style)}</div>
+                    <div><span className="text-on-surface-variant">{i18nT('persona.k_e17b84b7')}</span>{asText(brief.animation_style.style)}</div>
                   )}
                   {asText(brief.animation_style.tone) && (
-                    <div><span className="text-on-surface-variant">色调倾向：</span>{asText(brief.animation_style.tone)}</div>
+                    <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_da4516ac')}</span>{asText(brief.animation_style.tone)}</div>
                   )}
                 </div>
               )}
               {brief.asset_ratio && (
-                <div><span className="text-on-surface-variant">素材/动画占比：</span>实拍 {asText(brief.asset_ratio.footage)} · MG {asText(brief.asset_ratio.mg)}</div>
+                <div><span className="text-on-surface-variant">{i18nT('feat_agent.k_57167d83')}</span>{i18nT('feat_agent.k_ebdf5b66')} {asText(brief.asset_ratio.footage)} · MG {asText(brief.asset_ratio.mg)}</div>
               )}
             </div>
           )}
@@ -302,10 +303,10 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
 
         <div className="w-[240px] shrink-0 border-l border-outline-variant/20 flex flex-col overflow-y-auto bg-surface-container p-3">
           <p className="text-label font-medium text-on-surface-variant mb-2">
-            标注 · {annotations.length}
+            {i18nT('feat_agent.k_2df36f10')} {annotations.length}
           </p>
           {annotations.length === 0 && (
-            <p className="text-caption text-on-surface-variant/50">框选文字后点击工具按钮添加标注。</p>
+            <p className="text-caption text-on-surface-variant/50">{i18nT('feat_agent.k_e7388099')}</p>
           )}
           {annotations.map((a) => (
             <div key={a.id} className="bg-surface rounded-cw-xs border border-outline-variant/20 p-2 mb-1.5 text-label-sm group">
@@ -334,16 +335,13 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
           style={{ left: toolbarPos.x - 60, top: toolbarPos.y - 40 }}>
           <button onClick={() => addAnn('comment')}
             className="flex items-center gap-1 px-2 py-1 rounded-cw-xs text-label-sm text-on-surface-variant hover:text-primary hover:bg-primary/10 cursor-pointer">
-            <MessageSquare className="w-3.5 h-3.5" /> 评论
-          </button>
+            <MessageSquare className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_cf510562')} </button>
           <button onClick={() => addAnn('dislike')}
             className="flex items-center gap-1 px-2 py-1 rounded-cw-xs text-label-sm text-on-surface-variant hover:text-error hover:bg-error/10 cursor-pointer">
-            <ThumbsDown className="w-3.5 h-3.5" /> 不喜欢
-          </button>
+            <ThumbsDown className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_57d906e3')} </button>
           <button onClick={() => addAnn('like')}
             className="flex items-center gap-1 px-2 py-1 rounded-cw-xs text-label-sm text-on-surface-variant hover:text-track-audio hover:bg-track-audio/10 cursor-pointer">
-            <ThumbsUp className="w-3.5 h-3.5" /> 点赞
-          </button>
+            <ThumbsUp className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_e07f300d')} </button>
         </div>
       )}
 
@@ -351,11 +349,11 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
         <div className="fixed z-50 bg-surface-container-high border border-outline-variant/40 rounded-cw-md shadow-xl p-3 w-64"
           style={{ left: toolbarPos.x - 130, top: toolbarPos.y - 60 }}>
           <textarea value={commentInput} onChange={(e) => setCommentInput(e.target.value)}
-            placeholder="输入评注…" rows={2} autoFocus
+            placeholder={i18nT('feat_agent.k_aff7dba3')} rows={2} autoFocus
             className="w-full bg-surface rounded-cw-xs border border-outline-variant/30 p-2 text-label-sm text-on-surface outline-none resize-none" />
           <div className="flex gap-1.5 mt-1.5">
-            <Button size="sm" onClick={submitComment} className="flex-1">添加</Button>
-            <Button size="sm" variant="outline" onClick={() => setShowComment(false)} className="flex-1">取消</Button>
+            <Button size="sm" onClick={submitComment} className="flex-1">{i18nT('admin_videoEditor.k_94191ce2')}</Button>
+            <Button size="sm" variant="outline" onClick={() => setShowComment(false)} className="flex-1">{i18nT('common.cancel')}</Button>
           </div>
         </div>
       )}

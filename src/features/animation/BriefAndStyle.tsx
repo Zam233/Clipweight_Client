@@ -1,6 +1,9 @@
 import type { AnimationContext } from './contextApi';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 export function AnimationBriefCard({ ctx }: { ctx: AnimationContext | null }) {
+  useTranslation();
   const brief = (ctx?.blackboard as { brief?: Record<string, unknown> } | undefined)?.brief ?? {};
   const topic = String(brief.topic ?? '');
   const style = String(brief.style_id ?? '');
@@ -20,7 +23,8 @@ export function AnimationBriefCard({ ctx }: { ctx: AnimationContext | null }) {
 }
 
 export function StyleFramePicker({ frames = [], selectedId = '', onSelect }: { frames?: Array<{ id: string; name: string; palette?: string[] }>; selectedId?: string; onSelect?: (id: string) => void }) {
-  if (!frames.length) return <div style={{ opacity: 0.6, fontSize: 12 }}>未请求风格帧；Agent 可按 Brief 直接生成。</div>;
+  useTranslation();
+  if (!frames.length) return <div style={{ opacity: 0.6, fontSize: 12 }}>{i18nT('feat_animation.k_ba3697df')}</div>;
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
       {frames.map((f) => (

@@ -12,6 +12,8 @@
  */
 
 import { useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -65,14 +67,14 @@ const _PATH_KEYS = ['path', 'report_path', 'artifact_path', 'script_path', 'tool
  */
 function _semanticTags(detail: Record<string, unknown>): string[] {
   const tags: string[] = [];
-  if (detail.deduped === true) tags.push('结果已复用（去重）');
+  if (detail.deduped === true) tags.push(i18nT('feat_task.k_f7e64ec3'));
   const source = String(detail.source ?? '');
-  if (source === 'kernel') tags.push('由内核触发');
-  else if (source === 'internal') tags.push('后端内部动作');
+  if (source === 'kernel') tags.push(i18nT('feat_task.k_b061ad83'));
+  else if (source === 'internal') tags.push(i18nT('feat_task.k_ef77032f'));
   if (typeof detail.remaining_turns === 'number') {
-    tags.push(`剩余回合 ${detail.remaining_turns}`);
+    tags.push(i18nT('feat_task.k_72897ddf', { v0: detail.remaining_turns }));
   }
-  if (String(detail.kind ?? '') === 'skill') tags.push('技能');
+  if (String(detail.kind ?? '') === 'skill') tags.push(i18nT('feat_copilot.k_53da139b'));
   const kind = String(detail.kind ?? '');
   if (kind && kind !== 'skill' && kind !== 'preamble' && NARRATION_KIND_CN[kind]) {
     tags.push(NARRATION_KIND_CN[kind]);
@@ -80,7 +82,7 @@ function _semanticTags(detail: Record<string, unknown>): string[] {
   const mode = String(detail.mode ?? '');
   if (mode && RECEIPT_MODE_CN[mode]) tags.push(RECEIPT_MODE_CN[mode]);
   if (typeof detail.resolved === 'number' && detail.resolved > 0) {
-    tags.push(`处置 ${detail.resolved} 项`);
+    tags.push(i18nT('feat_task.k_21e63671', { v0: detail.resolved }));
   }
   const trigger = String(detail.trigger ?? '');
   if (trigger) tags.push(trigger);
@@ -103,6 +105,7 @@ function EventRow({ event, selected, onSelect }: {
   selected?: boolean;
   onSelect?: (event: TaskEvent) => void;
 }) {
+  useTranslation();
   const [open, setOpen] = useState(false);
   const detail = (event.detail || {}) as Record<string, unknown>;
   // checkpoint 即使 detail 为空也要能展开（否则默认折叠后内容永远看不到）
@@ -153,7 +156,7 @@ function EventRow({ event, selected, onSelect }: {
         {path && (
           <button
             type="button"
-            title="点击在应用内打开；Ctrl/⌘+点击用系统默认程序打开"
+            title={i18nT('feat_task.k_01fd7141')}
             data-event-path={path}
             className="ml-1 font-mono text-caption text-on-surface-variant/70 underline decoration-dotted hover:text-on-surface"
             onClick={(e) => { void handleArtifactClick(e, path); }}
@@ -171,8 +174,7 @@ function EventRow({ event, selected, onSelect }: {
               onClick={() => setOpen((v) => !v)}
             >
               {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-              详情
-            </button>
+              {i18nT('admin_preprocess.k_4f55ee1e')} </button>
             {open && (
               <pre
                 data-event-detail={event.seq}
@@ -189,13 +191,13 @@ function EventRow({ event, selected, onSelect }: {
 }
 
 export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, seqGap, onSelect, selectedSeq }: Props) {
+  useTranslation();
   // PRD B5：不再过滤任何事件类型（checkpoint 改为折叠展示）；store 已按上限有界
   const visible = events;
   if (visible.length === 0) {
     return (
       <p className="text-caption text-on-surface-variant py-3">
-        还没有执行记录。任务开跑后这里会逐条出现「调用了什么、结果如何」。
-      </p>
+        {i18nT('feat_task.k_94f14044')} </p>
     );
   }
   const capped = events.length >= MAX_TASK_EVENTS;
@@ -203,8 +205,7 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
     <>
       {capped && (
         <p className="px-2 pb-1 text-caption text-on-surface-variant/60" data-testid="event-feed-cap">
-          只保留最近 {MAX_TASK_EVENTS} 条事件（更早的已从内存丢弃，完整记录见任务事件接口）。
-        </p>
+          {i18nT('feat_task.k_e7a8384b')} {MAX_TASK_EVENTS} {i18nT('feat_task.k_7760f8c6')} </p>
       )}
       {seqGap && (
         <p
@@ -212,9 +213,7 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
           data-testid="event-feed-gap"
           role="status"
         >
-          事件序号 {seqGap.from}–{seqGap.to} 这段服务端读不到（可能是溢出文件缺失）；
-          下方显示的是能读到的部分。
-        </p>
+          {i18nT('feat_task.k_d580bee3')} {seqGap.from}–{seqGap.to} {i18nT('feat_task.k_65acc312')} </p>
       )}
       {hasEarlierEvents && onLoadEarlier && (
         <button
@@ -223,10 +222,9 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
           className="mb-1 ml-2 rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-caption text-primary hover:border-primary"
           onClick={onLoadEarlier}
         >
-          加载更早的事件
-        </button>
+          {i18nT('feat_task.k_30a73b8d')} </button>
       )}
-      <ol className={cn('space-y-1', className)} aria-label="调用记录">
+      <ol className={cn('space-y-1', className)} aria-label={i18nT('feat_task.k_16e7d128')}>
         {visible.map((event) => (
           <EventRow
             key={event.seq}

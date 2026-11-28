@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { t as i18nT } from '@/i18n';
 import { useProjectStore } from '@/stores/projectStore';
 import { useAgentStore } from '@/stores/agentStore';
 import { requirementsApi } from '@/services/api';
@@ -48,9 +49,9 @@ export function useRequirementsAutoStart(ready: boolean) {
     ag.setRequirementsBusy(true);
     ag.setRequirementsStatus('gathering');
     // B15: 仅保留一条 user 消息（合并选题/文稿/时长），避免双气泡冗余
-    let firstMsg = `我的选题是：${t}。`;
-    if (st.requirementsScript) firstMsg += `文稿：${st.requirementsScript}。`;
-    firstMsg += `预估时长：${st.requirementsAudioDuration}秒。请帮我生成创意简报。`;
+    let firstMsg = i18nT('feat_agent.k_ec62b3ee', { v0: t });
+    if (st.requirementsScript) firstMsg += i18nT('feat_agent.k_8e95414f', { v0: st.requirementsScript });
+    firstMsg += i18nT('feat_agent.k_72fa1e4a', { v0: st.requirementsAudioDuration });
     ag.addRequirementsMessage({ id: uid('m'), role: 'user', content: firstMsg, timestamp: new Date().toISOString() });
 
     // 过期判定：项目被换掉 / 组件卸载（unmounted 标志）。消费 topic 本身不再触发取消。
@@ -116,7 +117,7 @@ export function useRequirementsAutoStart(ready: boolean) {
           if (brief) { ag2.setCreativeBrief(brief); ag2.setRequirementsStatus('brief_ready'); }
           if (plan) { ag2.setProductionPlan(plan); ag2.setRequirementsStatus('plan_ready'); }
           const att = resolveMessageAttachments(chatRes.status as string, brief, plan);
-          const finalText = String(chatRes.reply ?? chatRes.message ?? '已收到。');
+          const finalText = String(chatRes.reply ?? chatRes.message ?? i18nT('feat_agent.k_ba519aac'));
           if (streamedId) {
             // 收尾：用权威 reply 替换打字气泡，不再新增一条
             useAgentStore.getState().updateRequirementsMessage(streamedId, {
@@ -132,7 +133,7 @@ export function useRequirementsAutoStart(ready: boolean) {
         } catch {
           if (stale()) return;
           if (!useSettingsStore.getState().allowDemoFallback) {
-            useAgentStore.getState().addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: '后端暂不可达，无法生成简报（可在设置中开启离线演示回退）' });
+            useAgentStore.getState().addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: i18nT('feat_agent.k_37aac9aa') });
             useAgentStore.getState().setRequirementsStatus('idle');
             return;
           }
@@ -140,13 +141,13 @@ export function useRequirementsAutoStart(ready: boolean) {
           const ag2 = useAgentStore.getState();
           ag2.setCreativeBrief(brief);
           ag2.setRequirementsStatus('brief_ready');
-          ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: '已为你生成创意简报，请审阅后确认。', creative_brief: brief });
+          ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: i18nT('feat_agent.k_8257345a'), creative_brief: brief });
         }
       } catch {
         if (stale()) return;
         if (!useSettingsStore.getState().allowDemoFallback) {
           const ag2 = useAgentStore.getState();
-          ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: '后端暂不可达，无法生成简报（可在设置中开启离线演示回退）' });
+          ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: i18nT('feat_agent.k_37aac9aa') });
           ag2.setRequirementsStatus('idle');
           return;
         }
@@ -154,7 +155,7 @@ export function useRequirementsAutoStart(ready: boolean) {
         const ag2 = useAgentStore.getState();
         ag2.setCreativeBrief(brief);
         ag2.setRequirementsStatus('brief_ready');
-        ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: '已为你生成创意简报，请审阅后确认。', creative_brief: brief });
+        ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: i18nT('feat_agent.k_8257345a'), creative_brief: brief });
       } finally {
         if (!stale()) useAgentStore.getState().setRequirementsBusy(false);
       }

@@ -10,6 +10,8 @@
  * 若要复活本组件，必须先回答：确认入口是否唯一、GenUI 是否也要挂进来。
  */
 import { useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui';
 import { asText } from '@/lib/render';
 
@@ -70,6 +72,7 @@ interface Props {
  * 3. 段落时间可编辑，但确认时把编辑后的 plan 交回去（不在组件里偷偷改源数据）。
  */
 export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Props) {
+  useTranslation();
   const [draft, setDraft] = useState<PlanView>(() => ({
     ...plan,
     sections: (plan.sections ?? []).map((section) => ({ ...section })),
@@ -99,11 +102,11 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Pr
 
   const confirm = () => {
     if (missingReason.length > 0) {
-      setError(`自定义维度缺少理由：${missingReason.map((s) => s.name).join('、')}`);
+      setError(i18nT('feat_plan.k_13427949', { v0: missingReason.map((s) => s.name).join('、') }));
       return;
     }
     if (drift > 0.25) {
-      setError(`段落总长与目标时长偏差 ${(drift * 100).toFixed(0)}%，超过 25% 不允许确认`);
+      setError(i18nT('feat_plan.k_73ba206e', { v0: (drift * 100).toFixed(0) }));
       return;
     }
     setError('');
@@ -114,17 +117,16 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Pr
     <div className="space-y-4" data-testid="plan-review">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-title-sm font-semibold text-on-surface">确认规划</h2>
+          <h2 className="text-title-sm font-semibold text-on-surface">{i18nT('feat_plan.k_5fd352f7')}</h2>
           <p className="text-caption text-on-surface-variant">
-            左边是「为什么做」，右边是「怎么做」；确认后按此执行，偏离会留痕。
-          </p>
+            {i18nT('feat_plan.k_632f1904')} </p>
         </div>
         <div className="flex gap-2">
           {onBack && (
-            <Button variant="outline" size="sm" onClick={onBack}>返回修改</Button>
+            <Button variant="outline" size="sm" onClick={onBack}>{i18nT('feat_plan.k_9a233f23')}</Button>
           )}
           <Button size="sm" onClick={confirm} disabled={readOnly}>
-            {readOnly ? '只读' : '确认并开始制作'}
+            {readOnly ? i18nT('feat_plan.k_ffc1d065') : i18nT('feat_plan.k_24a68aea')}
           </Button>
         </div>
       </div>
@@ -132,8 +134,7 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Pr
       {draft.legacy && (
         <div className="bg-warning/10 border border-warning/40 rounded-cw-sm px-3 py-2">
           <span className="font-mono text-caption text-warning">
-            legacy 规划：由现有场景反向生成，不是 plan-first 产物；如需严格规划请回到需求对话重做。
-          </span>
+            {i18nT('feat_plan.k_4c45ea8c')} </span>
         </div>
       )}
 
@@ -146,14 +147,14 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Pr
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* 左：创意简报 */}
         <section className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-4">
-          <p className="font-mono text-caption text-on-surface-variant mb-2">创意简报</p>
-          <h3 className="text-body-sm font-semibold text-on-surface mb-2">{brief?.title || '（未命名）'}</h3>
+          <p className="font-mono text-caption text-on-surface-variant mb-2">{i18nT('feat_agent.k_64d2e094')}</p>
+          <h3 className="text-body-sm font-semibold text-on-surface mb-2">{brief?.title || i18nT('feat_plan.k_3670405e')}</h3>
           <dl className="space-y-1.5 text-label-sm">
             {[
-              ['概述', brief?.overview],
-              ['目标受众', brief?.target_audience],
-              ['核心信息', brief?.core_message],
-              ['风格方向', brief?.style_direction],
+              [i18nT('feat_copilot.k_153042ed'), brief?.overview],
+              [i18nT('feat_plan.k_206873ac'), brief?.target_audience],
+              [i18nT('feat_plan.k_ae910e93'), brief?.core_message],
+              [i18nT('feat_plan.k_9f1b5325'), brief?.style_direction],
             ].map(([label, value]) => (
               <div key={label as string} className="flex gap-2">
                 <dt className="w-20 shrink-0 text-on-surface-variant">{label}</dt>
@@ -163,12 +164,12 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Pr
           </dl>
           {(brief?.key_elements?.length ?? 0) > 0 && (
             <p className="font-mono text-caption text-on-surface-variant mt-2">
-              关键元素：{brief?.key_elements?.join('、')}
+              {i18nT('feat_agent.k_a8c98cd7')}{brief?.key_elements?.join('、')}
             </p>
           )}
           {(brief?.special_requirements?.length ?? 0) > 0 && (
             <p className="font-mono text-caption text-warning mt-1">
-              特殊要求：{brief?.special_requirements?.join('；')}
+              {i18nT('feat_agent.k_9f3fd16f')}{brief?.special_requirements?.join('；')}
             </p>
           )}
         </section>
@@ -176,14 +177,14 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Pr
         {/* 右：整体规划 */}
         <section className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-4">
           <div className="flex items-center justify-between mb-2">
-            <p className="font-mono text-caption text-on-surface-variant">整体规划</p>
+            <p className="font-mono text-caption text-on-surface-variant">{i18nT('feat_plan.k_3a92d4e1')}</p>
             <span className={`font-mono text-caption ${drift > 0.25 ? 'text-error' : 'text-on-surface-variant'}`}>
-              {totalSec.toFixed(1)}s / 目标 {target.toFixed(1)}s
+              {totalSec.toFixed(1)}{i18nT('feat_plan.k_896d2eba')} {target.toFixed(1)}s
             </span>
           </div>
 
           {sections.length === 0 ? (
-            <p className="font-mono text-caption text-on-surface-variant">尚无段落规划</p>
+            <p className="font-mono text-caption text-on-surface-variant">{i18nT('feat_plan.k_38fd27dc')}</p>
           ) : (
             <div className="space-y-2">
               {sections.map((section, index) => (
@@ -205,7 +206,7 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Pr
                   />
                   {(section.screen_kinds?.length ?? 0) > 0 && (
                     <p className="font-mono text-caption text-on-surface-variant mt-1">
-                      画面：{section.screen_kinds?.join('、')}
+                      {i18nT('feat_plan.k_c0d9154b')}{section.screen_kinds?.join('、')}
                     </p>
                   )}
                 </div>
@@ -215,14 +216,14 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Pr
 
           {draft.beats && (draft.beats.bpm ?? 0) > 0 && (
             <p className="font-mono text-caption text-on-surface-variant mt-2">
-              卡点：BPM {draft.beats.bpm}，第 0 拍 {draft.beats.beat_zero_sec ?? 0}s
+              {i18nT('feat_plan.k_174a8747')} {draft.beats.bpm}{i18nT('feat_plan.k_7b8ed91a')} {draft.beats.beat_zero_sec ?? 0}s
               {draft.beats.policy ? `；${draft.beats.policy}` : ''}
             </p>
           )}
 
           {(draft.material_strategy?.gaps?.length ?? 0) > 0 && (
             <div className="mt-2">
-              <p className="font-mono text-caption text-warning">素材缺口（必须补齐或接受妥协）：</p>
+              <p className="font-mono text-caption text-warning">{i18nT('feat_plan.k_20d0d89d')}</p>
               <ul className="list-disc pl-4">
                 {draft.material_strategy?.gaps?.map((gap) => (
                   <li key={gap} className="font-mono text-caption text-on-surface-variant">{gap}</li>
@@ -233,12 +234,12 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Pr
 
           {(draft.custom_sections?.length ?? 0) > 0 && (
             <div className="mt-2 space-y-1">
-              <p className="font-mono text-caption text-on-surface-variant">自定义维度</p>
+              <p className="font-mono text-caption text-on-surface-variant">{i18nT('feat_plan.k_432d22ee')}</p>
               {draft.custom_sections?.map((section, si) => (
                 <p key={asText(section.name) || si} className="font-mono text-caption text-on-surface-variant">
                   · {asText(section.name)}：{asText(section.reason)
                     ? asText(section.reason)
-                    : <span className="text-error">缺少理由</span>}
+                    : <span className="text-error">{i18nT('feat_plan.k_7836432e')}</span>}
                 </p>
               ))}
             </div>

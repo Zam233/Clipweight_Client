@@ -6,6 +6,8 @@
  */
 
 import { useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -25,6 +27,7 @@ interface Props {
 }
 
 export function RouteTableEditor({ initial, onSave, busy, saved, className }: Props) {
+  useTranslation();
   const [routes, setRoutes] = useState<Record<string, RouteCandidate[]>>(
     initial?.routes ?? {},
   );
@@ -52,39 +55,37 @@ export function RouteTableEditor({ initial, onSave, busy, saved, className }: Pr
   return (
     <div className={cn('space-y-3', className)}>
       <p className="text-caption text-on-surface-variant">
-        留空的环节沿用默认模型；白名单留空 = 允许所有已配置 provider。
-      </p>
+        {i18nT('feat_supervisor.k_f403b093')} </p>
 
       {STAGES.map((stage) => (
         <section key={stage} className="space-y-1">
           <div className="flex items-center gap-2">
             <h4 className="text-caption font-semibold text-on-surface">{stageLabel(stage)}</h4>
             <Button size="sm" variant="outline" onClick={() => add(stage)}>
-              添加候选
-            </Button>
+              {i18nT('feat_supervisor.k_300eee04')} </Button>
           </div>
           {(routes[stage] ?? []).length === 0 ? (
-            <p className="text-caption text-on-surface-variant/70">（沿用默认模型）</p>
+            <p className="text-caption text-on-surface-variant/70">{i18nT('feat_supervisor.k_17c64de4')}</p>
           ) : (
             <ul className="space-y-1">
               {(routes[stage] ?? []).map((c, idx) => (
                 <li key={`${stage}-${idx}`} className="flex items-center gap-1.5">
                   <input
-                    aria-label={`${stageLabel(stage)} 候选 ${idx + 1} provider`}
+                    aria-label={i18nT('feat_supervisor.k_49f83f19', { v0: stageLabel(stage), v1: idx + 1 })}
                     className="w-28 bg-surface-container rounded-cw-sm px-2 py-1 text-caption"
                     placeholder="provider"
                     value={c.provider}
                     onChange={(e) => update(stage, idx, { provider: e.target.value })}
                   />
                   <input
-                    aria-label={`${stageLabel(stage)} 候选 ${idx + 1} model`}
+                    aria-label={i18nT('feat_supervisor.k_2ab0fd93', { v0: stageLabel(stage), v1: idx + 1 })}
                     className="flex-1 bg-surface-container rounded-cw-sm px-2 py-1 text-caption"
                     placeholder="model"
                     value={c.model}
                     onChange={(e) => update(stage, idx, { model: e.target.value })}
                   />
                   <select
-                    aria-label={`${stageLabel(stage)} 候选 ${idx + 1} 档位`}
+                    aria-label={i18nT('feat_supervisor.k_6c3929a8', { v0: stageLabel(stage), v1: idx + 1 })}
                     className="bg-surface-container rounded-cw-sm px-2 py-1 text-caption"
                     value={c.tier}
                     onChange={(e) =>
@@ -98,8 +99,7 @@ export function RouteTableEditor({ initial, onSave, busy, saved, className }: Pr
                     ))}
                   </select>
                   <Button size="sm" variant="outline" onClick={() => remove(stage, idx)}>
-                    删除
-                  </Button>
+                    {i18nT('common.delete')} </Button>
                 </li>
               ))}
             </ul>
@@ -108,8 +108,7 @@ export function RouteTableEditor({ initial, onSave, busy, saved, className }: Pr
       ))}
 
       <label className="block text-caption text-on-surface-variant">
-        模型白名单（逗号分隔，例：anthropic/claude-x）
-        <input
+        {i18nT('feat_supervisor.k_1852b195')} <input
           className="mt-1 w-full bg-surface-container rounded-cw-sm px-2 py-1 text-caption"
           value={whitelist}
           onChange={(e) => setWhitelist(e.target.value)}
@@ -130,9 +129,8 @@ export function RouteTableEditor({ initial, onSave, busy, saved, className }: Pr
             })
           }
         >
-          保存路由表
-        </Button>
-        {saved && <span className="text-caption text-success">已保存</span>}
+          {i18nT('feat_supervisor.k_6ced0bfa')} </Button>
+        {saved && <span className="text-caption text-success">{i18nT('feat_properties.k_cdfab96f')}</span>}
       </div>
     </div>
   );

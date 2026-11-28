@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { computeTimelineDiff, mergeTimeline } from './timelineDiff';
 import { useTimelineStore } from '@/stores/timelineStore';
 import { useHistoryStore } from '@/stores/historyStore';
@@ -21,6 +23,7 @@ export function TimelineDiffView({
   agentTimeline: Timeline;
   onDone: () => void;
 }) {
+  useTranslation();
   const currentTimeline = useTimelineStore((s) => s.timeline);
   const setTimeline = useTimelineStore((s) => s.setTimeline);
 
@@ -57,11 +60,11 @@ export function TimelineDiffView({
   const submitRework = async () => {
     const sid = useAgentStore.getState().requirementsSessionId;
     if (!sid) {
-      setReworkMsg('需要需求会话才能重做');
+      setReworkMsg(i18nT('feat_agent.k_213a6255'));
       return;
     }
     if (!reworkText.trim() && reworkSelected.size === 0) {
-      setReworkMsg('请选择片段或输入反馈');
+      setReworkMsg(i18nT('feat_agent.k_e35c157f'));
       return;
     }
     setReworkBusy(true);
@@ -69,7 +72,7 @@ export function TimelineDiffView({
     try {
       const res = await requirementsApi.edit({
         session_id: sid,
-        message: reworkText.trim() || '请根据审阅意见重做选中片段',
+        message: reworkText.trim() || i18nT('feat_agent.k_c239f6c8'),
         timeline: agentTimeline,
         selected_clip_ids: [...reworkSelected],
       });
@@ -80,7 +83,7 @@ export function TimelineDiffView({
       setReworkSelected(new Set());
       setReworkText('');
     } catch (e) {
-      setReworkMsg(`重做请求失败：${(e as { message?: string })?.message ?? '未知错误'}`);
+      setReworkMsg(`重做请求失败：${(e as { message?: string })?.message ?? i18nT('export.k_5f76edc5')}`);
     } finally {
       setReworkBusy(false);
     }
@@ -122,7 +125,7 @@ export function TimelineDiffView({
 
   const ignore = () => {
         // 批B：忽略 = 丢弃管线产出的时间线（60s 后无法找回），二次确认
-        if (!window.confirm('确认忽略本次生成的时间线？忽略后无法找回（项目不会保存该结果）。')) return;
+        if (!window.confirm(i18nT('feat_agent.k_5452925f'))) return;
         onDone();
       };
 
@@ -132,10 +135,10 @@ export function TimelineDiffView({
     return (
       <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-4 text-center">
         <GitCompare className="w-6 h-6 text-on-surface-variant/50 mx-auto mb-2" />
-        <p className="text-body-sm text-on-surface-variant">Agent 时间线与当前内容一致，无差异。</p>
+        <p className="text-body-sm text-on-surface-variant">{i18nT('feat_agent.k_3fe485a3')}</p>
         <div className="mt-3 flex items-center justify-center gap-2">
-          <Button size="sm" variant="outline" onClick={acceptAll}>仍采用 Agent 版本</Button>
-          <Button size="sm" variant="outline" onClick={ignore}>关闭</Button>
+          <Button size="sm" variant="outline" onClick={acceptAll}>{i18nT('feat_agent.k_9724526c')}</Button>
+          <Button size="sm" variant="outline" onClick={ignore}>{i18nT('common.close')}</Button>
         </div>
       </div>
     );
@@ -146,14 +149,13 @@ export function TimelineDiffView({
       {/* header */}
       <div className="flex items-center gap-2 px-3.5 py-2.5 bg-primary/10 border-b border-primary/25">
         <GitCompare className="w-4 h-4 text-primary" />
-        <span className="text-body-sm font-semibold text-on-surface">Agent 建议的修改</span>
+        <span className="text-body-sm font-semibold text-on-surface">{i18nT('feat_agent.k_5d072c22')}</span>
         <div className="ml-auto flex items-center gap-1.5">
           {diff.summary.added > 0 && <Badge variant="success">+{diff.summary.added}</Badge>}
           {diff.summary.modified > 0 && <Badge variant="info">~{diff.summary.modified}</Badge>}
           {diff.summary.removed > 0 && <Badge variant="error">-{diff.summary.removed}</Badge>}
           <Button size="sm" variant="outline" onClick={() => { setReworkOpen(!reworkOpen); setReworkMsg(null); }}>
-            <Wrench className="w-3.5 h-3.5" /> 不满意，让 Agent 重做
-          </Button>
+            <Wrench className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_dab8e878')} </Button>
         </div>
       </div>
 
@@ -186,11 +188,9 @@ export function TimelineDiffView({
         {!mergeMode ? (
           <div className="flex gap-2">
             <Button size="sm" className="flex-1" onClick={acceptAll}>
-              <Check className="w-3.5 h-3.5" /> 全部接受
-            </Button>
+              <Check className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_f13ead84')} </Button>
             <Button size="sm" variant="outline" onClick={() => setMergeMode(true)}>
-              <Merge className="w-3.5 h-3.5" /> 选择合并
-            </Button>
+              <Merge className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_7e03078c')} </Button>
             <Button size="sm" variant="ghost" onClick={ignore}>
               <X className="w-3.5 h-3.5" />
             </Button>
@@ -199,9 +199,9 @@ export function TimelineDiffView({
           <div className="flex gap-2">
             <Button size="sm" className="flex-1" onClick={mergeSelected}
               disabled={accepted.size + removals.size === 0}>
-              <Merge className="w-3.5 h-3.5" /> 合并所选 ({accepted.size + removals.size})
+              <Merge className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_36e12e31')}{accepted.size + removals.size})
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setMergeMode(false)}>返回</Button>
+            <Button size="sm" variant="ghost" onClick={() => setMergeMode(false)}>{i18nT('commonExtra.k_11d02415')}</Button>
           </div>
         )}
       </div>
@@ -209,9 +209,9 @@ export function TimelineDiffView({
       {/* G10: 重做反馈面板 */}
       {reworkOpen && (
         <div className="px-3 pb-3 border-t border-outline-variant/20 pt-3 space-y-2.5">
-          <p className="text-label-sm font-medium text-on-surface">选择不满意的片段并提出修改意见</p>
+          <p className="text-label-sm font-medium text-on-surface">{i18nT('feat_agent.k_4ce34cf5')}</p>
           {reworkCandidates.length === 0 ? (
-            <p className="text-caption text-on-surface-variant/60">当前 diff 无可重做的新增/修改片段，可直接输入整体反馈。</p>
+            <p className="text-caption text-on-surface-variant/60">{i18nT('feat_agent.k_bf951c26')}</p>
           ) : (
             <div className="max-h-32 overflow-y-auto space-y-1">
               {reworkCandidates.map((c) => (
@@ -229,16 +229,15 @@ export function TimelineDiffView({
             value={reworkText}
             onChange={(e) => setReworkText(e.target.value)}
             rows={3}
-            placeholder="例如：把这段的节奏放慢，换成更有冲击力的画面…"
+            placeholder={i18nT('feat_agent.k_8bbbfeef')}
             className="w-full bg-surface rounded-cw-xs border border-outline-variant/30 p-2 text-label-sm text-on-surface outline-none resize-none focus:border-primary"
           />
           {reworkMsg && <p className="text-caption text-error">{reworkMsg}</p>}
           <div className="flex gap-2">
             <Button size="sm" className="flex-1" onClick={submitRework} disabled={reworkBusy}>
               {reworkBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wrench className="w-3.5 h-3.5" />}
-              提交重做
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setReworkOpen(false)}>取消</Button>
+              {i18nT('feat_agent.k_a93987f9')} </Button>
+            <Button size="sm" variant="ghost" onClick={() => setReworkOpen(false)}>{i18nT('common.cancel')}</Button>
           </div>
         </div>
       )}
@@ -252,6 +251,7 @@ function DiffRow({
   kind: ClipKind; verb: 'add' | 'modify' | 'remove'; label: string; detail: string;
   mergeMode: boolean; checked: boolean; onToggle: () => void;
 }) {
+  useTranslation();
   const color = TRACK_COLORS[kind] ?? '#4F8CFF';
   const icon = verb === 'add' ? <Plus className="w-3 h-3" /> : verb === 'remove' ? <Minus className="w-3 h-3" /> : <Pencil className="w-3 h-3" />;
   const tone = verb === 'add' ? 'text-track-audio' : verb === 'remove' ? 'text-error' : 'text-primary';

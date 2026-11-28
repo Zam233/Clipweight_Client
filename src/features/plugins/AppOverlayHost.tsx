@@ -11,6 +11,8 @@
  * 导出页等页面内的内联入口仍然保留，用户随时能装。
  */
 import { useEffect, useId, useRef } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -32,6 +34,7 @@ interface DialogProps {
 
 /** 单个「可安装依赖」浮层（纯展示，状态在 hook 里） */
 export function InstallableDependencyDialog({ gate, contributionId, className }: DialogProps) {
+  useTranslation();
   const { payload, state, visible, showSuccess, snooze, install, dismissSuccess } = gate;
   const copy = payload.copy ?? {};
   const titleId = useId();
@@ -72,16 +75,15 @@ export function InstallableDependencyDialog({ gate, contributionId, className }:
       >
         <div className="w-[560px] max-w-[92vw] rounded-cw-md border border-outline-variant/40 bg-surface-container p-4 space-y-3">
           <h2 id={titleId} className="text-body-sm font-semibold text-on-surface">
-            {copy.successTitle ?? '依赖已安装'}
+            {copy.successTitle ?? i18nT('feat_plugins.k_79a649b3')}
           </h2>
           <p className="text-caption text-on-surface-variant">
-            {copy.successBody ?? '新任务会立即使用它，已经在跑的任务不受影响。'}
-            {state.version ? ` 版本：${state.version}。` : ''}
+            {copy.successBody ?? i18nT('feat_plugins.k_f0755822')}
+            {state.version ? i18nT('feat_plugins.k_9e4ce2d9', { v0: state.version }) : ''}
           </p>
           <footer className="flex justify-end">
             <Button size="sm" onClick={dismissSuccess} autoFocus>
-              知道了
-            </Button>
+              {i18nT('feat_plugins.k_cb63c62e')} </Button>
           </footer>
         </div>
       </div>
@@ -99,7 +101,7 @@ export function InstallableDependencyDialog({ gate, contributionId, className }:
     >
       <div className="w-[600px] max-w-[92vw] rounded-cw-md border border-outline-variant/40 bg-surface-container p-4 space-y-3">
         <h2 id={titleId} className="text-body-sm font-semibold text-on-surface">
-          {copy.title ?? `还缺一个必需依赖（${contributionId}）`}
+          {copy.title ?? i18nT('feat_plugins.k_c388da16', { v0: contributionId })}
         </h2>
 
         <div id={descId} className="space-y-2 text-caption text-on-surface-variant">
@@ -109,36 +111,33 @@ export function InstallableDependencyDialog({ gate, contributionId, className }:
 
         {state.installing && (
           <p className="text-caption text-primary">
-            正在下载并安装…已等待 {state.waitedSec}s（期间可以继续做别的事）
-          </p>
+            {i18nT('feat_plugins.k_2d23c034')} {state.waitedSec}{i18nT('feat_plugins.k_0a1886ef')} </p>
         )}
 
         {!state.installing && state.failed && (
           <p className="text-caption text-error">
-            上次安装没成功：{state.message || '原因未知'}。可以重试，或查看后端日志。
-          </p>
+            {i18nT('feat_plugins.k_0b16527f')}{state.message || i18nT('feat_plugins.k_1a3f23c8')}{i18nT('feat_plugins.k_9111e2d3')} </p>
         )}
 
         {!state.installing && state.cancelled && (
           <p className="text-caption text-on-surface-variant">
-            已取消安装。需要时可以随时再点「立即安装」。
-          </p>
+            {i18nT('feat_plugins.k_71d2c30a')} </p>
         )}
 
         {!state.installing && !state.failed && state.message && (
-          <p className="text-caption text-on-surface-variant">后端状态：{state.message}</p>
+          <p className="text-caption text-on-surface-variant">{i18nT('feat_plugins.k_57a820ea')}{state.message}</p>
         )}
 
         <footer className="flex justify-end gap-2">
           <Button size="sm" variant="outline" onClick={snooze}>
-            {state.installing ? '先关掉（后台继续装）' : (copy.laterLabel ?? '稍后再说')}
+            {state.installing ? i18nT('feat_plugins.k_c0422837') : (copy.laterLabel ?? i18nT('feat_plugins.k_52b7c8fa'))}
           </Button>
           <Button size="sm" ref={primaryBtn} onClick={() => void install()} disabled={state.installing}>
             {state.installing
-              ? (copy.installingLabel ?? '安装中…')
+              ? (copy.installingLabel ?? i18nT('export.k_b2c69136'))
               : state.failed
-                ? (copy.retryLabel ?? '重试安装')
-                : (copy.installLabel ?? '立即安装')}
+                ? (copy.retryLabel ?? i18nT('feat_plugins.k_87c0fd2d'))
+                : (copy.installLabel ?? i18nT('feat_plugins.k_9615563c'))}
           </Button>
         </footer>
       </div>
@@ -153,11 +152,13 @@ function DependencyOverlayInner({
   contribution: SlotContribution;
   payload: NonNullable<ReturnType<typeof readInstallableDependency>>;
 }) {
+  useTranslation();
   const gate = useInstallableDependency(contribution, payload);
   return <InstallableDependencyDialog gate={gate} contributionId={contribution.id} />;
 }
 
 function DependencyOverlay({ contribution }: { contribution: SlotContribution }) {
+  useTranslation();
   const payload = readInstallableDependency(contribution);
   // 非「可安装依赖」类贡献不归这里渲染（未来可扩展别的 payload.kind）
   if (!payload) return null;
@@ -166,6 +167,7 @@ function DependencyOverlay({ contribution }: { contribution: SlotContribution })
 
 /** 全局挂载点：App 里挂一次，插件贡献什么就渲染什么 */
 export function AppOverlayHost() {
+  useTranslation();
   const raw = usePluginSlots('app.overlay');
   // C4：与其他入口同一可见性集合——installable 贡献必须带合法 payload 才渲染。
   const items = usableContributions(raw, {}, (c) =>
