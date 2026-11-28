@@ -61,7 +61,7 @@ export function TemplateGallery({ open, onClose, onApplyProject }: {
         timeline: result.timeline as unknown as Timeline,
       });
       const remapped = (result as { remapped_assets?: number }).remapped_assets;
-      toast(`已基于「${t.name}」创建项目${remapped ? i18nT('components.k_1264b11e', { v0: remapped }) : ''}`, 'success');
+      toast(i18nT('residual.createdFromTemplate', { v0: t.name, v1: remapped ? i18nT('components.k_1264b11e', { v0: remapped }) : '' }), 'success');
       onClose();
       if (onApplyProject) onApplyProject(project.id);
     } catch {

@@ -327,7 +327,7 @@ export function EditorToolbar() {
         metadata: { title: i18nT('feat_timeline.k_a6b7e120', { v0: e.index }) },
       });
     }
-    toast(`已导入 ${srtPreview.cues.length} 条字幕${srtPreview.warnings.length > 0 ? i18nT('feat_timeline.k_9c8020d7', { v0: srtPreview.warnings.length }) : ''}`,
+    toast(i18nT('residual.importedSubtitlesCount', { v0: srtPreview.cues.length, v1: srtPreview.warnings.length > 0 ? i18nT('feat_timeline.k_9c8020d7', { v0: srtPreview.warnings.length }) : '' }),
           srtPreview.warnings.length > 0 ? 'info' : 'success');
     setSrtPreview(null);
   };

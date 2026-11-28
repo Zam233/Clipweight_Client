@@ -100,7 +100,7 @@ export function WebhooksPage() {
       if (result.success) {
         setLastFire(`webhook.test → ${s.url} (HTTP ${result.status_code})`);
       } else {
-        setLastFire(`发送失败：${result.body || i18nT('export.k_5f76edc5')}`);
+        setLastFire(i18nT('residual.webhookSendFailed', { v0: result.body || i18nT('export.k_5f76edc5') }));
       }
       setSubs((subs2) => subs2.map((x) => (x.id === s.id ? { ...x, lastDelivery: new Date().toLocaleTimeString() } : x)));
     } catch {

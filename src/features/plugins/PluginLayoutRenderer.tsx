@@ -312,7 +312,7 @@ export function PluginLayoutRenderer({
             if (opts.length === 0) {
               return (
                 <div key={widget.key} className="text-caption text-on-surface-variant">
-                  {widget.label || widget.key}：暂无可用选项
+                  {widget.label || widget.key}{i18nT('residual.noOptionsAvailableSuffix')}
                   {widget.optionsFrom ? `（数据源 ${widget.optionsFrom} 为空）` : ''}
                 </div>
               );

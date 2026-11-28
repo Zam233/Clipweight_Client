@@ -178,8 +178,8 @@ export function SubtitleToolsPage() {
       {/* tab switch */}
       <div className="flex gap-1 mb-5 bg-surface-container rounded-cw-sm p-1 w-fit border border-outline-variant/30">
         {([
-          { key: 'subtitle', label: '字幕 API (subtitle)', icon: Captions },
-          { key: 'stt', label: 'STT 端点 (stt)', icon: Mic },
+          { key: 'subtitle', label: i18nT('residual.subtitleApiTab'), icon: Captions },
+          { key: 'stt', label: i18nT('residual.sttApiTab'), icon: Mic },
         ] as const).map(({ key, label, icon: Icon }) => (
           <button key={key} onClick={() => setTab(key)}
             className={cn('flex items-center gap-1.5 px-4 py-1.5 rounded-cw-xs text-body-sm font-medium transition-colors cursor-pointer',

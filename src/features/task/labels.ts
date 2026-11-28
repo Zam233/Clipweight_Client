@@ -103,7 +103,7 @@ const FINISH_REASON_CN: Record<string, string> = {
 export function finishReasonLabel(reason: string): string {
   const key = String(reason || '').trim();
   if (!key) return i18nT('feat_task.k_87103806');
-  if (key.startsWith('gate:')) return `达到运行限制：${key.slice(5) || i18nT('feat_task.k_ff1e0c47')}`;
+  if (key.startsWith('gate:')) return i18nT('residual.gateHitReason', { v0: key.slice(5) || i18nT('feat_task.k_ff1e0c47') });
   if (key.startsWith('tool_loop_error')) return i18nT('feat_task.k_e457e026');
   if (key.startsWith('tool_loop_unavailable')) return i18nT('feat_task.k_9c52de03');
   if (key.startsWith('step_failed')) return i18nT('feat_task.k_27992c85');

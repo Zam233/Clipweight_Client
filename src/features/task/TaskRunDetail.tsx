@@ -340,7 +340,7 @@ export function TaskRunDetail({ taskId, runId, className }: Props) {
             </Section>
           )}
 
-          <Section title={`完整轨迹${totalCalls != null ? i18nT('feat_task.k_c997c254', { v0: totalCalls }) : ''}`}
+          <Section title={i18nT('residual.fullTraceTitle', { v0: totalCalls != null ? i18nT('feat_task.k_c997c254', { v0: totalCalls }) : '' })}
                    empty={i18nT('feat_task.k_ccd48f17')}>
             {(callsPath || traceState || (runId && totalCalls)) ? (
               <>

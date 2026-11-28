@@ -14,7 +14,7 @@ const SHORTCUT_GROUPS: { title: string; icon: typeof Keyboard; items: { keys: st
   {
     get title() { return i18nT('shortcuts.catTransport'); }, icon: Film,
     items: [
-      { keys: ['空格'], get action() { return i18nT('shortcuts.playPause'); } },
+      { get keys() { return [i18nT('residual.keySpace')]; }, get action() { return i18nT('shortcuts.playPause'); } },
       { keys: ['←'], get action() { return i18nT('shortcuts.stepBack'); } },
       { keys: ['→'], get action() { return i18nT('shortcuts.stepForward'); } },
       { keys: ['Home'], get action() { return i18nT('shortcuts.seekStart'); } },
@@ -27,7 +27,7 @@ const SHORTCUT_GROUPS: { title: string; icon: typeof Keyboard; items: { keys: st
       { keys: ['S'], get action() { return i18nT('shortcuts.split'); } },
       { keys: ['Del'], get action() { return i18nT('shortcuts.delete'); } },
       { keys: ['M'], get action() { return i18nT('shortcuts.addMarker'); } },
-      { keys: ['Shift', '点击'], get action() { return i18nT('help.k_ea7867a6'); } },
+      { get keys() { return ['Shift', i18nT('residual.keyClick')]; }, get action() { return i18nT('help.k_ea7867a6'); } },
       { keys: ['V'], get action() { return i18nT('shortcuts.toolSelect'); } },
       { keys: ['B'], get action() { return i18nT('shortcuts.toolRazor'); } },
     ],
@@ -35,11 +35,11 @@ const SHORTCUT_GROUPS: { title: string; icon: typeof Keyboard; items: { keys: st
   {
     get title() { return i18nT('shortcuts.catView'); }, icon: MousePointer2,
     items: [
-      { keys: ['Ctrl', '滚轮'], get action() { return i18nT('help.k_0f8c7916'); } },
+      { get keys() { return ['Ctrl', i18nT('residual.keyWheel')]; }, get action() { return i18nT('help.k_0f8c7916'); } },
       { keys: ['+'], get action() { return i18nT('shortcuts.zoomIn'); } },
       { keys: ['-'], get action() { return i18nT('shortcuts.zoomOut'); } },
-      { keys: ['Shift', '滚轮'], get action() { return i18nT('help.k_3e379a93'); } },
-      { keys: ['中键拖动'], get action() { return i18nT('help.k_19ee75fe'); } },
+      { get keys() { return ['Shift', i18nT('residual.keyWheel')]; }, get action() { return i18nT('help.k_3e379a93'); } },
+      { get keys() { return [i18nT('residual.keyMiddleDrag')]; }, get action() { return i18nT('help.k_19ee75fe'); } },
     ],
   },
   {

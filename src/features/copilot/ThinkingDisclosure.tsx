@@ -90,7 +90,7 @@ export function ThinkingDisclosure({ events }: { events: TaskEvent[] }) {
         <Sparkles className="h-3 w-3" />
         <span>
           {acc.count
-            ? `思考了 ${acc.count} 段 · ${acc.text.length.toLocaleString()} 字 · ${open ? i18nT('persona.k_5d581564') : i18nT('feat_copilot.k_b0e24833')}`
+            ? i18nT('residual.thinkingSummary', { v0: acc.count, v1: acc.text.length.toLocaleString(), v2: open ? i18nT('persona.k_5d581564') : i18nT('feat_copilot.k_b0e24833') })
             : i18nT('feat_copilot.k_36c463bd')}
         </span>
       </button>

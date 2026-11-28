@@ -1,3 +1,5 @@
+import { t as i18nT } from '@/i18n';
+
 /**
  * 编辑器默认快捷键元数据表（M3 · WP-3.1）。
  *
@@ -10,64 +12,73 @@ export interface KeybindingMeta {
   category: string;
 }
 
+function binding(id: string, combo: string, labelKey: string, categoryKey: string): KeybindingMeta {
+  return {
+    id,
+    combo,
+    get label() { return i18nT(labelKey); },
+    get category() { return i18nT(categoryKey); },
+  };
+}
+
 export const DEFAULT_KEYBINDINGS: readonly KeybindingMeta[] = [
   // 通用
-  { id: 'undo', combo: 'ctrl+z', label: '撤销', category: '通用' },
-  { id: 'redo', combo: 'ctrl+shift+z', label: '重做', category: '通用' },
-  { id: 'save', combo: 'ctrl+s', label: '保存项目', category: '通用' },
-  { id: 'cheatsheet', combo: 'ctrl+/', label: '快捷键速查表', category: '通用' },
-  { id: 'export-page', combo: 'ctrl+e', label: '打开导出页面', category: '通用' },
+  binding('undo', 'ctrl+z', 'keybindings.undo', 'keybindings.catGeneral'),
+  binding('redo', 'ctrl+shift+z', 'keybindings.redo', 'keybindings.catGeneral'),
+  binding('save', 'ctrl+s', 'keybindings.save', 'keybindings.catGeneral'),
+  binding('cheatsheet', 'ctrl+/', 'keybindings.cheatsheet', 'keybindings.catGeneral'),
+  binding('export-page', 'ctrl+e', 'keybindings.exportPage', 'keybindings.catGeneral'),
 
   // 传输控制
-  { id: 'play', combo: 'space', label: '播放 / 暂停', category: '传输控制' },
-  { id: 'step-back', combo: 'arrowleft', label: '上一帧', category: '传输控制' },
-  { id: 'step-fwd', combo: 'arrowright', label: '下一帧', category: '传输控制' },
-  { id: 'seek-start', combo: 'home', label: '跳到开头', category: '传输控制' },
-  { id: 'seek-end', combo: 'end', label: '跳到结尾', category: '传输控制' },
-  { id: 'shuttle-rev', combo: 'j', label: '倒放 (J)', category: '传输控制' },
-  { id: 'shuttle-stop', combo: 'k', label: '暂停 (K)', category: '传输控制' },
-  { id: 'shuttle-fwd', combo: 'l', label: '播放 (L)', category: '传输控制' },
-  { id: 'loop', combo: '/', label: '循环播放开关', category: '传输控制' },
+  binding('play', 'space', 'keybindings.play', 'keybindings.catTransport'),
+  binding('step-back', 'arrowleft', 'keybindings.stepBack', 'keybindings.catTransport'),
+  binding('step-fwd', 'arrowright', 'keybindings.stepFwd', 'keybindings.catTransport'),
+  binding('seek-start', 'home', 'keybindings.seekStart', 'keybindings.catTransport'),
+  binding('seek-end', 'end', 'keybindings.seekEnd', 'keybindings.catTransport'),
+  binding('shuttle-rev', 'j', 'keybindings.shuttleRev', 'keybindings.catTransport'),
+  binding('shuttle-stop', 'k', 'keybindings.shuttleStop', 'keybindings.catTransport'),
+  binding('shuttle-fwd', 'l', 'keybindings.shuttleFwd', 'keybindings.catTransport'),
+  binding('loop', '/', 'keybindings.loop', 'keybindings.catTransport'),
 
   // 标记与轨道
-  { id: 'marker-in', combo: 'i', label: '设置入点 (I)', category: '标记' },
-  { id: 'marker-out', combo: 'o', label: '设置出点 (O)', category: '标记' },
-  { id: 'mute-track', combo: 'ctrl+m', label: '静音轨道 (Ctrl+M)', category: '轨道' },
-  { id: 'lock-track', combo: 'shift+l', label: '锁定轨道', category: '轨道' },
+  binding('marker-in', 'i', 'keybindings.markerIn', 'keybindings.catMarker'),
+  binding('marker-out', 'o', 'keybindings.markerOut', 'keybindings.catMarker'),
+  binding('mute-track', 'ctrl+m', 'keybindings.muteTrack', 'keybindings.catTrack'),
+  binding('lock-track', 'shift+l', 'keybindings.lockTrack', 'keybindings.catTrack'),
 
   // 工具与时间轴
-  { id: 'tool-select', combo: 'v', label: '选择工具 (V)', category: '工具' },
-  { id: 'tool-razor', combo: 'c', label: '剃刀工具 (C)', category: '工具' },
-  { id: 'tool-range', combo: 'r', label: '范围选择 (R)', category: '工具' },
-  { id: 'toggle-snap', combo: 'alt+s', label: '切换吸附 (Alt+S)', category: '时间轴' },
-  { id: 'zoom-fit', combo: 'f', label: '跳至选中片段', category: '时间轴' },
+  binding('tool-select', 'v', 'keybindings.toolSelect', 'keybindings.catTools'),
+  binding('tool-razor', 'c', 'keybindings.toolRazor', 'keybindings.catTools'),
+  binding('tool-range', 'r', 'keybindings.toolRange', 'keybindings.catTools'),
+  binding('toggle-snap', 'alt+s', 'keybindings.toggleSnap', 'keybindings.catTimeline'),
+  binding('zoom-fit', 'f', 'keybindings.zoomFit', 'keybindings.catTimeline'),
 
   // 编辑
-  { id: 'split', combo: 's', label: '分割片段 (S)', category: '编辑' },
-  { id: 'delete', combo: 'delete', label: '删除片段', category: '编辑' },
-  { id: 'delete-bs', combo: 'backspace', label: '删除片段 (退格)', category: '编辑' },
-  { id: 'copy', combo: 'ctrl+c', label: '复制片段', category: '编辑' },
-  { id: 'paste', combo: 'ctrl+v', label: '粘贴片段', category: '编辑' },
-  { id: 'cut', combo: 'ctrl+x', label: '剪切片段', category: '编辑' },
-  { id: 'copy-attrs', combo: 'ctrl+shift+c', label: '复制属性', category: '编辑' },
-  { id: 'paste-attrs', combo: 'ctrl+shift+v', label: '粘贴属性', category: '编辑' },
-  { id: 'duplicate', combo: 'ctrl+d', label: '复制片段到后方', category: '编辑' },
-  { id: 'select-all', combo: 'ctrl+a', label: '全选片段', category: '编辑' },
-  { id: 'deselect', combo: 'escape', label: '取消选择', category: '编辑' },
-  { id: 'nudge-left', combo: 'shift+[', label: '左移一帧', category: '编辑' },
-  { id: 'nudge-right', combo: 'shift+]', label: '右移一帧', category: '编辑' },
-  { id: 'trim-start', combo: '[', label: '修剪入点 (左剪一帧)', category: '编辑' },
-  { id: 'trim-end', combo: ']', label: '修剪出点 (右剪一帧)', category: '编辑' },
-  { id: 'slip-left', combo: 'shift+alt+arrowleft', label: 'Slip 左移一帧', category: '编辑' },
-  { id: 'slip-right', combo: 'shift+alt+arrowright', label: 'Slip 右移一帧', category: '编辑' },
-  { id: 'slide-left', combo: 'ctrl+alt+arrowleft', label: 'Slide 左移一帧', category: '编辑' },
-  { id: 'slide-right', combo: 'ctrl+alt+arrowright', label: 'Slide 右移一帧', category: '编辑' },
-  { id: 'group-clips', combo: 'ctrl+g', label: '编组 (Ctrl+G)', category: '编辑' },
-  { id: 'ungroup-clips', combo: 'ctrl+shift+g', label: '解组 (Ctrl+Shift+G)', category: '编辑' },
-  { id: 'move-clip-up', combo: 'ctrl+arrowup', label: '上移轨道', category: '编辑' },
-  { id: 'move-clip-down', combo: 'ctrl+arrowdown', label: '下移轨道', category: '编辑' },
-  { id: 'add-keyframe', combo: 'ctrl+shift+k', label: '在播放头添加关键帧', category: '编辑' },
-] as const;
+  binding('split', 's', 'keybindings.split', 'keybindings.catEdit'),
+  binding('delete', 'delete', 'keybindings.delete', 'keybindings.catEdit'),
+  binding('delete-bs', 'backspace', 'keybindings.deleteBs', 'keybindings.catEdit'),
+  binding('copy', 'ctrl+c', 'keybindings.copy', 'keybindings.catEdit'),
+  binding('paste', 'ctrl+v', 'keybindings.paste', 'keybindings.catEdit'),
+  binding('cut', 'ctrl+x', 'keybindings.cut', 'keybindings.catEdit'),
+  binding('copy-attrs', 'ctrl+shift+c', 'keybindings.copyAttrs', 'keybindings.catEdit'),
+  binding('paste-attrs', 'ctrl+shift+v', 'keybindings.pasteAttrs', 'keybindings.catEdit'),
+  binding('duplicate', 'ctrl+d', 'keybindings.duplicate', 'keybindings.catEdit'),
+  binding('select-all', 'ctrl+a', 'keybindings.selectAll', 'keybindings.catEdit'),
+  binding('deselect', 'escape', 'keybindings.deselect', 'keybindings.catEdit'),
+  binding('nudge-left', 'shift+[', 'keybindings.nudgeLeft', 'keybindings.catEdit'),
+  binding('nudge-right', 'shift+]', 'keybindings.nudgeRight', 'keybindings.catEdit'),
+  binding('trim-start', '[', 'keybindings.trimStart', 'keybindings.catEdit'),
+  binding('trim-end', ']', 'keybindings.trimEnd', 'keybindings.catEdit'),
+  binding('slip-left', 'shift+alt+arrowleft', 'keybindings.slipLeft', 'keybindings.catEdit'),
+  binding('slip-right', 'shift+alt+arrowright', 'keybindings.slipRight', 'keybindings.catEdit'),
+  binding('slide-left', 'ctrl+alt+arrowleft', 'keybindings.slideLeft', 'keybindings.catEdit'),
+  binding('slide-right', 'ctrl+alt+arrowright', 'keybindings.slideRight', 'keybindings.catEdit'),
+  binding('group-clips', 'ctrl+g', 'keybindings.groupClips', 'keybindings.catEdit'),
+  binding('ungroup-clips', 'ctrl+shift+g', 'keybindings.ungroupClips', 'keybindings.catEdit'),
+  binding('move-clip-up', 'ctrl+arrowup', 'keybindings.moveClipUp', 'keybindings.catEdit'),
+  binding('move-clip-down', 'ctrl+arrowdown', 'keybindings.moveClipDown', 'keybindings.catEdit'),
+  binding('add-keyframe', 'ctrl+shift+k', 'keybindings.addKeyframe', 'keybindings.catEdit'),
+];
 
 /** 归一化组合键字符串用于精确冲突比较（修饰键排序 + 小写主键）。 */
 export function normalizeComboString(combo: string): string {

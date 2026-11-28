@@ -112,7 +112,7 @@ export function AssetPanel() {
       toast(i18nT('feat_assets.k_2fc286e2', { v0: asText(asset.filename) }), 'info');
       const res = await toolApi.execute(effect, { input_path: inputPath });
       if (res.status !== 'success') {
-        toast(`特效处理失败：${res.error ?? i18nT('export.k_5f76edc5')}`, 'error');
+        toast(i18nT('residual.effectFailedDetail', { v0: res.error ?? i18nT('export.k_5f76edc5') }), 'error');
         return;
       }
       const outPath = (res.output as Record<string, unknown> | undefined)?.output_path
@@ -609,7 +609,7 @@ function AIMatchView() {
       setVisionResult((prev) => i18nT('feat_assets.k_9934b0cd', { v0: prev }));
       assetApi.listSources().then(setSources).catch(() => {});
     } catch (e: unknown) {
-      setVisionResult(`失败: ${e instanceof Error ? e.message : i18nT('export.k_5f76edc5')}`);
+      setVisionResult(i18nT('residual.genericFailedDetail', { v0: e instanceof Error ? e.message : i18nT('export.k_5f76edc5') }));
     } finally { setVisionLoading(false); }
   };
 

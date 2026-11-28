@@ -73,7 +73,7 @@ export function PreviewPerfOverlay() {
       <div className="pt-1 mt-1 border-t border-outline-variant/30 space-y-0.5">
         <Row label={i18nT('feat_preview.k_bad38056')} value={`${playback.activeDecodes}/2`}
              hint={playback.frozenCount > 0 ? i18nT('feat_preview.k_e5d1c488', { v0: playback.frozenCount }) : undefined} />
-        <Row label={i18nT('feat_preview.k_67212465')} value={`${playback.presentedFrames} 帧`}
+        <Row label={i18nT('feat_preview.k_67212465')} value={i18nT('residual.presentedFramesValue', { v0: playback.presentedFrames })}
              hint={playback.clockRunning ? i18nT('feat_preview.k_5f7e5d57') : i18nT('feat_preview.k_6d97e334')} />
         <Row label={i18nT('feat_preview.k_391bbb79')} value={`${playback.droppedFrames}`} hint={`${dropShare}%`} />
         <Row label={i18nT('feat_preview.k_39ca29b1')} value={`${playback.driftMs > 0 ? '+' : ''}${playback.driftMs} ms`} />

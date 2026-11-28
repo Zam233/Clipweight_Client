@@ -45,7 +45,7 @@ export const HISTORY_LABELS: Record<string, string> = {
 
 /** 前缀规则（动态标签，如 `import edl` / `import fcpxml`） */
 const PREFIX_LABELS: [string, string][] = [
-  ['import ', '导入'],
+  ['import ', i18nT('residual.historyImport')],
 ];
 
 /**

@@ -156,7 +156,7 @@ function cleanAction(raw: unknown, rules: Rules, problems: string[]): GenUIActio
   if (!isPlainObject(raw)) return undefined;
   const kind = asText(raw.type).trim().toLowerCase();
   if (!rules.actions.has(kind)) {
-    problems.push(`动作类型不在白名单：${kind || i18nT('feat_genui.k_82ca4a6b')}`);
+    problems.push(i18nT('residual.genuiActionNotAllowed', { v0: kind || i18nT('feat_genui.k_82ca4a6b') }));
     return undefined;
   }
   const action: GenUIAction = { type: kind as GenUIActionKind };
@@ -268,8 +268,8 @@ function cleanNode(raw: unknown, depth: number, ctx: CleanContext): GenUINode | 
   stripForbidden(raw);
   const kind = asText(raw.type).trim().toLowerCase();
   if (!rules.components.has(kind)) {
-    problems.push(`契约未声明的组件已降级为占位：${kind || i18nT('feat_genui.k_82ca4a6b')}`);
-    return { type: 'text', content: `（暂不支持的组件：${kind || i18nT('feat_genui.k_82ca4a6b')}）`, size: 'muted' };
+    problems.push(i18nT('residual.genuiUndeclaredComponent', { v0: kind || i18nT('feat_genui.k_82ca4a6b') }));
+    return { type: 'text', content: i18nT('residual.genuiUnsupportedComponent', { v0: kind || i18nT('feat_genui.k_82ca4a6b') }), size: 'muted' };
   }
   if (!IMPLEMENTED_COMPONENTS.has(kind)) {
     // 契约声明了、但前端这一版还没有渲染器（A4 的硬边界：新原语必须发前端版本）
@@ -409,14 +409,14 @@ export interface ValidateResult {
   problems: string[];
 }
 
-export const NO_CONTRACT_PROBLEM = '无可用的 display_spec 契约（插件未安装或被禁用）';
+export const NO_CONTRACT_PROBLEM = i18nT('residual.noContractProblem');
 
 /**
  * 按契约校验并清洗 spec。**没有契约就不渲染**（`spec: null`）——
  * 能力在插件里，插件不在就没有规则可依，猜一套白名单只会造成"契约漂移"。
  */
 export function validateGenUISpec(raw: unknown, contract?: DisplaySpecContract | null): ValidateResult {
-  if (!contract) return { spec: null, problems: [NO_CONTRACT_PROBLEM] };
+  if (!contract) return { spec: null, problems: [i18nT('residual.noContractProblem')] };
   const rules = rulesFromContract(contract);
   const problems: string[] = [];
   if (raw === null || raw === undefined || raw === '' || raw === false) return { spec: null, problems };

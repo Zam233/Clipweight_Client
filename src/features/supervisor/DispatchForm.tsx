@@ -39,7 +39,7 @@ export function DispatchForm({ onSubmit, busy, result, className }: Props) {
     if (result.retry?.retried) {
       return i18nT('feat_supervisor.k_78bc340b', { v0: stageLabel(result.order?.target_stage ?? stage) });
     }
-    return `工单已登记，但没能开始重做：${result.retry?.reason || i18nT('feat_plugins.k_1a3f23c8')}`;
+    return i18nT('residual.dispatchRedoNotStarted', { v0: result.retry?.reason || i18nT('feat_plugins.k_1a3f23c8') });
   })();
 
   return (

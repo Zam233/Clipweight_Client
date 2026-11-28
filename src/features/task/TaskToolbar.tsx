@@ -73,8 +73,7 @@ export const STATUS_ACTIONS: Record<TaskStatus, StatusAction> = {
   // 要接着做必须回需求页说一句，走续跑建新任务（黑板与 Goal 会继承）。
   capped: {
     get label() { return i18nT('feat_task.k_0431e1c0'); },
-    hint: '跑满了运行上限，已按要求交付收尾报告；这不是"全部完成"，可以看结果，'
-      + '要接着做请在需求对话里说一句（会新建任务并继承上一轮上下文）',
+    get hint() { return i18nT('residual.cappedHint'); },
     view: true,
   },
   unknown_terminal: {

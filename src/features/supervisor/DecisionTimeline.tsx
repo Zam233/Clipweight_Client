@@ -108,9 +108,7 @@ export function DecisionTimeline({ entries, className }: Props) {
                           ? entry.needs
                           : (entry.failure?.needs ?? []);
                         return needs.length
-                          ? `（需要 ${needs
-                              .map((n) => i18nT('feat_supervisor.k_07870f0d', { v0: stageLabel(n.from_stage || ''), v1: n.field }))
-                              .join('、')}）`
+                          ? i18nT('residual.needsPrefix', { v0: needs.map((n) => i18nT('feat_supervisor.k_07870f0d', { v0: stageLabel(n.from_stage || ''), v1: n.field })).join('、') })
                           : '';
                       })()}
                     </div>

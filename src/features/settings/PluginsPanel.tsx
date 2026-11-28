@@ -155,7 +155,7 @@ export function PluginsPanel() {
       );
       const lines = [
         i18nT('settingsPanels.k_4d2dc3e9', { v0: p.id }),
-        `自检结果：${available ? i18nT('settingsPanels.k_e91365cf') : i18nT('settingsPanels.k_beff4a1c')}`,
+        i18nT('residual.probeResultText', { v0: available ? i18nT('settingsPanels.k_e91365cf') : i18nT('settingsPanels.k_beff4a1c') }),
         layout ? i18nT('settingsPanels.k_70415414', { v0: layout }) : '',
         out.error ? i18nT('settingsPanels.k_3d60a8de', { v0: String(out.error) }) : '',
         out.layouts ? i18nT('settingsPanels.k_1aa623d6', { v0: Object.keys(out.layouts as object).length }) : '',

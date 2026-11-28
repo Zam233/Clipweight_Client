@@ -126,7 +126,7 @@ export function SupervisorDrawer({ onClose, onAcceptSuggestion, actionPending, c
       });
       if (!res) setSuggestionNote(i18nT('feat_supervisor.k_4e8d8f75'));
       else if (res.retry && !res.retry.retried) {
-        setSuggestionNote(`没能开始重做：${res.retry.reason ?? i18nT('feat_plugins.k_1a3f23c8')}`);
+        setSuggestionNote(i18nT('residual.redoNotStarted', { v0: res.retry.reason ?? i18nT('feat_plugins.k_1a3f23c8') }));
       } else if (res.accepted_degraded) {
         setSuggestionNote(i18nT('feat_supervisor.k_4c135e3a'));
       } else {

@@ -407,10 +407,10 @@ function ToolCallRows({ events }: { events: Ev }) {
         </p>
         <div className="flex flex-wrap gap-1" data-testid="tool-call-filters">
           {([
-            ['all', `全部 ${all.length}`],
-            ['main', `主 agent ${counts.main}`],
-            ['subagent', `子 agent ${counts.subagent}`],
-            ['skill', `技能 ${counts.skill}`],
+            ['all', i18nT('residual.filterAllCount', { v0: all.length })],
+            ['main', i18nT('residual.filterMainCount', { v0: counts.main })],
+            ['subagent', i18nT('residual.filterSubagentCount', { v0: counts.subagent })],
+            ['skill', i18nT('residual.filterSkillCount', { v0: counts.skill })],
           ] as const).map(([k, label]) => (
             <button
               key={k}
@@ -577,7 +577,7 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
     } catch (e) {
       setNote((n) => ({
         ...n,
-        [approvalId]: `提交失败：${(e as Error)?.message || i18nT('export.k_5f76edc5')}`,
+        [approvalId]: i18nT('residual.submitFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') }),
       }));
     } finally {
       setBusyId('');
@@ -860,7 +860,7 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
       {/* 视图切换：事件流（可点开详情）/ 日志（旧「执行日志」的内容） */}
       <div className="flex shrink-0 items-center gap-1 border-b border-outline-variant/20 px-3 py-1"
         data-testid="trace-view-switch">
-        {([['flow', '事件流'], ['log', '日志']] as const).map(([key, label]) => (
+        {([['flow', i18nT('residual.tabEventFlow')], ['log', i18nT('residual.tabLog')]] as const).map(([key, label]) => (
           <button
             key={key}
             type="button"

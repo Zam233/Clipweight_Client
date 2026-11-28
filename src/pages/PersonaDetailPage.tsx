@@ -120,7 +120,7 @@ export function PersonaDetailPage() {
         setRagStatusText(i18nT('persona.k_ece6d97a', { v0: r.total_chunks ?? 0, v1: r.total_docs ?? 0 }));
       } else if (op === 'status') {
         const r = await personaApi.ragStatus(personaId);
-        setRagStatusText(`索引状态：${r.indexed ? i18nT('persona.k_cc763dcc') : i18nT('persona.k_040181d4')} · 文档 ${r.knowledge_doc_count} 篇`);
+        setRagStatusText(i18nT('residual.ragIndexStatus', { v0: r.indexed ? i18nT('persona.k_cc763dcc') : i18nT('persona.k_040181d4'), v1: r.knowledge_doc_count }));
       } else {
         await personaApi.ragDelete(personaId);
         setRagStatusText(i18nT('persona.k_3902f475'));

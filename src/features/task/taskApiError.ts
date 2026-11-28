@@ -46,16 +46,16 @@ function _detail(detail: unknown): { reason: string; message: string } {
   return { reason: '', message: '' };
 }
 
-const STATUS_CN: Record<number, string> = {
-  400: '请求参数不合法',
-  403: '当前账号无权执行该操作',
-  404: '目标不存在（可能是任务/运行记录已被清理）',
-  409: '状态冲突（可能已处理过，或任务/运行时已结束）',
-  410: '内容已失效（可能已超时，或服务重启过）',
-  429: '请求太频繁，稍后再试',
-  500: '服务端出错',
-  502: '网关出错',
-  503: '服务暂不可用',
+const STATUS_KEY: Record<number, string> = {
+  400: 'httpError.s400',
+  403: 'httpError.s403',
+  404: 'httpError.s404',
+  409: 'httpError.s409',
+  410: 'httpError.s410',
+  429: 'httpError.s429',
+  500: 'httpError.s500',
+  502: 'httpError.s502',
+  503: 'httpError.s503',
 };
 
 /** 把任意异常收敛成 `ApiFailure`；永远不抛。 */
@@ -64,7 +64,7 @@ export function describeApiError(e: unknown, fallback = i18nT('feat_agent.k_8fdc
   const status = Number(err.response?.status ?? 0);
   const detail = err.response?.data?.detail;
   const parsed = _detail(detail);
-  const base = STATUS_CN[status] || (status >= 500 ? i18nT('feat_task.k_d03b5b8b') : '');
+  const base = (STATUS_KEY[status] ? i18nT(STATUS_KEY[status]) : '') || (status >= 500 ? i18nT('feat_task.k_d03b5b8b') : '');
   const message = parsed.message || base || err.message || fallback;
   return {
     status,

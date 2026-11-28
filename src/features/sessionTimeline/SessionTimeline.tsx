@@ -174,7 +174,7 @@ function ApprovalButtons({ taskId, approvalId, risk, onSubmitted }: {
       onSubmitted(approve ? i18nT('feat_copilot.k_284cc0ba') : i18nT('feat_copilot.k_4c7c52c7'));
       return;
     } catch (e) {
-      setNote(`提交失败：${(e as Error)?.message || i18nT('export.k_5f76edc5')}`);
+      setNote(i18nT('residual.submitFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') }));
     } finally {
       setBusy(false);
     }
@@ -222,7 +222,7 @@ function QuestionActions({
       onSubmitted(`question:${questionId}`, i18nT('feat_sessionTimeline.k_61215789'));
       return;
     } catch (e) {
-      setNote(`提交失败：${(e as Error)?.message || i18nT('export.k_5f76edc5')}`);
+      setNote(i18nT('residual.submitFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') }));
     } finally {
       setBusy(false);
     }
@@ -311,7 +311,7 @@ function Row({
         <div className="flex items-baseline gap-2 px-2 py-0.5 text-caption"
           data-testid="session-item-tool" data-seq={item.seq} data-origin={origin}>
           <Wrench className="h-3 w-3 shrink-0 text-on-surface-variant/60" />
-          {isSkill && <span className="shrink-0 rounded-cw-xs bg-primary/15 px-1 text-primary">技能</span>}
+          {isSkill && <span className="shrink-0 rounded-cw-xs bg-primary/15 px-1 text-primary">{i18nT('residual.badgeSkill')}</span>}
           <span className="w-14 shrink-0 text-on-surface-variant/60">
             {ORIGIN_CN[origin] ?? origin}
           </span>
@@ -386,7 +386,7 @@ function Row({
       return (
         <div className="px-2 py-0.5 text-caption" data-testid="session-item-answer"
           data-seq={item.seq}>
-          <span className="mr-1 text-primary">已答</span>
+          <span className="mr-1 text-primary">{i18nT('residual.badgeAnswered')}</span>
           <span className="text-on-surface-variant/80">{text}</span>
         </div>
       );
@@ -400,7 +400,7 @@ function Row({
       return (
         <div className="flex items-baseline gap-2 px-2 py-0.5 text-caption"
           data-testid="session-item-artifact" data-seq={item.seq}>
-          <span className="rounded-cw-xs bg-surface-container px-1 text-on-surface-variant">产物</span>
+          <span className="rounded-cw-xs bg-surface-container px-1 text-on-surface-variant">{i18nT('residual.badgeArtifact')}</span>
           {path ? (
             // 直接点击 → 应用内新开标签；Ctrl/⌘+点击 → 系统默认程序打开
             <button type="button"
@@ -635,7 +635,7 @@ export function SessionTimeline({
         >
           {loadingOlder ? i18nT('common.loading')
             : hidden <= 0 ? i18nT('feat_sessionTimeline.k_6b97a808')
-              : `加载更早（还有 ${hidden} 条${hasMore ? i18nT('feat_sessionTimeline.k_402f4f6c') : ''}）`}
+              : i18nT('residual.loadEarlierHidden', { v0: hidden, v1: hasMore ? i18nT('feat_sessionTimeline.k_402f4f6c') : '' })}
         </button>
       )}
       {shown.map((item) => {

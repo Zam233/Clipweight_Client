@@ -84,7 +84,7 @@ export function PlanPanel({ task, busy, onStart, onReplan, className }: Props) {
         {plan.version > 1 && <Badge variant="info">{i18nT('feat_task.k_5598a7a0')} {plan.version - 1} {i18nT('feat_copilot.k_5e5b8169')}</Badge>}
         <span className="text-caption text-on-surface-variant ml-auto">
           {est.known
-            ? `${hypothesis ? i18nT('feat_task.k_13c308cf') : i18nT('feat_task.k_545d6d31')}成本 ${moneyText(est.total)}`
+            ? i18nT('residual.costEstimateLabel', { v0: hypothesis ? i18nT('feat_task.k_13c308cf') : i18nT('feat_task.k_545d6d31'), v1: moneyText(est.total) })
             : i18nT('feat_task.k_697bb9e1')}
         </span>
       </header>

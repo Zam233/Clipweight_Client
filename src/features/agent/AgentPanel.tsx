@@ -914,7 +914,7 @@ function RequirementsView() {
         const why = (errs.length ? errs : (res.problems ?? [])).map((p) => p.message).slice(0, 3);
         addMessage({
           id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-          content: `这次没有改动时间线：${why.join('；') || i18nT('feat_agent.k_f44adda4')}`,
+          content: i18nT('residual.timelineUnchangedWhy', { v0: why.join('；') || i18nT('feat_agent.k_f44adda4') }),
         });
         setIntentPending({
           sid, message,
@@ -1090,7 +1090,7 @@ function RequirementsView() {
         id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
         content: reason === 'no_brief'
           ? i18nT('feat_agent.k_db691183')
-          : `派发规划书失败：${(e as Error)?.message || i18nT('export.k_5f76edc5')}。可再点一次「确认简报」重试。`,
+          : i18nT('residual.planDispatchFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') }),
       });
       setStatus('brief_ready');
       useAgentStore.getState().setRequirementsBusy(false);
@@ -1725,7 +1725,7 @@ function BottomBar() {
       await pipelineApi.cancel(pipelineId);
       addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'info', summary: i18nT('feat_agent.k_9f43cec4') });
     } catch (e) {
-      addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'error', summary: `取消失败: ${(e as Error)?.message || i18nT('export.k_5f76edc5')}` });
+      addLogEntry({ timestamp: Date.now(), agent: 'system', type: 'error', summary: i18nT('residual.cancelFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') }) });
     } finally {
       setCancelling(false);
     }
@@ -1793,7 +1793,7 @@ function BottomBar() {
                   useAgentStore.getState().addSuggestion({
                     id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
                     type: 'pace' as const,
-                    message: `[质检${i.severity === 'error' ? i18nT('feat_agent.k_b859c7be') : i18nT('feat_agent.k_5521e368')}] ${i.message}`,
+                    message: i18nT('residual.qcIssueTag', { v0: i.severity === 'error' ? i18nT('feat_agent.k_b859c7be') : i18nT('feat_agent.k_5521e368'), v1: i.message }),
                     confidence: i.severity === 'error' ? 0.9 : 0.7,
                   });
                 });
@@ -2238,7 +2238,7 @@ function clipText(clip: Clip, kind: string): string {
 }
 
 function demoPlanMarkdown(topic: string) {
-  return `# 制作规划书：${topic || i18nT('feat_agent.k_207f0fd1')}\n\n## 一、整体结构\n- 00:00-00:20  钩子\n- 00:20-01:00  背景\n- 01:00-03:30  三个核心论点\n- 03:30-04:00  总结\n\n## 二、场景列表\n1. 开场钩子\n2. 数据展示\n3. 论点一\n4. 论点二\n5. 论点三\n6. 结尾引导`;
+  return i18nT('residual.offlinePlanTemplate', { v0: topic || i18nT('feat_agent.k_207f0fd1') });
 }
 
 

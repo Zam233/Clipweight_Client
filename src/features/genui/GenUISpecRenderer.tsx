@@ -456,7 +456,7 @@ function renderNode(
             <NodeBoundary
               key={i}
               fallback={
-                <p className="text-caption text-on-surface-variant/60">（这段内容渲染失败）</p>
+                <p className="text-caption text-on-surface-variant/60">{i18nT('feat_genui.k_7882ad93')}</p>
               }
             >
               {renderNode(child, `${nodeId}.${i}`, onAction, compact, depth + 1)}
@@ -484,7 +484,7 @@ function renderNode(
               <NodeBoundary
                 key={i}
                 fallback={
-                  <p className="text-caption text-on-surface-variant/60">（这段内容渲染失败）</p>
+                  <p className="text-caption text-on-surface-variant/60">{i18nT('feat_genui.k_7882ad93')}</p>
                 }
               >
                 {renderNode(child, `${nodeId}.${i}`, onAction, compact, depth + 1)}
@@ -507,7 +507,7 @@ function renderNode(
                 {group.items.map((child, j) => (
                   <NodeBoundary
                     key={j}
-                    fallback={<p className="text-caption text-on-surface-variant/60">（这段内容渲染失败）</p>}
+                    fallback={<p className="text-caption text-on-surface-variant/60">{i18nT('feat_genui.k_7882ad93')}</p>}
                   >
                     {renderNode(child, `${nodeId}.a${i}.${j}`, onAction, compact, depth + 1)}
                   </NodeBoundary>

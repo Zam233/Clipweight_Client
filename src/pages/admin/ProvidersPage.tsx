@@ -342,7 +342,7 @@ export function ProvidersPage() {
       const chosen = model ?? enabled[0]?.id ?? '';
       await providersApi.setRole(role, sourceId, chosen);
       setNotice(sourceId
-        ? `${ROLE_LABELS[role]} → ${src?.name ?? sourceId}（模型 ${chosen || i18nT('admin_providers.k_8c577dc7')}）`
+        ? i18nT('residual.roleBoundToast', { v0: ROLE_LABELS[role], v1: src?.name ?? sourceId, v2: chosen || i18nT('admin_providers.k_8c577dc7') })
         : i18nT('admin_providers.k_626181d4', { v0: ROLE_LABELS[role] }));
       await reload();
     } catch (e) {

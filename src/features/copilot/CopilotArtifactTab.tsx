@@ -78,7 +78,7 @@ export function CopilotArtifactTab({ path }: { path: string }) {
       await workspaceApi.reveal(path);
       setNote(i18nT('feat_copilot.k_5f2b0725'));
     } catch (e) {
-      setNote(`系统打开失败：${(e as Error)?.message || i18nT('export.k_5f76edc5')}`);
+      setNote(i18nT('residual.systemOpenFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') }));
     }
   }, [path]);
 

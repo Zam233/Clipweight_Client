@@ -275,7 +275,7 @@ export function ExportPage() {
       const gate = await checkAnimationExportGate(timeline);
       if (gate && !gate.allowed) {
         const n = gate.failures?.length ?? 1;
-        toast(`动画 QA 未通过：${n} 个镜头有问题（${gate.reason}${gate.retry_action ? i18nT('export.k_36b2b482', { v0: gate.retry_action }) : ''}）`, 'error');
+        toast(i18nT('residual.animationQaFailed', { v0: n, v1: gate.reason, v2: gate.retry_action ? i18nT('export.k_36b2b482', { v0: gate.retry_action }) : '' }), 'error');
         setSubmitting(false);
         return;
       }
@@ -822,7 +822,7 @@ function QueueCard({ item, onRetry, onCancel, currentFingerprint }: {
                   if (res.status === 'success') {
                     toast(i18nT('export.k_aeded4ed'), 'success');
                   } else {
-                    toast(`水印失败：${res.error ?? i18nT('export.k_5f76edc5')}`, 'error');
+                    toast(i18nT('residual.watermarkFailed', { v0: res.error ?? i18nT('export.k_5f76edc5') }), 'error');
                   }
                 })
                 .catch(() => toast(i18nT('export.k_1efe8e95'), 'error'));

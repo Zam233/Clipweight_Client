@@ -83,7 +83,7 @@ export function TimelineDiffView({
       setReworkSelected(new Set());
       setReworkText('');
     } catch (e) {
-      setReworkMsg(`重做请求失败：${(e as { message?: string })?.message ?? i18nT('export.k_5f76edc5')}`);
+      setReworkMsg(i18nT('residual.reworkFailed', { v0: (e as { message?: string })?.message ?? i18nT('export.k_5f76edc5') }));
     } finally {
       setReworkBusy(false);
     }
