@@ -28,8 +28,9 @@ import {
   Undo2, Redo2, Save, PanelLeft, PanelRight, Bot, Film,
   FileText, ArrowLeft, Check, Loader2, Mic, Download,
   Copy, ClipboardPaste, FileUp, Keyboard, FileJson, Upload,
-  History as HistoryIcon,
+  History as HistoryIcon, Search, Settings,
 } from 'lucide-react';
+import { openCommandPalette } from '@/layouts/AppSidebar';
 
 /**
  * EditorToolbar — top transport + panel toggles + project actions.
@@ -581,6 +582,26 @@ export function EditorToolbar() {
           <button onClick={() => navigate({ to: '/' })}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
             <ArrowLeft className="w-4 h-4" />
+          </button>
+        </Tooltip>
+        <Tooltip side="bottom" content="快速跳转 (Ctrl+K)">
+          <button
+            type="button"
+            onClick={openCommandPalette}
+            aria-label="快速跳转"
+            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
+          >
+            <Search className="w-3.5 h-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip side="bottom" content="设置中心">
+          <button
+            type="button"
+            onClick={() => navigate({ to: '/settings' })}
+            aria-label="设置中心"
+            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
+          >
+            <Settings className="w-3.5 h-3.5" />
           </button>
         </Tooltip>
         <div className="w-7 h-7 rounded-cw-sm bg-primary-container flex items-center justify-center">

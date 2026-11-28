@@ -12,6 +12,7 @@ import { HomePage } from './pages/HomePage';
 import { AppShellLayout } from './layouts/AppShellLayout';
 import { SettingsLayout } from './layouts/SettingsLayout';
 import { RouteErrorFallback } from './components/RouteErrorFallback';
+import { CommandPalette } from './components/shared/CommandPalette';
 
 // Route-level code splitting: every page (except the landing HomePage & persistent shells)
 // is lazy-loaded into its own chunk to keep the initial bundle small.
@@ -86,8 +87,13 @@ function FullscreenFallback() {
 
 const rootRoute = createRootRoute({
   // 去掉顶层全屏 Suspense：外壳内路由由 AppShellLayout / SettingsLayout 局部 Suspense 承接，
-  // 切页不再把侧栏和顶栏一起闪白成居中转圈。
-  component: () => <Outlet />,
+  // 切页不再把侧栏和顶栏一起闪白成居中转圈；CommandPalette 全局挂载支持 Ctrl+K 任意页瞬切。
+  component: () => (
+    <>
+      <Outlet />
+      <CommandPalette />
+    </>
+  ),
   notFoundComponent: NotFoundView,
 });
 
