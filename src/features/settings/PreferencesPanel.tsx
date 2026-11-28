@@ -62,7 +62,7 @@ export function PreferencesPanel({
   highlightKey = null,
   focusSection = null,
 }: PreferencesPanelProps = {}) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const s = useSettingsStore();
 
   // ── 连接与四态诊断 ──
@@ -173,7 +173,10 @@ export function PreferencesPanel({
     conflicts: KeybindingMeta[];
   } | null>(null);
 
-  const allBindings = useMemo(() => keybindingEngine.listAllWithDefaults(), []);
+  const allBindings = useMemo(() => keybindingEngine.listAllWithDefaults(), [i18n.language]);
+  useEffect(() => {
+    setKbCategory('ALL');
+  }, [i18n.language]);
   const kbCategories = useMemo(
     () => Array.from(new Set(allBindings.map((b) => b.category))),
     [allBindings],
