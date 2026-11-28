@@ -454,7 +454,7 @@ export function ProjectsPage() {
                 className="mt-2 text-caption text-primary hover:underline cursor-pointer">返回主页创建项目</button>
             </div>
           ) : (
-            <div className="grid grid-cols-12 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {filtered.map((proj) => (
                 <ProjectCard
                   key={proj.id}
