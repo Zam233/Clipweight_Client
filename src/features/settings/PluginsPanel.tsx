@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { pluginApi } from '@/services/api';
 import { getApiClient } from '@/services/api/client';
 import type { PluginContributionItem, PluginHealthResponse, PluginPromptSymbolsResponse } from '@/services/api/project';
@@ -35,6 +37,7 @@ import {
  * - **贡献清单**（A-6/D-1）：谁注册了什么（kind:id → owner），支持按 owner 过滤
  */
 export function PluginsPanel() {
+  useTranslation();
   const [plugins, setPlugins] = useState<PluginItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -127,12 +130,12 @@ export function PluginsPanel() {
       const slotWidgets = ui?.slots?.flatMap((s) => s.layout?.widgets ?? []) ?? [];
       const widgets = legacyWidgets.length > 0 ? legacyWidgets : slotWidgets;
       if (widgets.length > 0) {
-        setPreviewLayout({ title: ui?.title ?? ui?.slots?.[0]?.title ?? '插件 UI', widgets } as UILayout);
+        setPreviewLayout({ title: ui?.title ?? ui?.slots?.[0]?.title ?? i18nT('settingsPanels.k_dd195ecf'), widgets } as UILayout);
       } else {
-        setPreviewError('该插件未定义 UI（ui.json 缺失或为空）');
+        setPreviewError(i18nT('settingsPanels.k_8beedd02'));
       }
     } catch (e: unknown) {
-      setPreviewError(e instanceof Error ? e.message : '读取插件 UI 失败');
+      setPreviewError(e instanceof Error ? e.message : i18nT('settingsPanels.k_5d6c5650'));
     } finally {
       setPreviewLoading(false);
     }
@@ -151,13 +154,13 @@ export function PluginsPanel() {
         (out.layout ?? (out.paths as Record<string, unknown> | undefined)?.layout) ?? '',
       );
       const lines = [
-        `插件：${p.id}`,
-        `自检结果：${available ? '可用' : '不可用'}`,
-        layout ? `引擎布局：${layout}` : '',
-        out.error ? `原因：${String(out.error)}` : '',
-        out.layouts ? `排版锚点：${Object.keys(out.layouts as object).length} 项` : '',
-        out.kinds ? `文字动效：${(out.kinds as unknown[]).length} 项` : '',
-        out.audit_rules ? `审计规则：${(out.audit_rules as unknown[]).length} 条` : '',
+        i18nT('settingsPanels.k_4d2dc3e9', { v0: p.id }),
+        `自检结果：${available ? i18nT('settingsPanels.k_e91365cf') : i18nT('settingsPanels.k_beff4a1c')}`,
+        layout ? i18nT('settingsPanels.k_70415414', { v0: layout }) : '',
+        out.error ? i18nT('settingsPanels.k_3d60a8de', { v0: String(out.error) }) : '',
+        out.layouts ? i18nT('settingsPanels.k_1aa623d6', { v0: Object.keys(out.layouts as object).length }) : '',
+        out.kinds ? i18nT('settingsPanels.k_3d51a2da', { v0: (out.kinds as unknown[]).length }) : '',
+        out.audit_rules ? i18nT('settingsPanels.k_5009568f', { v0: (out.audit_rules as unknown[]).length }) : '',
       ].filter(Boolean);
       setSelfCheck({ id: p.id, text: lines.join('\n') });
     } catch (e: unknown) {
@@ -168,8 +171,8 @@ export function PluginsPanel() {
       setSelfCheck({
         id: p.id,
         text: [
-          `插件：${p.id}`,
-          '自检不可用：该插件没有约定的 <id>_doctor 能力，或插件尚未加载。',
+          i18nT('settingsPanels.k_4d2dc3e9', { v0: p.id }),
+          i18nT('settingsPanels.k_4889eb15'),
           String(detail?.response?.data?.detail ?? detail?.message ?? e),
         ].join('\n'),
       });
@@ -192,7 +195,7 @@ export function PluginsPanel() {
       const loadedIds = new Set(loadedList.map((p) => p.id));
       const unloadedPlugins: PluginItem[] = discoveredIds
         .filter((id) => !loadedIds.has(id))
-        .map((id) => ({ id, name: id, kind: 'capability', loaded: false, description: '未加载' }));
+        .map((id) => ({ id, name: id, kind: 'capability', loaded: false, description: i18nT('settingsPanels.k_43e203c1') }));
       const merged = [...loadedList, ...unloadedPlugins];
       const healthData = healthRes.status === 'fulfilled' ? healthRes.value : null;
       setHealth(healthData);
@@ -216,7 +219,7 @@ export function PluginsPanel() {
       if (p.loaded) {
         const res = await pluginApi.disable(p.id) as { status?: string; enabled?: string | boolean } | null;
         if (!res || (res.status && res.status !== 'ok')) {
-          throw new Error('禁用未成功，服务端状态未变更');
+          throw new Error(i18nT('settingsPanels.k_63db5cb5'));
         }
       } else {
         const res = await pluginApi.enable(p.id) as { status?: string; enabled?: string | boolean } | null;
@@ -224,7 +227,7 @@ export function PluginsPanel() {
         // 只给 status。显式 enabled=false 才算失败，缺省按 status 判定。
         const explicitlyDisabled = res?.enabled === false || res?.enabled === 'false';
         if (!res || (res.status && res.status !== 'ok') || explicitlyDisabled) {
-          throw new Error('启用未成功，服务端未确认已加载');
+          throw new Error(i18nT('settingsPanels.k_882033f2'));
         }
       }
       // B8：插件启停必须失效前端 Slot 缓存，否则已挂载的宿主 Slot 仍显示
@@ -234,7 +237,7 @@ export function PluginsPanel() {
     } catch (e) {
       const anyE = e as { response?: { data?: { detail?: string } }; code?: string };
       const isNetwork = anyE?.code === 'ERR_NETWORK' || anyE?.code === 'ECONNABORTED';
-      toast(isNetwork ? '后端离线，操作未生效' : (anyE?.response?.data?.detail ?? '操作失败，状态未变更'), 'error');
+      toast(isNetwork ? i18nT('settingsPanels.k_57a18800') : (anyE?.response?.data?.detail ?? i18nT('settingsPanels.k_7ca55f4c')), 'error');
     }
     setBusyId(null);
   };
@@ -247,23 +250,23 @@ export function PluginsPanel() {
       invalidatePluginSlots();
       await load(); // 批C：以服务端实际加载状态刷新列表（此前无条件全标 loaded）
     } catch {
-      toast('后端离线，批量加载未执行', 'error');
+      toast(i18nT('settingsPanels.k_63b78344'), 'error');
     }
     setLoadingAll(false);
   };
 
   /** B1/C4：卸载并清除插件数据（后端 DELETE 只清 PluginData，不删除安装目录），需要确认。 */
   const removePlugin = async (p: PluginItem) => {
-    if (!window.confirm(`确定卸载插件「${p.name}」并清除插件数据（不删除安装目录）？`)) return;
+    if (!window.confirm(i18nT('settingsPanels.k_6103b5e6', { v0: p.name }))) return;
     setBusyId(p.id);
     try {
       await pluginApi.remove(p.id);
       invalidatePluginSlots();
       await load();
-      toast(`已卸载插件 ${p.id}`);
+      toast(i18nT('settingsPanels.k_4ddd42c8', { v0: p.id }));
     } catch (e) {
       const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      toast(detail ?? '删除失败（后端不可达或插件受保护）', 'error');
+      toast(detail ?? i18nT('settingsPanels.k_4ca89ab0'), 'error');
     }
     setBusyId(null);
   };
@@ -277,7 +280,7 @@ export function PluginsPanel() {
       const cfg = await pluginApi.getConfig(p.id) as unknown as PluginConfigResponse;
       setConfigFields(cfg.fields || {});
     } catch (e: unknown) {
-      setConfigError(e instanceof Error ? e.message : '读取配置失败');
+      setConfigError(e instanceof Error ? e.message : i18nT('settingsPanels.k_fc8bd476'));
     } finally {
       setConfigLoading(false);
     }
@@ -299,7 +302,7 @@ export function PluginsPanel() {
     const masked = Object.values(configFields).some(
       (f) => f.secret && typeof f.value === 'string' && f.value.includes('****'),
     );
-    if (masked) toast('未改动的密钥字段将沿用已存密钥', 'info');
+    if (masked) toast(i18nT('settingsPanels.k_d8fc72b4'), 'info');
     const yaml = buildConfigYaml(configFields);
     if (!yaml) return;
     setConfigSaving(true);
@@ -314,9 +317,9 @@ export function PluginsPanel() {
         const errors = typeof detail === 'object' && detail !== null
           ? (detail as { errors?: string[] }).errors?.join('\n') || (detail as { message?: string }).message
           : String(detail || '');
-        setConfigError(`校验失败:\n${errors}`);
+        setConfigError(i18nT('settingsPanels.k_cb6bc2ba', { v0: errors }));
       } else {
-        setConfigError(e instanceof Error ? e.message : '保存失败');
+        setConfigError(e instanceof Error ? e.message : i18nT('settingsPanels.k_40525a73'));
       }
     } finally {
       setConfigSaving(false);
@@ -332,7 +335,7 @@ export function PluginsPanel() {
       const cfg = await pluginApi.getConfig(configId) as unknown as PluginConfigResponse;
       setConfigFields(cfg.fields || {});
     } catch (e: unknown) {
-      setConfigError(e instanceof Error ? e.message : '恢复默认失败');
+      setConfigError(e instanceof Error ? e.message : i18nT('settingsPanels.k_8b4dc9f1'));
     } finally {
       setConfigSaving(false);
     }
@@ -355,7 +358,7 @@ export function PluginsPanel() {
           <Puzzle className="w-5 h-5 text-on-primary-container" />
         </span>
         <div className="flex-1 min-w-0">
-          <p className="text-body-sm font-semibold text-on-surface">插件机架</p>
+          <p className="text-body-sm font-semibold text-on-surface">{i18nT('settingsPanels.k_4e9ef8cf')}</p>
           <p className="font-mono text-caption text-on-surface-variant">
             {loadedCount}/{plugins.length} LOADED
             {health && (
@@ -368,30 +371,24 @@ export function PluginsPanel() {
                 )}>
                   HEALTH:{overall.toUpperCase()}
                 </span>
-                {health.errors_total > 0 && ` · ${health.errors_total} 错误`}
+                {health.errors_total > 0 && i18nT('settingsPanels.k_e3ceeb7a', { v0: health.errors_total })}
                 {typeof health.prompts_registered === 'number' && ` · ${health.prompts_registered} prompt`}
               </>
             )}
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={load} disabled={loading}>
-          <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} /> 刷新
-        </Button>
+          <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} /> {i18nT('common.refresh')} </Button>
         <Button size="sm" variant="outline" onClick={() => { setHealthOpen(true); void load(); }}>
-          <Activity className="w-3.5 h-3.5" /> 健康详情
-        </Button>
+          <Activity className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_e0b10019')} </Button>
         <Button size="sm" variant="outline" onClick={() => { setContribOpen(true); void loadContributions(contribOwner); }}>
-          <GitBranch className="w-3.5 h-3.5" /> 贡献清单
-        </Button>
+          <GitBranch className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_aad4c18a')} </Button>
         <Button size="sm" variant="outline" onClick={() => { setErrorsOpen(true); loadErrors(); }}>
-          <AlertTriangle className="w-3.5 h-3.5" /> 错误通道
-        </Button>
+          <AlertTriangle className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_179a984d')} </Button>
         <Button size="sm" variant="outline" onClick={() => { setPromptSymsOpen(true); void loadPromptSymbols(); }}>
-          <FileText className="w-3.5 h-3.5" /> 提示词符号
-        </Button>
+          <FileText className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_839198f5')} </Button>
         <Button size="sm" onClick={loadAll} disabled={loadingAll}>
-          {loadingAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />} 全部加载
-        </Button>
+          {loadingAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />} {i18nT('settingsPanels.k_46889152')} </Button>
       </div>
 
       {/* C3：风格解释器是多注册按 priority 取活跃项——不显示出来，装了第二个插件
@@ -399,13 +396,12 @@ export function PluginsPanel() {
       {health?.style_interpreter && (health.style_interpreter.candidates?.length ?? 0) > 0 && (
         <div className="mb-5 max-w-[820px] bg-surface-container border border-outline-variant/30 rounded-cw-sm px-4 py-3">
           <p className="flex items-center gap-1.5 text-label-sm text-on-surface-variant mb-1">
-            <Wand2 className="w-3.5 h-3.5 text-primary" /> 风格解释器
-            <span className="font-mono text-caption">
-              活跃：{health.style_interpreter.active || '（无）'}
+            <Wand2 className="w-3.5 h-3.5 text-primary" /> {i18nT('settingsPanels.k_990e6caa')} <span className="font-mono text-caption">
+              {i18nT('settingsPanels.k_bba105af')}{health.style_interpreter.active || i18nT('settingsPanels.k_6238bf9a')}
             </span>
           </p>
           <p className="font-mono text-caption text-on-surface-variant/70">
-            候选：{health.style_interpreter.candidates!.map((c) => `${c.owner}(p${c.priority})`).join(' · ')}
+            {i18nT('settingsPanels.k_7f489316')}{health.style_interpreter.candidates!.map((c) => `${c.owner}(p${c.priority})`).join(' · ')}
           </p>
         </div>
       )}
@@ -417,8 +413,8 @@ export function PluginsPanel() {
           <div className="flex flex-col items-center justify-center py-14 text-center gap-2
             border border-dashed border-outline-variant/30 rounded-cw-md">
             <Puzzle className="w-8 h-8 text-on-surface-variant/40" />
-            <p className="text-body-sm text-on-surface-variant">暂无插件</p>
-            <p className="text-caption text-on-surface-variant/60">后端离线或插件目录为空。</p>
+            <p className="text-body-sm text-on-surface-variant">{i18nT('settingsPanels.k_6f3f0739')}</p>
+            <p className="text-caption text-on-surface-variant/60">{i18nT('settingsPanels.k_b1062c00')}</p>
           </div>
         ) : (
           plugins.map((p, i) => (
@@ -450,25 +446,22 @@ export function PluginsPanel() {
                   {typeof p.contributions?.length === 'number' && (
                     <span className="font-mono text-caption text-on-surface-variant/70 shrink-0"
                       title={p.contributions.map((c) => `${c.kind}:${c.id}`).join('\n')}>
-                      {p.contributions.length} 贡献
-                    </span>
+                      {p.contributions.length} {i18nT('settingsPanels.k_b66a4a1b')} </span>
                   )}
                   {/* P10：健康聚合里的签名与依赖状态 */}
                   {p.health?.signed === true && p.health.verified === false && (
                     <span className="font-mono text-caption text-error shrink-0 flex items-center gap-1"
-                      title="manifest 带签名但校验失败">
-                      <ShieldCheck className="w-3 h-3" /> 签名校验失败
-                    </span>
+                      title={i18nT('settingsPanels.k_5aa6963b')}>
+                      <ShieldCheck className="w-3 h-3" /> {i18nT('settingsPanels.k_9d3b3159')} </span>
                   )}
                   {p.health?.dependency_ok === false && (
                     <span className="font-mono text-caption text-warning shrink-0 flex items-center gap-1"
-                      title={`缺少依赖：${textList(p.health.missing_dependencies).join(', ')}`}>
-                      <Link2 className="w-3 h-3" /> 缺依赖
-                    </span>
+                      title={i18nT('settingsPanels.k_52f36443', { v0: textList(p.health.missing_dependencies).join(', ') })}>
+                      <Link2 className="w-3 h-3" /> {i18nT('settingsPanels.k_3823d8ff')} </span>
                   )}
                   {p.loaded && (p.health?.hooks ?? 0) > 0 && (
                     <span className="font-mono text-caption text-on-surface-variant/60 shrink-0"
-                      title="已注册的 Hook 数">
+                      title={i18nT('settingsPanels.k_2cb12485')}>
                       {p.health!.hooks} hook
                     </span>
                   )}
@@ -477,17 +470,16 @@ export function PluginsPanel() {
                   {p.loaded && p.declaredOnly && p.declaredOnly.length > 0 && (
                     <span className="font-mono text-caption text-on-surface-variant/70 shrink-0 flex items-center gap-1"
                       data-testid={`declared-only-${p.id}`}
-                      title={`未启用（可能缺少配置/密钥）：\n${p.declaredOnly.join('\n')}`}>
+                      title={i18nT('settingsPanels.k_3d59de5a', { v0: p.declaredOnly.join('\n') })}>
                       <Info className="w-3 h-3" />
-                      {p.declaredOnly.length} 项未启用
-                    </span>
+                      {p.declaredOnly.length} {i18nT('settingsPanels.k_6ed33937')} </span>
                   )}
                 </div>
                 {p.description && <p className="text-caption text-on-surface-variant truncate mt-0.5">{asText(p.description)}</p>}
                 {p.health && p.health.issues.length > 0 && (
                   <p className="text-caption text-on-surface-variant/70 mt-0.5 truncate"
                     title={textList(p.health.issues).join('；')}>
-                    问题：{textList(p.health.issues).join('；')}
+                    {i18nT('settingsPanels.k_3bd2c577')}{textList(p.health.issues).join('；')}
                   </p>
                 )}
               </div>
@@ -497,35 +489,35 @@ export function PluginsPanel() {
               {p.loaded && (
                 <button onClick={() => openConfig(p)}
                   className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
-                  title="配置">
+                  title={i18nT('settingsPanels.k_d7d7ce79')}>
                   <Settings className="w-3.5 h-3.5" />
                 </button>
               )}
 
               <button onClick={() => openPreview(p)}
                 className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
-                title="UI 预览">
+                title={i18nT('settingsPanels.k_646b97af')}>
                 <Eye className="w-3.5 h-3.5" />
               </button>
 
               {p.loaded && (
                 <button onClick={() => void runSelfCheck(p)} disabled={busyId === p.id}
                   className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
-                  title="自检（调用该插件的 <id>_doctor 能力；没有则如实提示）">
+                  title={i18nT('settingsPanels.k_c2d33da8')}>
                   {busyId === p.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Activity className="w-3.5 h-3.5" />}
                 </button>
               )}
 
               <button onClick={() => removePlugin(p)} disabled={busyId === p.id}
                 className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors cursor-pointer shrink-0"
-                title="卸载并清除插件数据（不删除安装目录）">
+                title={i18nT('settingsPanels.k_5819189b')}>
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
 
               <button onClick={() => toggle(p)} disabled={busyId === p.id}
                 className={cn('relative w-12 h-[26px] rounded-cw-full transition-colors duration-short3 cursor-pointer shrink-0',
                   p.loaded ? 'bg-track-audio' : 'bg-outline-variant/50')}
-                title={p.loaded ? '禁用（持久化）' : '启用（持久化）'}>
+                title={p.loaded ? i18nT('settingsPanels.k_8831b0f9') : i18nT('settingsPanels.k_ee9f46f0')}>
                 {busyId === p.id ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-white" />
                 ) : (
@@ -541,13 +533,12 @@ export function PluginsPanel() {
       </div>
 
       {configId && (
-        <Modal onClose={closeConfig} title={`插件配置 · ${configId}`} maxWidth="max-w-lg">
+        <Modal onClose={closeConfig} title={i18nT('settingsPanels.k_fb7f7dd9', { v0: configId })} maxWidth="max-w-lg">
           {configLoading ? (
             <div className="flex items-center gap-2 text-label-sm text-on-surface-variant py-4">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" /> 读取配置…
-            </div>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> {i18nT('settingsPanels.k_3f90c86b')} </div>
           ) : Object.keys(configFields).length === 0 ? (
-            <p className="text-label-sm text-on-surface-variant text-center py-4">该插件暂无配置项。</p>
+            <p className="text-label-sm text-on-surface-variant text-center py-4">{i18nT('settingsPanels.k_76d463c1')}</p>
           ) : (
             <>
               <div className="space-y-3">
@@ -560,8 +551,7 @@ export function PluginsPanel() {
                       )}
                       {field.secret && (
                         <span className="block text-caption text-on-surface-variant/60 font-normal mt-0.5">
-                          密钥以掩码显示：不改动即沿用已存密钥，粘贴新值会覆盖。
-                        </span>
+                          {i18nT('settingsPanels.k_c5bd3975')} </span>
                       )}
                     </label>
                     <ConfigValueInput
@@ -580,12 +570,10 @@ export function PluginsPanel() {
               <div className="flex gap-2">
                 <Button onClick={saveConfig} disabled={configSaving} className="flex-1">
                   {configSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  保存配置
-                </Button>
+                  {i18nT('settingsPanels.k_817af187')} </Button>
                 <Button variant="outline" onClick={deleteConfig} disabled={configSaving} className="flex-1">
                   <Trash2 className="w-4 h-4" />
-                  恢复默认
-                </Button>
+                  {i18nT('settings.apiUrlDefault')} </Button>
               </div>
             </>
           )}
@@ -593,7 +581,7 @@ export function PluginsPanel() {
       )}
 
       {selfCheck && (
-        <Modal onClose={() => setSelfCheck(null)} title={`插件自检 · ${selfCheck.id}`}
+        <Modal onClose={() => setSelfCheck(null)} title={i18nT('settingsPanels.k_124d161b', { v0: selfCheck.id })}
           icon={<Activity className="w-4 h-4 text-primary" />}>
           <pre className="text-caption whitespace-pre-wrap break-words text-on-surface-variant font-mono">
             {selfCheck.text}
@@ -602,16 +590,16 @@ export function PluginsPanel() {
       )}
 
       {healthOpen && (
-        <Modal onClose={() => setHealthOpen(false)} title="插件健康详情" maxWidth="max-w-2xl"
+        <Modal onClose={() => setHealthOpen(false)} title={i18nT('settingsPanels.k_9544defb')} maxWidth="max-w-2xl"
           icon={<Activity className="w-4 h-4 text-primary" />}>
           {!health ? (
-            <p className="text-label-sm text-on-surface-variant py-4">后端不可达，无健康数据。</p>
+            <p className="text-label-sm text-on-surface-variant py-4">{i18nT('settingsPanels.k_f35da9ec')}</p>
           ) : (
             <div className="space-y-3">
               <div className="grid grid-cols-3 gap-2">
-                <Stat label="总体" value={health.overall.toUpperCase()} />
-                <Stat label="插件数" value={String(health.plugins.length)} />
-                <Stat label="错误总数" value={String(health.errors_total)} />
+                <Stat label={i18nT('settingsPanels.k_c9ac2f0e')} value={health.overall.toUpperCase()} />
+                <Stat label={i18nT('settingsPanels.k_789c08c6')} value={String(health.plugins.length)} />
+                <Stat label={i18nT('settingsPanels.k_a29e2f5f')} value={String(health.errors_total)} />
               </div>
               <div className="space-y-2">
                 {health.plugins.map((h) => (
@@ -626,8 +614,8 @@ export function PluginsPanel() {
                       </span>
                       <span className="font-mono text-caption text-on-surface-variant/70 ml-auto">
                         {h.hooks} hook · {h.agents} agent
-                        {h.signed === null ? '' : h.signed ? (h.verified ? ' · 签名OK' : ' · 签名失败') : ' · 未签名'}
-                        {h.dependency_ok === null ? '' : h.dependency_ok ? ' · 依赖OK' : ' · 缺依赖'}
+                        {h.signed === null ? '' : h.signed ? (h.verified ? i18nT('settingsPanels.k_6e03ef49') : i18nT('settingsPanels.k_4db37026')) : i18nT('settingsPanels.k_1308ff44')}
+                        {h.dependency_ok === null ? '' : h.dependency_ok ? i18nT('settingsPanels.k_76269e76') : i18nT('settingsPanels.k_b2645cdc')}
                       </span>
                     </div>
                     {h.issues.length > 0 && (
@@ -635,7 +623,7 @@ export function PluginsPanel() {
                     )}
                     {h.missing_dependencies.length > 0 && (
                       <p className="font-mono text-caption text-warning/80 mt-0.5">
-                        缺：{textList(h.missing_dependencies).join(', ')}
+                        {i18nT('settingsPanels.k_fd8ec211')}{textList(h.missing_dependencies).join(', ')}
                       </p>
                     )}
                   </div>
@@ -643,7 +631,7 @@ export function PluginsPanel() {
               </div>
               {health.style_interpreter && (
                 <p className="font-mono text-caption text-on-surface-variant/70">
-                  风格解释器活跃 owner：{health.style_interpreter.active || '（无）'}
+                  {i18nT('settingsPanels.k_035cb2a6')}{health.style_interpreter.active || i18nT('settingsPanels.k_6238bf9a')}
                 </p>
               )}
             </div>
@@ -652,28 +640,26 @@ export function PluginsPanel() {
       )}
 
       {promptSymsOpen && (
-        <Modal onClose={() => setPromptSymsOpen(false)} title="提示词符号与来源" maxWidth="max-w-2xl"
+        <Modal onClose={() => setPromptSymsOpen(false)} title={i18nT('settingsPanels.k_bd96b833')} maxWidth="max-w-2xl"
           icon={<FileText className="w-4 h-4 text-primary" />}>
           {promptSymsLoading ? (
-            <p className="text-caption text-on-surface-variant">加载中…</p>
+            <p className="text-caption text-on-surface-variant">{i18nT('common.loading')}</p>
           ) : !promptSyms ? (
-            <p className="text-caption text-error">读取失败（后端可能未启动）</p>
+            <p className="text-caption text-error">{i18nT('settingsPanels.k_24c070c2')}</p>
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-3 mb-3 font-mono text-caption text-on-surface-variant">
-                <span>常量 {promptSyms.constants.length}</span>
+                <span>{i18nT('settingsPanels.k_cec3d5c5')} {promptSyms.constants.length}</span>
                 <span>builder {promptSyms.builders.length}</span>
-                <span>已接线 {[...promptSyms.constants, ...promptSyms.builders].filter((s) => s.wired).length}</span>
-                <span>被覆盖 {[...promptSyms.constants, ...promptSyms.builders].filter((s) => s.override).length}</span>
+                <span>{i18nT('settingsPanels.k_7db43d45')} {[...promptSyms.constants, ...promptSyms.builders].filter((s) => s.wired).length}</span>
+                <span>{i18nT('settingsPanels.k_54c34bc5')} {[...promptSyms.constants, ...promptSyms.builders].filter((s) => s.override).length}</span>
               </div>
               <p className="text-caption text-on-surface-variant/70 mb-3">
-                提示词默认值在 <code className="font-mono">clipwright/prompts.py</code>；插件可覆盖单个符号。
-                <b>“未接线”</b>表示该符号还没有消费方在运行时解析——覆盖了也不会生效。
-              </p>
+                {i18nT('settingsPanels.k_d27cb2d4')} <code className="font-mono">clipwright/prompts.py</code>{i18nT('settingsPanels.k_f0f23aee')} <b>{i18nT('settingsPanels.k_2b9978b0')}</b>{i18nT('settingsPanels.k_98d77975')} </p>
               {(['constants', 'builders'] as const).map((group) => (
                 <div key={group} className="mb-4">
                   <p className="text-label-sm text-on-surface-variant mb-1.5">
-                    {group === 'constants' ? '常量' : 'builder'}
+                    {group === 'constants' ? i18nT('settingsPanels.k_cec3d5c5') : 'builder'}
                   </p>
                   <div className="max-h-64 overflow-auto space-y-1">
                     {promptSyms[group].map((s) => (
@@ -689,7 +675,7 @@ export function PluginsPanel() {
                           </span>
                         )}
                         {!s.wired && (
-                          <span className="shrink-0 text-on-surface-variant/60">未接线</span>
+                          <span className="shrink-0 text-on-surface-variant/60">{i18nT('settingsPanels.k_0d816c5b')}</span>
                         )}
                       </div>
                     ))}
@@ -698,7 +684,7 @@ export function PluginsPanel() {
               ))}
               {(promptSyms.errors?.length ?? 0) > 0 && (
                 <div className="mt-3 border-t border-outline-variant/30 pt-2">
-                  <p className="text-label-sm text-error mb-1">最近被拒绝的覆盖</p>
+                  <p className="text-label-sm text-error mb-1">{i18nT('settingsPanels.k_06d8fc76')}</p>
                   {promptSyms.errors!.slice(-8).map((e, i) => (
                     <p key={i} className="font-mono text-caption text-error/80 break-all">
                       {e.plugin_id ? `[${e.plugin_id}] ` : ''}{asText(e.problem)}
@@ -712,26 +698,25 @@ export function PluginsPanel() {
       )}
 
       {contribOpen && (
-        <Modal onClose={() => setContribOpen(false)} title="插件贡献清单" maxWidth="max-w-2xl"
+        <Modal onClose={() => setContribOpen(false)} title={i18nT('settingsPanels.k_92fad1f6')} maxWidth="max-w-2xl"
           icon={<GitBranch className="w-4 h-4 text-primary" />}>
           <div className="flex items-center gap-2 mb-3">
-            <span className="text-caption text-on-surface-variant">按 owner 过滤</span>
+            <span className="text-caption text-on-surface-variant">{i18nT('settingsPanels.k_3ddc5afe')}</span>
             <input
               value={contribOwner}
               onChange={(e) => setContribOwner(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') void loadContributions(contribOwner); }}
-              placeholder="插件 id（留空=全部）"
+              placeholder={i18nT('settingsPanels.k_1f746ec5')}
               className="flex-1 bg-surface rounded-cw-xs px-2.5 py-1.5 text-label-sm font-mono text-on-surface
                 outline-none border border-outline-variant/30 focus:border-primary"
             />
             <Button size="sm" variant="outline" onClick={() => loadContributions(contribOwner)} disabled={contribLoading}>
-              <RefreshCw className={cn('w-3.5 h-3.5', contribLoading && 'animate-spin')} /> 查询
-            </Button>
+              <RefreshCw className={cn('w-3.5 h-3.5', contribLoading && 'animate-spin')} /> {i18nT('settingsPanels.k_711363c4')} </Button>
           </div>
           {contribLoading ? (
-            <p className="text-label-sm text-on-surface-variant py-4">加载贡献…</p>
+            <p className="text-label-sm text-on-surface-variant py-4">{i18nT('settingsPanels.k_0985f7ba')}</p>
           ) : contributions.length === 0 ? (
-            <p className="text-label-sm text-on-surface-variant/70 text-center py-6">没有匹配的贡献。</p>
+            <p className="text-label-sm text-on-surface-variant/70 text-center py-6">{i18nT('settingsPanels.k_419f53be')}</p>
           ) : (
             <ul className="space-y-1.5 max-h-[55vh] overflow-y-auto">
               {contributions.map((c, i) => (
@@ -751,19 +736,17 @@ export function PluginsPanel() {
       )}
 
       {errorsOpen && (
-        <Modal onClose={() => setErrorsOpen(false)} title="插件错误通道" maxWidth="max-w-lg"
+        <Modal onClose={() => setErrorsOpen(false)} title={i18nT('settingsPanels.k_692ac964')} maxWidth="max-w-lg"
           icon={<AlertTriangle className="w-4 h-4 text-warning" />}
           headerExtra={(
             <Button size="sm" variant="outline" onClick={clearErrors} disabled={pluginErrors.length === 0}>
-              <Trash2 className="w-3.5 h-3.5" /> 清空
-            </Button>
+              <Trash2 className="w-3.5 h-3.5" /> {i18nT('common.clear')} </Button>
           )}>
           {errorsLoading ? (
             <div className="flex items-center gap-2 text-label-sm text-on-surface-variant py-4">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" /> 加载错误…
-            </div>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> {i18nT('settingsPanels.k_413bba9d')} </div>
           ) : pluginErrors.length === 0 ? (
-            <p className="text-label-sm text-on-surface-variant/70 text-center py-6">暂无插件错误。</p>
+            <p className="text-label-sm text-on-surface-variant/70 text-center py-6">{i18nT('settingsPanels.k_a6863d7f')}</p>
           ) : (
             <ul className="space-y-2">
               {pluginErrors.map((e, i) => (
@@ -785,12 +768,11 @@ export function PluginsPanel() {
       )}
 
       {previewId && (
-        <Modal onClose={() => setPreviewId(null)} title={`插件 UI 预览 · ${previewId}`} maxWidth="max-w-md"
+        <Modal onClose={() => setPreviewId(null)} title={i18nT('settingsPanels.k_80fcf6fc', { v0: previewId })} maxWidth="max-w-md"
           icon={<Box className="w-4 h-4 text-primary" />}>
           {previewLoading ? (
             <div className="flex items-center gap-2 text-label-sm text-on-surface-variant py-4">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" /> 加载 UI…
-            </div>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> {i18nT('settingsPanels.k_a6e0b3c6')} </div>
           ) : previewError ? (
             <p className="text-label-sm text-error py-4">{previewError}</p>
           ) : previewLayout ? (
@@ -815,6 +797,7 @@ function Modal({ title, icon, children, onClose, maxWidth = 'max-w-lg', headerEx
   maxWidth?: string;
   headerExtra?: React.ReactNode;
 }) {
+  useTranslation();
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
       <div className={cn('w-full max-h-[85vh] overflow-y-auto bg-surface-container border border-outline-variant/40 rounded-cw-lg p-5 space-y-4 shadow-xl', maxWidth)}
@@ -837,6 +820,7 @@ function Modal({ title, icon, children, onClose, maxWidth = 'max-w-lg', headerEx
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
+  useTranslation();
   return (
     <div className="bg-surface rounded-cw-xs border border-outline-variant/20 px-3 py-2">
       <p className="font-mono text-title-sm text-on-surface">{asText(value)}</p>
@@ -846,6 +830,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function StatusPill({ ok, label }: { ok: boolean; label: string }) {
+  useTranslation();
   return (
     <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-cw-full font-mono text-caption border shrink-0',
       ok ? 'bg-track-audio/10 text-track-audio border-track-audio/30' : 'bg-surface-container-high text-on-surface-variant border-outline-variant/30')}>

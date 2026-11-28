@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { InsideAppShellContext } from '@/layouts/AppShellLayout';
@@ -60,7 +61,7 @@ export function ProjectsPage() {
         })),
       );
     } catch {
-      setError('后端未连接，无法加载项目');
+      setError(i18nT('projects.offlineError'));
     }
   };
 
@@ -85,7 +86,7 @@ export function ProjectsPage() {
         })),
       );
     } catch {
-      setError('后端未连接，无法加载回收站');
+      setError(i18nT('projects.trashOfflineError'));
     }
   };
 
@@ -148,10 +149,10 @@ export function ProjectsPage() {
     try {
       await projectApi.trashProject(proj.id);
       setProjects((prev) => prev.filter((p) => p.id !== proj.id));
-      toast(`「${asText(proj.name)}」已移入回收站`, 'success');
+      toast(i18nT('projects.k_2a2bb212', { v0: asText(proj.name) }), 'success');
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      toast(`删除失败：${reason}，项目已保留`, 'error');
+      toast(i18nT('projects.k_fdd416e9', { v0: reason }), 'error');
     }
   };
 
@@ -159,23 +160,23 @@ export function ProjectsPage() {
     try {
       await projectApi.restoreProject(proj.id);
       setTrashProjects((prev) => prev.filter((p) => p.id !== proj.id));
-      toast(`「${asText(proj.name)}」已恢复`, 'success');
+      toast(i18nT('projects.k_9f99af4e', { v0: asText(proj.name) }), 'success');
       await loadProjects();
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      toast(`恢复失败：${reason}`, 'error');
+      toast(i18nT('projects.k_84ed031f', { v0: reason }), 'error');
     }
   };
 
   const handlePurge = async (proj: ProjectCardData) => {
-    if (!window.confirm(`永久删除「${asText(proj.name)}」？此操作不可恢复。`)) return;
+    if (!window.confirm(i18nT('projects.k_772fa233', { v0: asText(proj.name) }))) return;
     try {
       await projectApi.purgeProject(proj.id);
       setTrashProjects((prev) => prev.filter((p) => p.id !== proj.id));
-      toast(`「${asText(proj.name)}」已永久删除`, 'success');
+      toast(i18nT('projects.k_0341b65b', { v0: asText(proj.name) }), 'success');
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      toast(`永久删除失败：${reason}`, 'error');
+      toast(i18nT('projects.k_d80a1124', { v0: reason }), 'error');
     }
   };
 
@@ -191,44 +192,44 @@ export function ProjectsPage() {
     try {
       const updated = await projectApi.rename(proj.id, name);
       setProjects((prev) => prev.map((p) => (p.id === proj.id ? { ...p, name: updated.name } : p)));
-    } catch { toast('重命名失败', 'error'); }
+    } catch { toast(i18nT('projects.k_1664ff60'), 'error'); }
   };
 
   const handleMoveFolder = async (proj: ProjectCardData, folder: string) => {
     try {
       await projectApi.setFolder(proj.id, folder);
       setProjects((prev) => prev.map((p) => (p.id === proj.id ? { ...p, folder } : p)));
-    } catch { toast('移动文件夹失败', 'error'); }
+    } catch { toast(i18nT('projects.k_df9244b3'), 'error'); }
   };
 
   const handleAddTag = async (proj: ProjectCardData, tag: string) => {
     try {
       await projectApi.addTag(proj.id, tag);
       setProjects((prev) => prev.map((p) => (p.id === proj.id ? { ...p, tags: [...(p.tags || []), tag] } : p)));
-    } catch { toast('添加标签失败', 'error'); }
+    } catch { toast(i18nT('projects.k_c9b6de8b'), 'error'); }
   };
 
   const handleRemoveTag = async (proj: ProjectCardData, tag: string) => {
     try {
       await projectApi.removeTag(proj.id, tag);
       setProjects((prev) => prev.map((p) => (p.id === proj.id ? { ...p, tags: (p.tags || []).filter((t) => t !== tag) } : p)));
-    } catch { toast('移除标签失败', 'error'); }
+    } catch { toast(i18nT('projects.k_8a147b22'), 'error'); }
   };
 
   const handleDuplicate = async (proj: ProjectCardData) => {
     try {
       await projectApi.duplicate(proj.id);
       await loadProjects();
-    } catch { toast('复制项目失败', 'error'); }
+    } catch { toast(i18nT('projects.k_c820e9b8'), 'error'); }
   };
 
   // P8: 导出项目归档 zip
   const handleArchive = async (proj: ProjectCardData) => {
     try {
       await projectApi.archive(proj.id, proj.name);
-      toast(`已导出归档「${asText(proj.name)}」`, 'success');
+      toast(i18nT('projects.k_34cb3cf9', { v0: asText(proj.name) }), 'success');
     } catch {
-      toast('导出归档失败（后端离线）', 'error');
+      toast(i18nT('projects.k_1c62f003'), 'error');
     }
   };
 
@@ -239,22 +240,22 @@ export function ProjectsPage() {
   };
 
   const handleRenameFolder = async (oldName: string) => {
-    const newName = window.prompt('重命名文件夹', oldName);
+    const newName = window.prompt(i18nT('projects.k_0ccb156d'), oldName);
     if (newName && newName.trim() && newName.trim() !== oldName) {
       try {
         await projectApi.renameFolder(oldName, newName.trim());
         await loadProjects();
-      } catch { toast('重命名文件夹失败', 'error'); }
+      } catch { toast(i18nT('projects.k_25effc89'), 'error'); }
     }
   };
 
   const handleDeleteFolder = async (folderName: string) => {
-    if (window.confirm(`删除文件夹「${folderName}」？项目不会被删除，仅取消分组。`)) {
+    if (window.confirm(i18nT('projects.k_14b859bf', { v0: folderName }))) {
       try {
         await projectApi.deleteFolder(folderName);
         await loadProjects();
         if (selectedFolder === folderName) setSelectedFolder(null);
-      } catch { toast('删除文件夹失败', 'error'); }
+      } catch { toast(i18nT('projects.k_09daea6f'), 'error'); }
     }
   };
 
@@ -272,13 +273,13 @@ export function ProjectsPage() {
         try {
           await projectApi.setFolder(firstUnfiled.id, name);
           await loadProjects();
-          toast(`文件夹「${name}」已创建（已将「${firstUnfiled.name}」归入；可继续拖入其它项目）`, 'success');
+          toast(i18nT('projects.k_d04a5300', { v0: name, v1: firstUnfiled.name }), 'success');
         } catch {
-          toast(`文件夹「${name}」已选中——将项目拖入后即长期存在`, 'info');
+          toast(i18nT('projects.k_0267a669', { v0: name }), 'info');
         }
       })();
     } else {
-      toast(`文件夹「${name}」已选中——将项目拖入后即长期存在`, 'info');
+      toast(i18nT('projects.k_0267a669', { v0: name }), 'info');
     }
   };
 
@@ -342,7 +343,7 @@ export function ProjectsPage() {
               <div className="flex gap-1">
                 <input value={newFolderName} onChange={(e) => setNewFolderName(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') handleCreateFolder(); if (e.key === 'Escape') setNewFolderPrompt(false); }}
-                  autoFocus placeholder="文件夹名…"
+                  autoFocus placeholder={i18nT('projects.newFolderPlaceholder')}
                   className="flex-1 bg-surface border border-outline-variant/40 rounded-cw-xs px-2 py-1 text-caption text-on-surface outline-none" />
                 <button onClick={handleCreateFolder}
                   className="p-1 rounded-cw-xs text-primary hover:bg-primary/10 cursor-pointer"><Plus className="w-3.5 h-3.5" /></button>
@@ -350,8 +351,7 @@ export function ProjectsPage() {
             ) : (
               <button onClick={() => setNewFolderPrompt(true)}
                 className="flex items-center gap-1.5 text-caption text-on-surface-variant hover:text-primary transition-colors cursor-pointer">
-                <Plus className="w-3 h-3" /> 新建文件夹
-              </button>
+                <Plus className="w-3 h-3" /> {i18nT('projects.newFolder')} </button>
             )}
           </div>
         </aside>
@@ -374,7 +374,7 @@ export function ProjectsPage() {
             <div className="ml-auto relative">
               <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-on-surface-variant/50" />
               <input value={search} onChange={(e) => setSearch(e.target.value)}
-                placeholder="搜索项目…"
+                placeholder={i18nT('projects.searchPlaceholder')}
                 className="bg-surface-container border border-outline-variant/30 rounded-cw-sm pl-7 pr-8 py-1.5 text-caption text-on-surface outline-none
                   focus:border-primary/60 transition-colors w-48" />
               {search && (
@@ -388,10 +388,10 @@ export function ProjectsPage() {
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'updated' | 'name')}
               className="bg-surface-container border border-outline-variant/30 rounded-cw-sm px-2 py-1.5 text-caption text-on-surface outline-none cursor-pointer"
-              aria-label="排序方式"
+              aria-label={i18nT('projects.sortAria')}
             >
-              <option value="updated">最近编辑</option>
-              <option value="name">名称</option>
+              <option value="updated">{i18nT('home.sortUpdated')}</option>
+              <option value="name">{i18nT('projects.sortName')}</option>
             </select>
           </div>
 
@@ -400,12 +400,12 @@ export function ProjectsPage() {
             <div>
               <div className="flex items-center gap-2 mb-4">
                 <Trash2 className="w-4 h-4 text-on-surface-variant" />
-                <p className="text-body-sm text-on-surface-variant">回收站 — 删除的项目可在此恢复或永久清除</p>
+                <p className="text-body-sm text-on-surface-variant">{i18nT('projects.trashDesc')}</p>
               </div>
               {trashProjects.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-20 gap-3">
                   <Trash2 className="w-12 h-12 text-on-surface-variant/40" />
-                  <p className="text-body-sm text-on-surface-variant">回收站为空</p>
+                  <p className="text-body-sm text-on-surface-variant">{i18nT('projects.trashEmpty')}</p>
                 </div>
               ) : (
                 <div className="grid grid-cols-12 gap-4">
@@ -418,16 +418,16 @@ export function ProjectsPage() {
                         style={{ background: `linear-gradient(120deg, ${proj.grad[0]}55, ${proj.grad[1]}44)` }} />
                       <div className="flex-1 min-w-0">
                         <p className="text-body-sm font-medium text-on-surface truncate">{asText(proj.name)}</p>
-                        <p className="text-caption text-on-surface-variant font-mono">{proj.edited} · {proj.tracks} 轨</p>
+                        <p className="text-caption text-on-surface-variant font-mono">{proj.edited} · {proj.tracks} {i18nT('projects.k_b036ea49')}</p>
                       </div>
-                      <button onClick={() => handleRestore(proj)} title="恢复"
+                      <button onClick={() => handleRestore(proj)} title={i18nT('projects.restore')}
                         className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
-                        aria-label={`恢复 ${proj.name}`}>
+                        aria-label={i18nT('projects.k_f66c6856', { v0: proj.name })}>
                         <RotateCcw className="w-3.5 h-3.5" />
                       </button>
-                      <button onClick={() => handlePurge(proj)} title="永久删除"
+                      <button onClick={() => handlePurge(proj)} title={i18nT('projects.purge')}
                         className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-error transition-colors cursor-pointer"
-                        aria-label={`永久删除 ${proj.name}`}>
+                        aria-label={i18nT('projects.k_32c1091a', { v0: proj.name })}>
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -444,16 +444,16 @@ export function ProjectsPage() {
               <PackageOpen className="w-12 h-12 text-on-surface-variant/40" />
               <p className="text-body-sm text-on-surface-variant">{error}</p>
               <button onClick={() => navigate({ to: '/' })}
-                className="mt-2 text-caption text-primary hover:underline cursor-pointer">返回主页</button>
+                className="mt-2 text-caption text-primary hover:underline cursor-pointer">{i18nT('projects.k_20b6e2fc')}</button>
             </div>
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 gap-3">
               <FolderOpen className="w-12 h-12 text-on-surface-variant/40" />
               <p className="text-body-sm text-on-surface-variant">
-                {projects.length === 0 ? '还没有任何项目' : '没有匹配的项目'}
+                {projects.length === 0 ? i18nT('projects.emptyAll') : i18nT('projects.emptyFiltered')}
               </p>
               <button onClick={() => navigate({ to: '/' })}
-                className="mt-2 text-caption text-primary hover:underline cursor-pointer">返回主页创建项目</button>
+                className="mt-2 text-caption text-primary hover:underline cursor-pointer">{i18nT('projects.backToCreate')}</button>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -487,6 +487,7 @@ function FolderSidebarItem({ label, active, onClick, count, onRename, onDelete }
   label: string; active: boolean; onClick: () => void; count: number;
   onRename?: () => void; onDelete?: () => void;
 }) {
+  useTranslation();
   return (
     <div className="group flex items-center rounded-cw-xs transition-colors text-left">
       <button onClick={onClick}
@@ -503,10 +504,10 @@ function FolderSidebarItem({ label, active, onClick, count, onRename, onDelete }
         <div className="hidden group-hover:flex items-center gap-0.5 pr-1 shrink-0">
           <button onClick={(e) => { e.stopPropagation(); onRename(); }}
             className="p-0.5 rounded text-on-surface-variant/50 hover:text-on-surface transition-colors cursor-pointer"
-            title="重命名文件夹">✎</button>
+            title={i18nT('projects.k_0ccb156d')}>✎</button>
           <button onClick={(e) => { e.stopPropagation(); onDelete(); }}
             className="p-0.5 rounded text-on-surface-variant/50 hover:text-error transition-colors cursor-pointer"
-            title="删除文件夹">🗑</button>
+            title={i18nT('projects.k_0bc1638f')}>🗑</button>
         </div>
       )}
     </div>

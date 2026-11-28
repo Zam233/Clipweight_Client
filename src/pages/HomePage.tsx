@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import {
@@ -150,7 +151,7 @@ export function HomePage() {
     if (launchingBlank) return;
     setLaunchingBlank(true);
     const st = useProjectStore.getState();
-    st.setProjectName('未命名项目');
+    st.setProjectName(i18nT('create.k_060f1435'));
     if (backend === 'online' || backend === 'checking') {
       let online = backend === 'online';
       if (!online) {
@@ -158,7 +159,7 @@ export function HomePage() {
       }
       if (online) {
         try {
-          const project = await projectApi.create({ name: '未命名项目', timeline: null });
+          const project = await projectApi.create({ name: i18nT('create.k_060f1435'), timeline: null });
           st.setProjectId(project.id);
           void navigate({ to: '/editor/$projectId', params: { projectId: project.id } });
           return;

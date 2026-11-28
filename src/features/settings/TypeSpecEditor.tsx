@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui';
 import {
   IDENTITY_SLOTS,
@@ -39,6 +41,7 @@ interface Props {
  * **`type_deformation` 时不提供"豁免"按钮**，只给"按规范调整"。
  */
 export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
+  useTranslation();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [definition, setDefinition] = useState<TypeDefinition | null>(null);
@@ -61,7 +64,7 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
         setRules(data.param_rules ?? []);
         setTraits(data.signature_traits ?? []);
       } catch {
-        if (alive) setNotice('读取类型失败：后端不可达');
+        if (alive) setNotice(i18nT('settingsPanels.k_4c1d5f24'));
       } finally {
         if (alive) setLoading(false);
       }
@@ -97,7 +100,7 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
       setWarnings(result.warnings ?? []);
       setResolution(null);
     } catch {
-      setNotice('校验失败：后端不可达');
+      setNotice(i18nT('settingsPanels.k_52bc7258'));
     }
   };
 
@@ -112,7 +115,7 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
       setErrors([]);
       setWarnings([]);
     } catch {
-      setNotice('裁决失败：后端不可达');
+      setNotice(i18nT('settingsPanels.k_24704d7c'));
     }
   };
 
@@ -125,14 +128,14 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
       if (!validation.ok) {
         setErrors(validation.errors ?? []);
         setWarnings(validation.warnings ?? []);
-        setNotice('存在错误，未保存');
+        setNotice(i18nT('settingsPanels.k_0e6125e7'));
         return;
       }
       await typeMakerApi.update(typeId, payload as Partial<TypeDefinition>);
       onSaved?.();
       onClose();
     } catch {
-      setNotice('保存失败：后端不可达');
+      setNotice(i18nT('settingsPanels.k_22b5cb15'));
     } finally {
       setSaving(false);
     }
@@ -147,7 +150,7 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-title-sm font-semibold text-on-surface">类型规范 · {typeId}</h3>
+          <h3 className="text-title-sm font-semibold text-on-surface">{i18nT('settingsPanels.k_fb227d89')} {typeId}</h3>
           <span className="font-mono text-caption text-on-surface-variant">{totalChars} / 4000 chars</span>
         </div>
 
@@ -158,11 +161,11 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
         )}
 
         {loading ? (
-          <p className="text-label-sm text-on-surface-variant py-4">读取中…</p>
+          <p className="text-label-sm text-on-surface-variant py-4">{i18nT('settingsPanels.k_f950213a')}</p>
         ) : (
           <div className="space-y-5">
             <section>
-              <p className="text-label text-on-surface-variant mb-1.5">身份层（定义"这是什么片子"）</p>
+              <p className="text-label text-on-surface-variant mb-1.5">{i18nT('settingsPanels.k_a680c80a')}</p>
               <div className="space-y-2">
                 {IDENTITY_SLOTS.map((key) => (
                   <label key={key} className="block">
@@ -173,7 +176,7 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
                       onChange={(event) => updateSlot(key, event.target.value)}
                       rows={key === 'genre' ? 3 : 2}
                       className="mt-1 w-full bg-surface rounded-cw-xs px-2.5 py-2 text-label-sm text-on-surface border border-outline-variant/40 focus:border-primary outline-none"
-                      placeholder={key === 'genre' ? '写成可判别的描述：叙事逻辑、镜头语言、声音质感' : ''}
+                      placeholder={key === 'genre' ? i18nT('settingsPanels.k_aaf9fdaa') : ''}
                     />
                   </label>
                 ))}
@@ -181,7 +184,7 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
             </section>
 
             <section>
-              <p className="text-label text-on-surface-variant mb-1.5">阶段层（每段怎么拍）</p>
+              <p className="text-label text-on-surface-variant mb-1.5">{i18nT('settingsPanels.k_27cfa977')}</p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                 {STAGE_SLOTS.map((key) => (
                   <label key={key} className="block">
@@ -200,13 +203,12 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
 
             <section>
               <div className="flex items-center justify-between mb-1.5">
-                <p className="text-label text-on-surface-variant">参数规则（提示词优先于参数）</p>
+                <p className="text-label text-on-surface-variant">{i18nT('settingsPanels.k_51544abd')}</p>
                 <Button size="sm" variant="outline" onClick={() => setRules((current) => [...current, emptyRule()])}>
-                  添加规则
-                </Button>
+                  {i18nT('settingsPanels.k_d2fc3228')} </Button>
               </div>
               {rules.length === 0 ? (
-                <p className="font-mono text-caption text-on-surface-variant">尚无规则</p>
+                <p className="font-mono text-caption text-on-surface-variant">{i18nT('settingsPanels.k_a0fee6b0')}</p>
               ) : (
                 <div className="space-y-2">
                   {rules.map((rule, index) => (
@@ -231,10 +233,10 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
                       </select>
                       <button aria-label={`rule-remove-${index}`}
                         onClick={() => setRules((c) => c.filter((_, i) => i !== index))}
-                        className="col-span-1 text-on-surface-variant hover:text-error cursor-pointer text-caption">删</button>
+                        className="col-span-1 text-on-surface-variant hover:text-error cursor-pointer text-caption">{i18nT('settingsPanels.k_38cadf48')}</button>
                       <input aria-label={`rule-reason-${index}`} value={rule.reason}
                         onChange={(event) => setRules((c) => c.map((r, i) => (i === index ? { ...r, reason: event.target.value } : r)))}
-                        placeholder="为什么需要这条规则"
+                        placeholder={i18nT('settingsPanels.k_05d7b9f9')}
                         className="col-span-12 bg-surface rounded-cw-xs px-2 py-1.5 text-caption" />
                     </div>
                   ))}
@@ -244,13 +246,12 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
 
             <section>
               <div className="flex items-center justify-between mb-1.5">
-                <p className="text-label text-on-surface-variant">同一性指标（可测代理）</p>
+                <p className="text-label text-on-surface-variant">{i18nT('settingsPanels.k_f11217e3')}</p>
                 <Button size="sm" variant="outline" onClick={() => setTraits((current) => [...current, emptyTrait()])}>
-                  添加指标
-                </Button>
+                  {i18nT('settingsPanels.k_b252e2ac')} </Button>
               </div>
               {traits.length === 0 ? (
-                <p className="font-mono text-caption text-on-surface-variant">尚无指标</p>
+                <p className="font-mono text-caption text-on-surface-variant">{i18nT('settingsPanels.k_e8bd1b5b')}</p>
               ) : (
                 <div className="space-y-2">
                   {traits.map((trait, index) => (
@@ -275,7 +276,7 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
                       </select>
                       <button aria-label={`trait-remove-${index}`}
                         onClick={() => setTraits((c) => c.filter((_, i) => i !== index))}
-                        className="col-span-1 text-on-surface-variant hover:text-error cursor-pointer text-caption">删</button>
+                        className="col-span-1 text-on-surface-variant hover:text-error cursor-pointer text-caption">{i18nT('settingsPanels.k_38cadf48')}</button>
                     </div>
                   ))}
                 </div>
@@ -299,23 +300,22 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
 
             {deformation && (
               <section className="bg-error/10 border border-error/40 rounded-cw-sm px-3 py-2.5">
-                <p className="text-label-sm text-error font-semibold mb-1">这不是参数问题：配置改变了类型同一性</p>
+                <p className="text-label-sm text-error font-semibold mb-1">{i18nT('settingsPanels.k_7c5a6d9e')}</p>
                 <ul className="list-disc pl-4 space-y-0.5">
                   {deformation.reasons.map((reason) => (
                     <li key={reason} className="font-mono text-caption text-error">{reason}</li>
                   ))}
                 </ul>
                 <p className="font-mono text-caption text-on-surface-variant mt-1.5">
-                  只能「按规范调整」或切换类型；类型变形不提供豁免。
-                </p>
+                  {i18nT('settingsPanels.k_264b543d')} </p>
               </section>
             )}
 
             {resolution && !deformation && (
               <section className="space-y-1">
-                <p className="text-label text-on-surface-variant">裁决预览</p>
+                <p className="text-label text-on-surface-variant">{i18nT('settingsPanels.k_8af352bf')}</p>
                 {resolution.conflicts.length === 0 ? (
-                  <p className="font-mono text-caption text-on-surface-variant">无冲突</p>
+                  <p className="font-mono text-caption text-on-surface-variant">{i18nT('settingsPanels.k_2df67bca')}</p>
                 ) : (
                   resolution.conflicts.map((conflict) => (
                     <div key={`${conflict.code}-${conflict.key}`} className="font-mono text-caption text-warning">
@@ -325,7 +325,7 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
                 )}
                 {resolution.dropped_slots.length > 0 && (
                   <p className="font-mono text-caption text-on-surface-variant">
-                    超预算丢弃槽位：{resolution.dropped_slots.join(', ')}
+                    {i18nT('settingsPanels.k_cf87a847')}{resolution.dropped_slots.join(', ')}
                   </p>
                 )}
               </section>
@@ -334,11 +334,11 @@ export function TypeSpecEditor({ typeId, onClose, onSaved }: Props) {
         )}
 
         <div className="flex gap-2 mt-5">
-          <Button variant="outline" size="sm" onClick={runValidate}>校验</Button>
-          <Button variant="outline" size="sm" onClick={runResolve}>裁决预览</Button>
+          <Button variant="outline" size="sm" onClick={runValidate}>{i18nT('settingsPanels.k_20feecea')}</Button>
+          <Button variant="outline" size="sm" onClick={runResolve}>{i18nT('settingsPanels.k_8af352bf')}</Button>
           <div className="flex-1" />
-          <Button variant="outline" size="sm" onClick={onClose}>取消</Button>
-          <Button size="sm" onClick={save} disabled={saving}>{saving ? '保存中…' : '保存规范'}</Button>
+          <Button variant="outline" size="sm" onClick={onClose}>{i18nT('common.cancel')}</Button>
+          <Button size="sm" onClick={save} disabled={saving}>{saving ? i18nT('settingsPanels.k_6644f061') : i18nT('settingsPanels.k_be017f78')}</Button>
         </div>
       </div>
     </div>

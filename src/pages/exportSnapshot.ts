@@ -9,6 +9,7 @@
  * FNV-1a 32 位，拼成 16 位十六进制——足够区分同一项目内的编辑，且同步、无依赖。
  */
 import type { Timeline } from '@/types/timeline';
+import { t as i18nT } from '@/i18n';
 
 function _fnv1a(input: string, seed: number): number {
   let h = seed >>> 0;
@@ -35,7 +36,7 @@ export function timelineFingerprint(timeline: Timeline | null | undefined): stri
 
 /** 人读的短指纹（8 位）；完整指纹留在 title 里 */
 export function fingerprintLabel(fp: string): string {
-  if (!fp || fp === 'unhashable') return '无法计算';
+  if (!fp || fp === 'unhashable') return i18nT('export.k_cf184f23');
   return fp.slice(0, 8);
 }
 

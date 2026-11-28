@@ -1,4 +1,5 @@
 import { createContext, Suspense, useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
 import { Link, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import {
@@ -32,6 +33,7 @@ const PLUGIN_NAV_ICONS: Record<string, typeof Puzzle> = {
 };
 
 function SettingsContentSkeleton() {
+  useTranslation();
   return (
     <div className="max-w-4xl mx-auto space-y-4 py-2" aria-busy="true">
       <Skeleton className="h-7 w-44" />
@@ -89,7 +91,7 @@ export function SettingsLayout() {
 
   const filteredPluginNav = useMemo(() => {
     if (!query.trim()) return pluginNav;
-    return pluginNav.filter((c) => matchKeywords(query, [asText(c.title), c.id, 'plugin', '插件']));
+    return pluginNav.filter((c) => matchKeywords(query, [asText(c.title), c.id, 'plugin', i18nT('commonExtra.k_76fcd732')]));
   }, [pluginNav, query]);
 
   const isItemActive = (item: SettingsNavItem) => {

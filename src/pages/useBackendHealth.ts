@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { t as i18nT } from '@/i18n';
 import type { HealthResponse } from '@/types/api';
 import {
   useHealthStore,
@@ -59,23 +60,23 @@ export interface HealthComponentChip {
 }
 
 const COMPONENT_LABELS: Record<BackendComponent, string> = {
-  mongodb: '数据库',
-  llm: '大模型',
+  get mongodb() { return i18nT('commonExtra.k_f4dbbc63'); },
+  get llm() { return i18nT('commonExtra.k_3401ed05'); },
   ffmpeg: 'FFmpeg',
-  hyperframes: 'HTML 渲染',
-  queue: '渲染队列',
+  get hyperframes() { return i18nT('commonExtra.k_b45f5a9b'); },
+  get queue() { return i18nT('export.k_154398b0'); },
 };
 
 const VALUE_LABELS: Record<string, string> = {
-  ok: '就绪',
-  ready: '就绪',
-  no_key: '未配密钥',
-  not_found: '未安装',
-  checking: '探测中',
-  disconnected: '未连接',
-  error: '异常',
-  idle: '空闲',
-  disabled: '已禁用',
+  get ok() { return i18nT('commonExtra.k_b796f2d4'); },
+  get ready() { return i18nT('commonExtra.k_b796f2d4'); },
+  get no_key() { return i18nT('commonExtra.k_8e5cdf84'); },
+  get not_found() { return i18nT('commonExtra.k_6f7dc945'); },
+  get checking() { return i18nT('commonExtra.k_34494f55'); },
+  get disconnected() { return i18nT('commonExtra.k_f2f3e980'); },
+  get error() { return i18nT('commonExtra.k_5caf2793'); },
+  get idle() { return i18nT('commonExtra.k_837e7a10'); },
+  get disabled() { return i18nT('common.disabled'); },
 };
 
 /**

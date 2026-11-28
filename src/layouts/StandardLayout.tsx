@@ -1,4 +1,6 @@
 import React, { useContext } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -16,6 +18,7 @@ interface StandardLayoutProps {
 
 /** StandardLayout — for non-editor pages (export, detail pages, plugin pages, etc.) */
 export function StandardLayout({ title, children, className, nav, backTo = '/' }: StandardLayoutProps) {
+  useTranslation();
   const insideAppShell = useContext(InsideAppShellContext);
   const navigate = useNavigate();
 
@@ -27,7 +30,7 @@ export function StandardLayout({ title, children, className, nav, backTo = '/' }
             <button
               type="button"
               onClick={() => void navigate({ to: backTo as never })}
-              aria-label="返回"
+              aria-label={i18nT('commonExtra.k_11d02415')}
               className="p-1.5 -ml-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -45,7 +48,7 @@ export function StandardLayout({ title, children, className, nav, backTo = '/' }
       )}
       <main className={cn('flex-1 overflow-auto p-6', className)}>
         {/* 页面内容局部兜底：一页崩了不要变成白屏，标题栏/返回入口仍然可用 */}
-        <ErrorBoundary region={title || '本页'}>
+        <ErrorBoundary region={title || i18nT('commonExtra.k_9471a20e')}>
           {children}
         </ErrorBoundary>
       </main>

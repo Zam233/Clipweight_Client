@@ -8,6 +8,8 @@
  * 默认只清 30 天以前，用户可改天数。
  */
 import { useCallback, useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui';
 import { renderApi } from '@/services/api';
 import { Loader2, RefreshCw, Trash2, Cpu } from 'lucide-react';
@@ -23,6 +25,7 @@ const INPUT = 'w-20 bg-surface rounded-cw-sm px-2 py-1 text-body-sm text-on-surf
   + 'outline-none border border-outline-variant/30 focus:border-primary';
 
 export function RenderOpsSection() {
+  useTranslation();
   const [state, setState] = useState<BackendsState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +39,7 @@ export function RenderOpsSection() {
     try {
       setState(await renderApi.getBackends());
     } catch (e) {
-      setError((e as Error)?.message || '渲染后端加载失败');
+      setError((e as Error)?.message || i18nT('settingsPanels.k_66b32d75'));
       setState(null);
     } finally {
       setLoading(false);
@@ -48,17 +51,17 @@ export function RenderOpsSection() {
   const cleanup = async () => {
     const n = Number(days);
     if (!Number.isFinite(n) || n < 0) {
-      setError('天数必须是非负数字');
+      setError(i18nT('settingsPanels.k_8e29c367'));
       return;
     }
-    if (!window.confirm(`删除 ${n} 天以前的渲染产物？此操作不可撤销。`)) return;
+    if (!window.confirm(i18nT('settingsPanels.k_0b93ac30', { v0: n }))) return;
     setCleaning(true);
     setError(null);
     try {
       const res = await renderApi.cleanupArtifacts(n);
-      setNote(`已清理 ${res.removed} 个文件（早于 ${res.older_than_days} 天）`);
+      setNote(i18nT('settingsPanels.k_4abd51c9', { v0: res.removed, v1: res.older_than_days }));
     } catch (e) {
-      setError((e as Error)?.message || '清理失败');
+      setError((e as Error)?.message || i18nT('settingsPanels.k_6f2390db'));
     } finally {
       setCleaning(false);
     }
@@ -68,7 +71,7 @@ export function RenderOpsSection() {
     <section className="mb-5 rounded-cw-md border border-outline-variant/30 bg-surface-container p-4" data-testid="render-ops">
       <div className="mb-2 flex items-center gap-2">
         <Cpu className="w-4 h-4 text-primary" />
-        <h3 className="text-label-sm text-on-surface">渲染后端</h3>
+        <h3 className="text-label-sm text-on-surface">{i18nT('settingsPanels.k_38a6d1c8')}</h3>
         <button
           type="button"
           className="ml-auto inline-flex items-center gap-1 text-caption text-on-surface-variant hover:text-on-surface cursor-pointer"
@@ -76,28 +79,27 @@ export function RenderOpsSection() {
           disabled={loading}
         >
           {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-          刷新
-        </button>
+          {i18nT('common.refresh')} </button>
       </div>
 
       {error && (
         <p className="text-caption text-error" data-testid="render-ops-error">
           {error}
-          <button type="button" className="ml-2 underline cursor-pointer" onClick={() => void load()}>重试</button>
+          <button type="button" className="ml-2 underline cursor-pointer" onClick={() => void load()}>{i18nT('common.retry')}</button>
         </p>
       )}
 
       {loading ? (
-        <p className="text-caption text-on-surface-variant">加载中…</p>
+        <p className="text-caption text-on-surface-variant">{i18nT('common.loading')}</p>
       ) : state ? (
         <>
           <p className="mb-1 text-caption text-on-surface-variant" data-testid="render-effective">
-            请求后端：<span className="font-mono text-on-surface">{state.requested || '（默认）'}</span>
-            {' · '}实际生效：<span className="font-mono text-on-surface">{state.effective || '（未知）'}</span>
-            {state.remote_render_url ? ' · 已配置远程渲染地址' : ' · 未配置远程渲染地址'}
+            {i18nT('settingsPanels.k_259984c1')}<span className="font-mono text-on-surface">{state.requested || i18nT('settingsPanels.k_b98bde85')}</span>
+            {' · '}{i18nT('settingsPanels.k_b2e7d516')}<span className="font-mono text-on-surface">{state.effective || i18nT('settingsPanels.k_f09aa221')}</span>
+            {state.remote_render_url ? i18nT('settingsPanels.k_238be8fa') : i18nT('settingsPanels.k_78761cca')}
           </p>
           {state.backends.length === 0 ? (
-            <p className="text-caption text-on-surface-variant/60">后端没有返回任何渲染后端。</p>
+            <p className="text-caption text-on-surface-variant/60">{i18nT('settingsPanels.k_05cfb769')}</p>
           ) : (
             <ul className="space-y-0.5" data-testid="render-backends">
               {state.backends.map((b, i) => {
@@ -107,7 +109,7 @@ export function RenderOpsSection() {
                 return (
                   <li key={name} className="font-mono text-caption text-on-surface-variant">
                     {name}
-                    {available !== undefined ? ` · ${available ? '可用' : '不可用'}` : ''}
+                    {available !== undefined ? ` · ${available ? i18nT('settingsPanels.k_e91365cf') : i18nT('settingsPanels.k_beff4a1c')}` : ''}
                     {caps && typeof caps === 'object'
                       ? ` · ${Object.keys(caps as Record<string, unknown>).slice(0, 4).join('/')}`
                       : ''}
@@ -120,14 +122,13 @@ export function RenderOpsSection() {
       ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-outline-variant/20 pt-2">
-        <span className="text-caption text-on-surface-variant">清理渲染产物：删除早于</span>
+        <span className="text-caption text-on-surface-variant">{i18nT('settingsPanels.k_3e5f0e4f')}</span>
         <input className={INPUT} data-testid="artifact-days" inputMode="numeric"
           value={days} onChange={(e) => setDays(e.target.value)} />
-        <span className="text-caption text-on-surface-variant">天的文件</span>
+        <span className="text-caption text-on-surface-variant">{i18nT('settingsPanels.k_4405579d')}</span>
         <Button size="sm" variant="ghost" onClick={() => void cleanup()} disabled={cleaning}>
           {cleaning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-          清理
-        </Button>
+          {i18nT('settingsPanels.k_907c3945')} </Button>
         {note && <span className="text-caption text-primary" data-testid="render-cleanup-note">{note}</span>}
       </div>
     </section>

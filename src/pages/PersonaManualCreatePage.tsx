@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { personaApi } from '@/services/api';
 import { Button } from '@/components/ui';
@@ -7,6 +9,7 @@ import { ArrowLeft, Save } from 'lucide-react';
 
 /** 手动人 Persona 创建：不调用 LLM，直接构造后端 PersonaManifest。 */
 export function PersonaManualCreatePage({ initialId = 'my_persona' }: { initialId?: string } = {}) {
+  useTranslation();
   const navigate = useNavigate();
   const [personaId, setPersonaId] = useState(initialId);
   const [name, setName] = useState('');
@@ -34,7 +37,7 @@ export function PersonaManualCreatePage({ initialId = 'my_persona' }: { initialI
 
   const save = async () => {
     if (!personaId.trim() || !name.trim()) {
-      setError('Persona ID 与名称必填');
+      setError(i18nT('persona.k_76844b73'));
       return;
     }
     setBusy(true); setError('');
@@ -82,11 +85,11 @@ export function PersonaManualCreatePage({ initialId = 'my_persona' }: { initialI
     };
     try {
       await personaApi.create(manifest as never);
-      toast('人格已创建', 'success');
+      toast(i18nT('persona.k_893ad220'), 'success');
       navigate({ to: '/persona/$personaId', params: { personaId: personaId.trim() } });
     } catch (e) {
       const status = (e as { response?: { status?: number } })?.response?.status;
-      setError(status === 409 ? '该 Persona ID 已存在' : '创建失败：后端未连接或字段不合法');
+      setError(status === 409 ? i18nT('persona.k_ff3ebecb') : i18nT('persona.k_23f89fdc'));
     } finally { setBusy(false); }
   };
 
@@ -94,37 +97,35 @@ export function PersonaManualCreatePage({ initialId = 'my_persona' }: { initialI
     <div className="h-full overflow-y-auto bg-surface">
       <div className="max-w-[900px] mx-auto px-8 py-8">
         <button onClick={() => navigate({ to: '/persona' })} className="flex items-center gap-1.5 text-label-sm text-on-surface-variant hover:text-primary mb-5 cursor-pointer">
-          <ArrowLeft className="w-4 h-4" /> 返回人格库
-        </button>
-        <h1 className="text-title-lg font-semibold text-on-surface mb-1">手动创建人格</h1>
-        <p className="text-body-sm text-on-surface-variant mb-6">直接填写六维参数与 Prompt，不调用模型。</p>
+          <ArrowLeft className="w-4 h-4" /> {i18nT('persona.k_74ec6717')} </button>
+        <h1 className="text-title-lg font-semibold text-on-surface mb-1">{i18nT('persona.k_bf044b7c')}</h1>
+        <p className="text-body-sm text-on-surface-variant mb-6">{i18nT('persona.k_3d486bfa')}</p>
         {error && <div className="mb-4 px-3 py-2 rounded-cw-sm bg-error/10 text-error text-label-sm">{error}</div>}
         <div className="grid md:grid-cols-2 gap-4">
           <Field label="Persona ID"><input value={personaId} onChange={(e) => setPersonaId(e.target.value)} className={inputCls} /></Field>
-          <Field label="名称"><input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} /></Field>
-          <Field label="语调"><input value={tone} onChange={(e) => setTone(e.target.value)} className={inputCls} placeholder="critical / warm_storyteller" /></Field>
-          <Field label="定位"><input value={positioning} onChange={(e) => setPositioning(e.target.value)} className={inputCls} /></Field>
-          <Field label="知识领域（逗号分隔）"><input value={domains} onChange={(e) => setDomains(e.target.value)} className={inputCls} /></Field>
-          <Field label="主色"><input type="color" value={palette} onChange={(e) => setPalette(e.target.value)} className="h-9 w-full bg-surface rounded-cw-xs border border-outline-variant/30 cursor-pointer" /></Field>
-          <Field label="学术密度 0-1"><input type="number" min={0} max={1} step={0.05} value={academic} onChange={(e) => setAcademic(Number(e.target.value))} className={inputCls} /></Field>
-          <Field label="网络用语 0-1"><input type="number" min={0} max={1} step={0.05} value={slang} onChange={(e) => setSlang(Number(e.target.value))} className={inputCls} /></Field>
-          <Field label="最长句长"><input type="number" min={1} value={maxSentence} onChange={(e) => setMaxSentence(Number(e.target.value))} className={inputCls} /></Field>
-          <Field label="基准镜头 ms（可空）"><input value={shotMs} onChange={(e) => setShotMs(e.target.value)} className={inputCls} placeholder="留空=类型插件决定" /></Field>
-          <Field label="剪辑节奏档位"><input value={cutProfile} onChange={(e) => setCutProfile(e.target.value)} className={inputCls} placeholder="even_flow / surge" /></Field>
-          <Field label="最短时长 sec"><input type="number" min={0} value={minDuration} onChange={(e) => setMinDuration(Number(e.target.value))} className={inputCls} /></Field>
-          <Field label="动画风格"><input value={animation} onChange={(e) => setAnimation(e.target.value)} className={inputCls} /></Field>
-          <Field label="高级动画风格（可选）"><input value={animationStyles} onChange={(e) => setAnimationStyles(e.target.value)} className={inputCls} /></Field>
-          <Field label="BGM 描述"><input value={bgm} onChange={(e) => setBgm(e.target.value)} className={inputCls} /></Field>
-          <Field label="响度 LUFS"><input type="number" min={-30} max={-10} value={loudness} onChange={(e) => setLoudness(Number(e.target.value))} className={inputCls} /></Field>
-          <Field label="最长时长 sec"><input type="number" min={1} value={maxDuration} onChange={(e) => setMaxDuration(Number(e.target.value))} className={inputCls} /></Field>
-          <Field label="禁用主题（逗号分隔）"><input value={forbiddenTopics} onChange={(e) => setForbiddenTopics(e.target.value)} className={inputCls} /></Field>
+          <Field label={i18nT('projects.sortName')}><input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_3e8f6d6a')}><input value={tone} onChange={(e) => setTone(e.target.value)} className={inputCls} placeholder="critical / warm_storyteller" /></Field>
+          <Field label={i18nT('persona.k_84476c81')}><input value={positioning} onChange={(e) => setPositioning(e.target.value)} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_971e13ad')}><input value={domains} onChange={(e) => setDomains(e.target.value)} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_00eee09a')}><input type="color" value={palette} onChange={(e) => setPalette(e.target.value)} className="h-9 w-full bg-surface rounded-cw-xs border border-outline-variant/30 cursor-pointer" /></Field>
+          <Field label={i18nT('persona.k_9afa58c3')}><input type="number" min={0} max={1} step={0.05} value={academic} onChange={(e) => setAcademic(Number(e.target.value))} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_c2fd5d53')}><input type="number" min={0} max={1} step={0.05} value={slang} onChange={(e) => setSlang(Number(e.target.value))} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_4aa1ad46')}><input type="number" min={1} value={maxSentence} onChange={(e) => setMaxSentence(Number(e.target.value))} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_59ea61e5')}><input value={shotMs} onChange={(e) => setShotMs(e.target.value)} className={inputCls} placeholder={i18nT('persona.k_14dcf6fe')} /></Field>
+          <Field label={i18nT('persona.k_b049b511')}><input value={cutProfile} onChange={(e) => setCutProfile(e.target.value)} className={inputCls} placeholder="even_flow / surge" /></Field>
+          <Field label={i18nT('persona.k_f73c3d57')}><input type="number" min={0} value={minDuration} onChange={(e) => setMinDuration(Number(e.target.value))} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_18d38591')}><input value={animation} onChange={(e) => setAnimation(e.target.value)} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_1464861d')}><input value={animationStyles} onChange={(e) => setAnimationStyles(e.target.value)} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_5763f47b')}><input value={bgm} onChange={(e) => setBgm(e.target.value)} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_7fabea45')}><input type="number" min={-30} max={-10} value={loudness} onChange={(e) => setLoudness(Number(e.target.value))} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_52e9ce4b')}><input type="number" min={1} value={maxDuration} onChange={(e) => setMaxDuration(Number(e.target.value))} className={inputCls} /></Field>
+          <Field label={i18nT('persona.k_fd2e4161')}><input value={forbiddenTopics} onChange={(e) => setForbiddenTopics(e.target.value)} className={inputCls} /></Field>
         </div>
         <label className="flex items-center gap-2 mb-3 text-label-sm text-on-surface-variant">
-          <input type="checkbox" checked={subtitleEnabled} onChange={(e) => setSubtitleEnabled(e.target.checked)} /> 默认生成字幕
-        </label>
-        <Field label="系统 Prompt"><textarea rows={7} value={prompt} onChange={(e) => setPrompt(e.target.value)} className={`${inputCls} resize-y`} /></Field>
-        <Field label="视觉 Prompt（可选）"><textarea rows={4} value={visionPrompt} onChange={(e) => setVisionPrompt(e.target.value)} className={`${inputCls} resize-y`} /></Field>
-        <Button onClick={save} disabled={busy} className="mt-4"><Save className="w-4 h-4" /> {busy ? '创建中…' : '创建人格'}</Button>
+          <input type="checkbox" checked={subtitleEnabled} onChange={(e) => setSubtitleEnabled(e.target.checked)} /> {i18nT('persona.k_deab69af')} </label>
+        <Field label={i18nT('persona.k_ff43a7f4')}><textarea rows={7} value={prompt} onChange={(e) => setPrompt(e.target.value)} className={`${inputCls} resize-y`} /></Field>
+        <Field label={i18nT('persona.k_1e6cf17d')}><textarea rows={4} value={visionPrompt} onChange={(e) => setVisionPrompt(e.target.value)} className={`${inputCls} resize-y`} /></Field>
+        <Button onClick={save} disabled={busy} className="mt-4"><Save className="w-4 h-4" /> {busy ? i18nT('persona.k_1680b04b') : i18nT('persona.k_f7e00aed')}</Button>
       </div>
     </div>
   );
@@ -132,5 +133,6 @@ export function PersonaManualCreatePage({ initialId = 'my_persona' }: { initialI
 
 const inputCls = 'w-full bg-surface-container rounded-cw-sm px-3 py-2 text-body-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary';
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  useTranslation();
   return <label className="block mb-3"><span className="block text-label-sm text-on-surface-variant mb-1.5">{label}</span>{children}</label>;
 }

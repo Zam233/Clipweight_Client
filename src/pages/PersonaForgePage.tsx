@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { personaApi } from '@/services/api';
 import { Button, Badge } from '@/components/ui';
@@ -47,12 +49,12 @@ const MAX_ATTACHMENT_BYTES = 6 * 1024 * 1024;
 const KB_CHUNK_LIMIT = 6000;
 type Dimension = 'identity' | 'language' | 'rhythm' | 'visual' | 'audio' | 'constraints';
 const DIMENSIONS: { key: Dimension; label: string; color: string }[] = [
-  { key: 'identity', label: '身份', color: '#4F8CFF' },
-  { key: 'language', label: '语言', color: '#A855F7' },
-  { key: 'rhythm', label: '节奏', color: '#FBBF24' },
-  { key: 'visual', label: '视觉', color: '#34D399' },
-  { key: 'audio', label: '音频', color: '#F59E0B' },
-  { key: 'constraints', label: '约束', color: '#FF6B6B' },
+  { key: 'identity', get label() { return i18nT('persona.k_0d0b9589'); }, color: '#4F8CFF' },
+  { key: 'language', get label() { return i18nT('persona.k_cd99b225'); }, color: '#A855F7' },
+  { key: 'rhythm', get label() { return i18nT('persona.k_6d29dedb'); }, color: '#FBBF24' },
+  { key: 'visual', get label() { return i18nT('persona.k_6e81cc46'); }, color: '#34D399' },
+  { key: 'audio', get label() { return i18nT('export.k_461189f1'); }, color: '#F59E0B' },
+  { key: 'constraints', get label() { return i18nT('persona.k_056b0fe7'); }, color: '#FF6B6B' },
 ];
 
 /** GET /api/persona/forge/chat/state/{session} 的响应结构 */
@@ -71,6 +73,7 @@ interface ChatForgeStateResp {
  * - dialogue: 引导问答生成（POST /dialogue/generate-questions + /dialogue/build）
  */
 export function PersonaForgePage() {
+  useTranslation();
   const navigate = useNavigate();
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState('');
@@ -109,7 +112,7 @@ export function PersonaForgePage() {
       const saved = localStorage.getItem(FORGE_SESSION_KEY);
       if (saved) {
         setRestoreId(saved);
-        setRestoreMsg(`上次会话 ${saved.slice(0, 12)}（点击「恢复会话」继续）`);
+        setRestoreMsg(i18nT('persona.k_bd0cdfaf', { v0: saved.slice(0, 12) }));
       }
     } catch { /* 隐私模式：忽略 */ }
   }, []);
@@ -128,7 +131,7 @@ export function PersonaForgePage() {
       setKnowledge(res.items ?? []);
       setKbPanelOpen(true);
     } catch {
-      toast('知识库读取失败：后端不可达', 'error');
+      toast(i18nT('persona.k_d4b280a3'), 'error');
     }
   };
 
@@ -139,7 +142,7 @@ export function PersonaForgePage() {
       setSessions(res.sessions ?? []);
       setSessionsOpen(true);
     } catch {
-      toast('会话列表读取失败：后端不可达', 'error');
+      toast(i18nT('persona.k_5776dab1'), 'error');
     }
   };
 
@@ -156,9 +159,9 @@ export function PersonaForgePage() {
         const detail = await personaApi.chatForgeDetail(sid);
         if (!alive) return;
         await applySessionDetail(detail, true);
-        setRestoreMsg(`会话 ${detail.session_id} 已恢复`);
+        setRestoreMsg(i18nT('persona.k_73b56050', { v0: detail.session_id }));
       } catch {
-        if (alive) setRestoreMsg('恢复失败：会话不存在或后端不可达');
+        if (alive) setRestoreMsg(i18nT('persona.k_36df6bd9'));
       } finally {
         if (alive) setRestoreBusy(false);
       }
@@ -216,9 +219,9 @@ export function PersonaForgePage() {
     try {
       const detail = await personaApi.chatForgeDetail(sid);
       await applySessionDetail(detail, true);
-      setRestoreMsg(`会话 ${detail.session_id} 已恢复`);
+      setRestoreMsg(i18nT('persona.k_73b56050', { v0: detail.session_id }));
     } catch {
-      setRestoreMsg('恢复失败：会话不存在或后端不可达');
+      setRestoreMsg(i18nT('persona.k_36df6bd9'));
     } finally {
       setRestoreBusy(false);
     }
@@ -229,7 +232,7 @@ export function PersonaForgePage() {
     setMessages([]);
     setDraft(null);
     setPromptDraft('');
-    addMsg('assistant', '你好！我是 PersonaForge。先描述一下你想打造的创作人格吧——比如「一个说话犀利、节奏快、爱用数据说话的科技评论人格」。');
+    addMsg('assistant', i18nT('persona.k_b3abae4d'));
     try {
       const res = await personaApi.chatForgeStart();
       setSessionId(res.session_id);
@@ -238,7 +241,7 @@ export function PersonaForgePage() {
       if (prog) setProgress((p) => ({ ...p, ...normalizeProgress(prog) }));
     } catch {
       setMessages([]);
-      toast('会话启动失败：后端未连接或请求被拒绝', 'error');
+      toast(i18nT('persona.k_89bcbfd9'), 'error');
     } finally {
       setBusy(false);
     }
@@ -252,7 +255,7 @@ export function PersonaForgePage() {
       .map((a) => ({ type: a.type, name: a.name, mime: a.mime, data_url: a.data_url }));
     setInput('');
     setAttachments([]);
-    addMsg('user', text || '（见附件）', outgoing);
+    addMsg('user', text || i18nT('persona.k_917dc645'), outgoing);
     setBusy(true);
 
     // 流式：先插入一个空的助手气泡，增量文本往里追加（不必等完整 JSON）
@@ -266,7 +269,7 @@ export function PersonaForgePage() {
 
     try {
       if (!sessionId) throw new Error('no session');
-      await personaApi.chatForgeMessageStream(sessionId, text || '请参考我上传的附件', {
+      await personaApi.chatForgeMessageStream(sessionId, text || i18nT('persona.k_e1161b22'), {
         onDelta: appendDelta,
         onDone: (state) => {
           if (state?.persona_draft) setDraft(state.persona_draft);
@@ -288,16 +291,16 @@ export function PersonaForgePage() {
           // 中断时保留已产出的文本，并说明原因（不让用户白等）
           const shown = partial || streamed;
           setMessages((m) => m.map((msg) => (msg.id === streamMsgId
-            ? { ...msg, content: shown ? `${shown}\n\n（流式生成中断：${detail}）` : `流式生成失败：${detail}` }
+            ? { ...msg, content: shown ? i18nT('persona.k_cb6dfb30', { v0: shown, v1: detail }) : i18nT('persona.k_bb1a9a5e', { v0: detail }) }
             : msg)));
-          toast(`流式生成中断：${detail}`, 'error');
+          toast(i18nT('persona.k_03b6714d', { v0: detail }), 'error');
         },
       }, outgoing.length > 0 ? outgoing : undefined);
     } catch {
       // 流式不可用（老后端 / 网络异常）→ 回退到同步接口，界面行为与从前一致
       try {
         const res = await personaApi.chatForgeMessage(
-          sessionId ?? '', text || '请参考我上传的附件',
+          sessionId ?? '', text || i18nT('persona.k_e1161b22'),
           outgoing.length > 0 ? outgoing : undefined,
         );
         if (res?.persona_draft) setDraft(res.persona_draft);
@@ -307,13 +310,13 @@ export function PersonaForgePage() {
           setPromptDraft(d.prompt_draft ?? '');
           setVisionPromptDraft(d.vision_prompt_draft ?? '');
         }).catch(() => {});
-        const reply = res?.reply ?? '收到，让我想想…';
+        const reply = res?.reply ?? i18nT('persona.k_d922d1c3');
         setMessages((m) => m.map((msg) => (msg.id === streamMsgId ? { ...msg, content: reply } : msg)));
       } catch {
         setMessages((m) => m.map((msg) => (msg.id === streamMsgId
-          ? { ...msg, content: '发送失败：后端未连接或请求被拒绝。内容已保留，请重试。' }
+          ? { ...msg, content: i18nT('persona.k_74df5b07') }
           : msg)));
-        toast('发送失败：后端未连接或请求被拒绝', 'error');
+        toast(i18nT('persona.k_bbc4a061'), 'error');
       }
     } finally {
       setBusy(false);
@@ -328,9 +331,9 @@ export function PersonaForgePage() {
     try {
       const text = await file.text();
       setInput((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
-      toast(`已载入文稿「${file.name}」，确认后发送`, 'success');
+      toast(i18nT('persona.k_cb6f599b', { v0: file.name }), 'success');
     } catch {
-      toast('文稿读取失败', 'error');
+      toast(i18nT('persona.k_6e0d2797'), 'error');
     }
   };
 
@@ -342,11 +345,11 @@ export function PersonaForgePage() {
     const next: ChatAttachment[] = [];
     for (const file of files) {
       if (attachments.length + next.length >= MAX_ATTACHMENTS) {
-        toast(`单条消息最多 ${MAX_ATTACHMENTS} 个附件`, 'error');
+        toast(i18nT('persona.k_53c73300', { v0: MAX_ATTACHMENTS }), 'error');
         break;
       }
       if (file.size > MAX_ATTACHMENT_BYTES) {
-        toast(`${file.name} 超过 ${Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024)}MB 上限`, 'error');
+        toast(i18nT('persona.k_de85444a', { v0: file.name, v1: Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024) }), 'error');
         continue;
       }
       const dataUrl = await new Promise<string | null>((resolve) => {
@@ -356,7 +359,7 @@ export function PersonaForgePage() {
         reader.readAsDataURL(file);
       });
       if (!dataUrl) {
-        toast(`${file.name} 读取失败`, 'error');
+        toast(i18nT('persona.k_0db1459f', { v0: file.name }), 'error');
         continue;
       }
       next.push({
@@ -376,7 +379,7 @@ export function PersonaForgePage() {
       const doc = await personaApi.chatForgeKnowledgeGet(sessionId, kbId);
       setEditingKb({ id: kbId, source: doc.source ?? source, content: doc.content ?? '' });
     } catch {
-      toast('知识内容读取失败', 'error');
+      toast(i18nT('persona.k_1a50a212'), 'error');
     }
   };
 
@@ -389,9 +392,9 @@ export function PersonaForgePage() {
       });
       setEditingKb(null);
       await refreshKnowledge(sessionId);
-      toast('知识条目已更新（未重跑模型；如需重新分析请再发一条消息）', 'success');
+      toast(i18nT('persona.k_bdb5bb20'), 'success');
     } catch {
-      toast('保存失败', 'error');
+      toast(i18nT('settingsPanels.k_40525a73'), 'error');
     }
   };
 
@@ -401,7 +404,7 @@ export function PersonaForgePage() {
       await personaApi.chatForgeKnowledgeDelete(sessionId, kbId);
       await refreshKnowledge(sessionId);
     } catch {
-      toast('删除失败', 'error');
+      toast(i18nT('persona.k_72250c59'), 'error');
     }
   };
 
@@ -415,7 +418,7 @@ export function PersonaForgePage() {
       await applySessionDetail(detail, true);
       void refreshKnowledge(detail.session_id);
     } catch {
-      toast('该会话不存在或后端不可达', 'error');
+      toast(i18nT('persona.k_dd9bd1db'), 'error');
     } finally {
       setRestoreBusy(false);
     }
@@ -430,9 +433,9 @@ export function PersonaForgePage() {
         setSessionId(null);
         setMessages([]);
       }
-      toast('会话已删除', 'success');
+      toast(i18nT('persona.k_81b7d50c'), 'success');
     } catch {
-      toast('删除失败', 'error');
+      toast(i18nT('persona.k_72250c59'), 'error');
     }
   };
 
@@ -444,12 +447,12 @@ export function PersonaForgePage() {
         expectedRevision: sessionRevision,
         idempotencyKey: `forge-${sessionId}`,
       });
-      toast('人格已保存', 'success');
+      toast(i18nT('persona.k_4a060944'), 'success');
       navigate({ to: '/persona' });
     } catch (e) {
       const status = (e as { response?: { status?: number } })?.response?.status;
-      if (status === 409) toast('保存冲突：草稿已被修改，请刷新会话后重试', 'error');
-      else toast('保存失败 — 后端未连接或请求被拒绝', 'error');
+      if (status === 409) toast(i18nT('persona.k_180cffa6'), 'error');
+      else toast(i18nT('persona.k_73359fe2'), 'error');
     } finally {
       setBusy(false);
     }
@@ -459,7 +462,7 @@ export function PersonaForgePage() {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!sessionId) {
-      toast('请先开始对话再上传参考文档', 'error');
+      toast(i18nT('persona.k_e9505336'), 'error');
       e.target.value = '';
       return;
     }
@@ -467,7 +470,7 @@ export function PersonaForgePage() {
     try {
       text = await file.text();
     } catch {
-      toast('文件读取失败', 'error');
+      toast(i18nT('persona.k_ea2e2f6a'), 'error');
       e.target.value = '';
       return;
     }
@@ -489,9 +492,9 @@ export function PersonaForgePage() {
           setProgress((p) => ({ ...p, ...scaled }));
         }
       }
-      addMsg('assistant', `参考文档分析完成，共 ${sections.length} 段。`);
+      addMsg('assistant', i18nT('persona.k_cce79403', { v0: sections.length }));
     } catch {
-      addMsg('assistant', '参考文档上传失败，请重试。');
+      addMsg('assistant', i18nT('persona.k_86c1566e'));
     } finally {
       setKbBusy(false);
       if (kbClearTimerRef.current) clearTimeout(kbClearTimerRef.current);
@@ -511,10 +514,10 @@ export function PersonaForgePage() {
       if (res.persona_draft) setDraft(res.persona_draft as Partial<ParameterLayer>);
       if (res.revision != null) setSessionRevision(res.revision);
       setPatchOpen(false);
-      toast('草稿已修订', 'success');
+      toast(i18nT('persona.k_c07970c8'), 'success');
     } catch (e) {
       const status = (e as { response?: { status?: number } })?.response?.status;
-      toast(status === 409 ? '草稿冲突，请重新载入会话' : '草稿保存失败', 'error');
+      toast(status === 409 ? i18nT('persona.k_528c466e') : i18nT('persona.k_f95134f6'), 'error');
     } finally { setPatchSaving(false); }
   };
 
@@ -532,10 +535,10 @@ export function PersonaForgePage() {
           <Sparkles className="w-4 h-4 text-on-primary-container" />
         </div>
         <div>
-          <h1 className="text-title-sm font-semibold text-on-surface leading-tight">PersonaForge · AI 人格构建</h1>
-          <p className="text-caption text-on-surface-variant leading-tight">通过对话与文稿上传塑造创作人格</p>
+          <h1 className="text-title-sm font-semibold text-on-surface leading-tight">{i18nT('persona.k_fd60b588')}</h1>
+          <p className="text-caption text-on-surface-variant leading-tight">{i18nT('persona.k_3a3bda1a')}</p>
         </div>
-        <Badge variant="info" className="ml-auto font-mono">{overall}% 完成</Badge>
+        <Badge variant="info" className="ml-auto font-mono">{overall}{i18nT('persona.k_a976e89d')}</Badge>
       </div>
 
       <div className="flex flex-1 overflow-hidden">
@@ -543,20 +546,19 @@ export function PersonaForgePage() {
           <aside className="w-[240px] shrink-0 border-r border-outline-variant/25 bg-surface-container-low flex flex-col" data-testid="forge-sidebar">
             <div className="p-3 border-b border-outline-variant/20">
               <Button className="w-full" size="sm" onClick={() => void start()} disabled={busy}>
-                <Plus className="w-4 h-4" /> 新建人格
-              </Button>
+                <Plus className="w-4 h-4" /> {i18nT('create.personaCreate')} </Button>
             </div>
-            <div className="px-3 py-2 text-caption uppercase tracking-wide text-on-surface-variant">历史会话</div>
+            <div className="px-3 py-2 text-caption uppercase tracking-wide text-on-surface-variant">{i18nT('persona.k_60e77b3d')}</div>
             <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
-              {sessions.length === 0 && <p className="px-2 py-2 text-caption text-on-surface-variant/60">还没有会话</p>}
+              {sessions.length === 0 && <p className="px-2 py-2 text-caption text-on-surface-variant/60">{i18nT('persona.k_3c453f9a')}</p>}
               {sessions.map((sess) => (
                 <div key={sess.session_id} className="group flex items-center gap-1">
                   <button onClick={() => void switchSession(sess.session_id)}
                     className={`flex-1 text-left px-2 py-2 rounded-cw-xs transition-colors cursor-pointer ${sessionId === sess.session_id ? 'bg-surface text-primary' : 'text-on-surface hover:bg-surface'}`}>
-                    <span className="block text-label-sm truncate">{sess.title || '(未命名会话)'}</span>
-                    <span className="block text-caption text-on-surface-variant/60 truncate">{sess.message_count} 条 · {new Date(sess.updated_at).toLocaleDateString('zh-CN')}</span>
+                    <span className="block text-label-sm truncate">{sess.title || i18nT('persona.k_7b834c75')}</span>
+                    <span className="block text-caption text-on-surface-variant/60 truncate">{sess.message_count} {i18nT('persona.k_e2a639e9')} {new Date(sess.updated_at).toLocaleDateString('zh-CN')}</span>
                   </button>
-                  <button onClick={() => void deleteSession(sess.session_id)} aria-label={`删除会话 ${sess.session_id}`}
+                  <button onClick={() => void deleteSession(sess.session_id)} aria-label={i18nT('persona.k_0d46685a', { v0: sess.session_id })}
                     className="p-1 text-on-surface-variant/50 hover:text-error cursor-pointer opacity-0 group-hover:opacity-100">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -572,11 +574,10 @@ export function PersonaForgePage() {
                   <div className="w-16 h-16 rounded-cw-full bg-primary-container/40 border border-primary/30 flex items-center justify-center mb-4">
                     <Dna className="w-7 h-7 text-primary" />
                   </div>
-                  <p className="text-title-sm font-semibold text-on-surface mb-1.5">打造你的数字分身</p>
+                  <p className="text-title-sm font-semibold text-on-surface mb-1.5">{i18nT('persona.k_29898d8d')}</p>
                   <p className="text-body-sm text-on-surface-variant max-w-[380px] leading-relaxed mb-5">
-                    通过对话描述你的风格，PersonaForge 会从六个维度逐步构建人格参数。也可以上传参考文档让它分析你的作品。
-                  </p>
-                  <Button onClick={start}><Sparkles className="w-4 h-4" /> 开始对话</Button>
+                    {i18nT('persona.k_922f6f25')} </p>
+                  <Button onClick={start}><Sparkles className="w-4 h-4" /> {i18nT('persona.k_df9da1cc')}</Button>
                 </div>
               )}
 
@@ -623,8 +624,7 @@ export function PersonaForgePage() {
 
               {busy && (
                 <div className="flex items-center gap-2 text-label-sm text-on-surface-variant">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" /> 正在构建人格…
-                </div>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" /> {i18nT('persona.k_aa90afe0')} </div>
               )}
             </div>
 
@@ -643,7 +643,7 @@ export function PersonaForgePage() {
                         <button
                           onClick={() => setAttachments((list) => list.filter((_, idx) => idx !== i))}
                           className="text-on-surface-variant hover:text-error cursor-pointer"
-                          aria-label={`移除附件 ${a.name}`}
+                          aria-label={i18nT('persona.k_1b6abc4c', { v0: a.name })}
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -653,11 +653,11 @@ export function PersonaForgePage() {
                 )}
                 <div className="flex gap-2">
                   {/* 图片/文件附件：随消息一起发给后端（模型看不到图 → 视觉能力开启时先做分析） */}
-                  <label className="p-2.5 rounded-cw-sm bg-surface-container text-on-surface-variant hover:text-primary border border-outline-variant/30 transition-colors cursor-pointer" title="上传文稿">
+                  <label className="p-2.5 rounded-cw-sm bg-surface-container text-on-surface-variant hover:text-primary border border-outline-variant/30 transition-colors cursor-pointer" title={i18nT('persona.k_5e219591')}>
                     <FileText className="w-4 h-4" />
                     <input type="file" className="hidden" accept=".txt,.md,.srt" onChange={handleScriptFile} data-testid="script-upload" />
                   </label>
-                  <label className="p-2.5 rounded-cw-sm bg-surface-container text-on-surface-variant hover:text-primary border border-outline-variant/30 transition-colors cursor-pointer" title="附带图片（最多 4 张）">
+                  <label className="p-2.5 rounded-cw-sm bg-surface-container text-on-surface-variant hover:text-primary border border-outline-variant/30 transition-colors cursor-pointer" title={i18nT('persona.k_7b9bb0f5')}>
                     <ImagePlus className="w-4 h-4" />
                     <input
                       type="file"
@@ -672,7 +672,7 @@ export function PersonaForgePage() {
                     value={input}
                     rows={2}
                     onChange={(e) => setInput(e.target.value)}
-                    placeholder="描述这个人格的风格、语气、节奏…（可粘贴文稿）"
+                    placeholder={i18nT('persona.k_ff203701')}
                     className="flex-1 resize-none bg-surface-container rounded-cw-sm px-3.5 py-2.5 text-body-sm text-on-surface
                       outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/50"
                   />
@@ -688,7 +688,7 @@ export function PersonaForgePage() {
           {/* ── live draft panel ── */}
           <div className="w-[340px] shrink-0 flex flex-col overflow-y-auto p-5 space-y-5 bg-surface-container-low">
             <div>
-              <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide mb-3">维度完成度</h2>
+              <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide mb-3">{i18nT('persona.k_60d33d2e')}</h2>
               <div className="space-y-2.5">
                 {DIMENSIONS.map((d) => (
                   <div key={d.key}>
@@ -720,19 +720,19 @@ export function PersonaForgePage() {
             {/* 知识库管理（历史欠账：原先只能追加，不能列出/编辑/删除） */}
             <div>
               <div className="flex items-center justify-between mb-2.5">
-                <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide">参考文档</h2>
+                <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide">{i18nT('persona.k_1f23a767')}</h2>
                 <button
                   onClick={() => (kbPanelOpen ? setKbPanelOpen(false) : void refreshKnowledge())}
                   disabled={!sessionId}
                   className="text-caption text-primary disabled:opacity-40 hover:underline cursor-pointer"
                 >
-                  {kbPanelOpen ? '收起' : '管理'}
+                  {kbPanelOpen ? i18nT('persona.k_5d581564') : i18nT('persona.k_4989b5cf')}
                 </button>
               </div>
               {kbPanelOpen && (
                 <div className="space-y-1.5" data-testid="knowledge-panel">
                   {knowledge.length === 0 && (
-                    <p className="text-caption text-on-surface-variant/60">还没有参考文档（点上方 📄 上传）</p>
+                    <p className="text-caption text-on-surface-variant/60">{i18nT('persona.k_d124818e')}</p>
                   )}
                   {knowledge.map((k) => (
                     <div key={k.id} className="flex items-start gap-1.5 px-2 py-1.5 rounded-cw-xs bg-surface-container border border-outline-variant/25">
@@ -750,8 +750,8 @@ export function PersonaForgePage() {
                             className="w-full bg-surface rounded-cw-xs px-2 py-1 text-caption text-on-surface border border-outline-variant/30 outline-none focus:border-primary resize-y"
                           />
                           <div className="flex gap-1.5">
-                            <Button size="sm" onClick={saveKnowledgeEdit}>保存</Button>
-                            <Button size="sm" variant="outline" onClick={() => setEditingKb(null)}>取消</Button>
+                            <Button size="sm" onClick={saveKnowledgeEdit}>{i18nT('common.save')}</Button>
+                            <Button size="sm" variant="outline" onClick={() => setEditingKb(null)}>{i18nT('common.cancel')}</Button>
                           </div>
                         </div>
                       ) : (
@@ -759,18 +759,18 @@ export function PersonaForgePage() {
                           <div className="flex-1 min-w-0">
                             <p className="text-label-sm text-on-surface truncate">{k.source}</p>
                             <p className="text-caption text-on-surface-variant/70 truncate">{k.preview}</p>
-                            <p className="text-caption text-on-surface-variant/50 font-mono">{k.chars} 字</p>
+                            <p className="text-caption text-on-surface-variant/50 font-mono">{k.chars} {i18nT('persona.k_582c5006')}</p>
                           </div>
                           <button
                             onClick={() => void openKnowledgeEditor(k.id, k.source)}
-                            aria-label={`编辑 ${k.source}`}
+                            aria-label={i18nT('persona.k_a6aff3c0', { v0: k.source })}
                             className="p-1 rounded-cw-xs text-on-surface-variant hover:text-primary cursor-pointer"
                           >
                             <Pencil className="w-3 h-3" />
                           </button>
                           <button
                             onClick={() => void removeKnowledge(k.id)}
-                            aria-label={`删除 ${k.source}`}
+                            aria-label={i18nT('persona.k_f345e344', { v0: k.source })}
                             className="p-1 rounded-cw-xs text-on-surface-variant hover:text-error cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
@@ -785,7 +785,7 @@ export function PersonaForgePage() {
 
             {/* live draft preview */}
             <div>
-              <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide mb-2.5">人格草稿</h2>
+              <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide mb-2.5">{i18nT('persona.k_57e34c61')}</h2>
               <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-3.5 space-y-2">
                 {draft ? (
                   <>
@@ -793,20 +793,20 @@ export function PersonaForgePage() {
                       <p className="text-body-sm font-semibold text-on-surface">{draft.identity.persona_name}</p>
                     )}
                     {draft.identity?.tone && (
-                      <p className="text-label-sm text-on-surface-variant">语气：<span className="text-primary font-mono">{draft.identity.tone}</span></p>
+                      <p className="text-label-sm text-on-surface-variant">{i18nT('persona.k_3d0555a6')}<span className="text-primary font-mono">{draft.identity.tone}</span></p>
                     )}
                     {draft.rhythm?.cut_density_tier && (
-                      <p className="text-label-sm text-on-surface-variant">剪切密度：<span className="text-primary font-mono">{draft.rhythm.cut_density_tier}</span></p>
+                      <p className="text-label-sm text-on-surface-variant">{i18nT('persona.k_034254e3')}<span className="text-primary font-mono">{draft.rhythm.cut_density_tier}</span></p>
                     )}
                     {draft.visual?.animation_style && (
-                      <p className="text-label-sm text-on-surface-variant">动画风格：<span className="text-primary">{draft.visual.animation_style}</span></p>
+                      <p className="text-label-sm text-on-surface-variant">{i18nT('persona.k_e17b84b7')}<span className="text-primary">{draft.visual.animation_style}</span></p>
                     )}
                     {draft.language?.academic_density != null && (
-                      <p className="text-label-sm text-on-surface-variant">学术密度：<span className="text-primary font-mono">{draft.language.academic_density}</span></p>
+                      <p className="text-label-sm text-on-surface-variant">{i18nT('persona.k_d62f2a47')}<span className="text-primary font-mono">{draft.language.academic_density}</span></p>
                     )}
                   </>
                 ) : (
-                  <p className="text-label-sm text-on-surface-variant/60">随着对话进行，人格草稿会在这里实时成形。</p>
+                  <p className="text-label-sm text-on-surface-variant/60">{i18nT('persona.k_c6ec5c95')}</p>
                 )}
               </div>
             </div>
@@ -814,23 +814,23 @@ export function PersonaForgePage() {
             {/* 人工修订草稿（PATCH draft） */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide">手动修订</h2>
+                <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide">{i18nT('persona.k_04e1a990')}</h2>
                 <button onClick={() => setPatchOpen((v) => !v)} disabled={!sessionId}
                   className="text-caption text-primary disabled:opacity-40 hover:underline cursor-pointer">
-                  {patchOpen ? '收起' : '修改参数'}
+                  {patchOpen ? i18nT('persona.k_5d581564') : i18nT('persona.k_422f81b1')}
                 </button>
               </div>
               {patchOpen && (
                 <div className="space-y-2 bg-surface-container border border-outline-variant/30 rounded-cw-md p-3">
                   <input value={patchTone} onChange={(e) => setPatchTone(e.target.value)}
-                    placeholder="语调，如 sharp / warm_storyteller"
+                    placeholder={i18nT('persona.k_3b2b9adf')}
                     className="w-full bg-surface rounded-cw-xs px-2 py-1.5 text-caption text-on-surface border border-outline-variant/30 outline-none focus:border-primary" />
                   <input value={patchAcademic} onChange={(e) => setPatchAcademic(e.target.value)}
-                    type="number" min={0} max={1} step={0.05} placeholder="学术密度 0-1"
+                    type="number" min={0} max={1} step={0.05} placeholder={i18nT('persona.k_9afa58c3')}
                     className="w-full bg-surface rounded-cw-xs px-2 py-1.5 text-caption text-on-surface border border-outline-variant/30 outline-none focus:border-primary" />
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={saveDraftPatch} disabled={patchSaving}>{patchSaving ? '保存中…' : '保存修订'}</Button>
-                    <Button size="sm" variant="outline" onClick={() => setPatchOpen(false)}>取消</Button>
+                    <Button size="sm" onClick={saveDraftPatch} disabled={patchSaving}>{patchSaving ? i18nT('settingsPanels.k_6644f061') : i18nT('persona.k_a182a1de')}</Button>
+                    <Button size="sm" variant="outline" onClick={() => setPatchOpen(false)}>{i18nT('common.cancel')}</Button>
                   </div>
                 </div>
               )}
@@ -839,17 +839,17 @@ export function PersonaForgePage() {
             {/* Prompt 草稿：对话过程中可见，保存后写入 persona prompt/vision_prompt */}
             {(promptDraft || visionPromptDraft) && (
               <div>
-                <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide mb-2.5">Prompt 草稿</h2>
+                <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide mb-2.5">{i18nT('persona.k_7c6083fd')}</h2>
                 <div className="space-y-2" data-testid="forge-prompt-draft">
                   {promptDraft && (
                     <details className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-3">
-                      <summary className="text-label-sm text-on-surface cursor-pointer">系统 Prompt（{promptDraft.length} 字）</summary>
+                      <summary className="text-label-sm text-on-surface cursor-pointer">{i18nT('persona.k_77ad60c7')}{promptDraft.length} {i18nT('persona.k_83442815')}</summary>
                       <pre className="mt-2 whitespace-pre-wrap text-caption text-on-surface-variant max-h-40 overflow-y-auto">{promptDraft}</pre>
                     </details>
                   )}
                   {visionPromptDraft && (
                     <details className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-3">
-                      <summary className="text-label-sm text-on-surface cursor-pointer">视觉 Prompt（{visionPromptDraft.length} 字）</summary>
+                      <summary className="text-label-sm text-on-surface cursor-pointer">{i18nT('persona.k_3f769863')}{visionPromptDraft.length} {i18nT('persona.k_83442815')}</summary>
                       <pre className="mt-2 whitespace-pre-wrap text-caption text-on-surface-variant max-h-40 overflow-y-auto">{visionPromptDraft}</pre>
                     </details>
                   )}
@@ -862,13 +862,12 @@ export function PersonaForgePage() {
               <input
                 value={personaName}
                 onChange={(e) => setPersonaName(e.target.value)}
-                placeholder="人格名称，如「老陈·数码毒舌」"
+                placeholder={i18nT('persona.k_2ede5334')}
                 className="w-full bg-surface-container rounded-cw-sm px-3 py-2 text-body-sm text-on-surface
                   outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/50"
               />
               <Button className="w-full" onClick={commit} disabled={!personaName.trim() || busy}>
-                <Check className="w-4 h-4" /> 保存人格
-              </Button>
+                <Check className="w-4 h-4" /> {i18nT('persona.k_c3af5fa6')} </Button>
             </div>
           </div>
         </div>

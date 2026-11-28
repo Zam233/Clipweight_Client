@@ -6,6 +6,7 @@ import {
   Outlet,
   redirect,
 } from '@tanstack/react-router';
+import { t as i18nT } from '@/i18n';
 import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HomePage } from './pages/HomePage';
@@ -353,7 +354,7 @@ const editorRoute = createRoute({
   beforeLoad: async ({ params }) => {
     const { projectId } = params;
     if (!projectId || !/^proj_[A-Za-z0-9_-]{1,63}$/.test(projectId)) {
-      sessionStorage.setItem('cw_guard_notice', '项目链接无效');
+      sessionStorage.setItem('cw_guard_notice', i18nT('errors.invalidProjectLink'));
       throw redirect({ to: '/' });
     }
   },

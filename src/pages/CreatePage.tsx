@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { LayoutTemplate, RotateCcw } from 'lucide-react';
@@ -120,7 +121,7 @@ export function CreatePage() {
           setPersonas(ps.map((p) => ({
             id: p.persona_id,
             name: p.persona_name,
-            tone: asText(p.parameter?.identity?.tone) || '通用',
+            tone: asText(p.parameter?.identity?.tone) || i18nT('shortcuts.catGeneral'),
           })));
         }
       })
@@ -337,7 +338,7 @@ export function CreatePage() {
     setLaunching(true);
     setLaunchErr(null);
     const st = useProjectStore.getState();
-    st.setProjectName(draft.topic.trim() || '未命名项目');
+    st.setProjectName(draft.topic.trim() || i18nT('create.k_060f1435'));
     st.setPersonaId(draft.personaId || 'default');
     st.setPluginId(draft.pluginId);
     st.setRequirementsTopic(draft.topic.trim());
@@ -383,7 +384,7 @@ export function CreatePage() {
       if (online) {
         try {
           const project = await projectApi.create({
-            name: draft.topic.trim() || '未命名项目',
+            name: draft.topic.trim() || i18nT('create.k_060f1435'),
             timeline: null,
             persona_id: draft.personaId || undefined,
             plugin_id: draft.pluginId || undefined,
@@ -444,7 +445,7 @@ export function CreatePage() {
   const openBlank = async () => {
     setLaunching(true);
     const st = useProjectStore.getState();
-    st.setProjectName('未命名项目');
+    st.setProjectName(i18nT('create.k_060f1435'));
     if (backend === 'online' || backend === 'checking') {
       let online = backend === 'online';
       if (!online) {
@@ -452,7 +453,7 @@ export function CreatePage() {
       }
       if (online) {
         try {
-          const project = await projectApi.create({ name: '未命名项目', timeline: null });
+          const project = await projectApi.create({ name: i18nT('create.k_060f1435'), timeline: null });
           st.setProjectId(project.id);
           void navigate({ to: '/editor/$projectId', params: { projectId: project.id } });
           return;

@@ -1,4 +1,5 @@
 import { useContext, useState } from 'react';
+import { t as i18nT } from '@/i18n';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { StandardLayout } from '@/layouts/StandardLayout';
@@ -11,51 +12,51 @@ import {
 /* ── shortcut data ─────────────────────────────────────── */
 const SHORTCUT_GROUPS: { title: string; icon: typeof Keyboard; items: { keys: string[]; action: string }[] }[] = [
   {
-    title: '传输控制', icon: Film,
+    get title() { return i18nT('shortcuts.catTransport'); }, icon: Film,
     items: [
-      { keys: ['空格'], action: '播放 / 暂停' },
-      { keys: ['←'], action: '上一帧' },
-      { keys: ['→'], action: '下一帧' },
-      { keys: ['Home'], action: '跳到开头' },
-      { keys: ['End'], action: '跳到结尾' },
+      { keys: ['空格'], get action() { return i18nT('shortcuts.playPause'); } },
+      { keys: ['←'], get action() { return i18nT('shortcuts.stepBack'); } },
+      { keys: ['→'], get action() { return i18nT('shortcuts.stepForward'); } },
+      { keys: ['Home'], get action() { return i18nT('shortcuts.seekStart'); } },
+      { keys: ['End'], get action() { return i18nT('shortcuts.seekEnd'); } },
     ],
   },
   {
-    title: '时间轴编辑', icon: Layers,
+    get title() { return i18nT('shortcuts.catEdit'); }, icon: Layers,
     items: [
-      { keys: ['S'], action: '在播放头处分割片段' },
-      { keys: ['Del'], action: '删除选中片段' },
-      { keys: ['M'], action: '添加标记点' },
-      { keys: ['Shift', '点击'], action: '多选片段' },
-      { keys: ['V'], action: '选择工具' },
-      { keys: ['B'], action: '剃刀工具' },
+      { keys: ['S'], get action() { return i18nT('shortcuts.split'); } },
+      { keys: ['Del'], get action() { return i18nT('shortcuts.delete'); } },
+      { keys: ['M'], get action() { return i18nT('shortcuts.addMarker'); } },
+      { keys: ['Shift', '点击'], get action() { return i18nT('help.k_ea7867a6'); } },
+      { keys: ['V'], get action() { return i18nT('shortcuts.toolSelect'); } },
+      { keys: ['B'], get action() { return i18nT('shortcuts.toolRazor'); } },
     ],
   },
   {
-    title: '视图导航', icon: MousePointer2,
+    get title() { return i18nT('shortcuts.catView'); }, icon: MousePointer2,
     items: [
-      { keys: ['Ctrl', '滚轮'], action: '以光标为中心缩放' },
-      { keys: ['+'], action: '放大时间轴' },
-      { keys: ['-'], action: '缩小时间轴' },
-      { keys: ['Shift', '滚轮'], action: '横向滚动' },
-      { keys: ['中键拖动'], action: '平移视图' },
+      { keys: ['Ctrl', '滚轮'], get action() { return i18nT('help.k_0f8c7916'); } },
+      { keys: ['+'], get action() { return i18nT('shortcuts.zoomIn'); } },
+      { keys: ['-'], get action() { return i18nT('shortcuts.zoomOut'); } },
+      { keys: ['Shift', '滚轮'], get action() { return i18nT('help.k_3e379a93'); } },
+      { keys: ['中键拖动'], get action() { return i18nT('help.k_19ee75fe'); } },
     ],
   },
   {
-    title: '通用', icon: Zap,
+    get title() { return i18nT('shortcuts.catGeneral'); }, icon: Zap,
     items: [
-      { keys: ['Ctrl', 'Z'], action: '撤销' },
-      { keys: ['Ctrl', 'Shift', 'Z'], action: '重做' },
-      { keys: ['Ctrl', '/'], action: '快捷键速查表' },
+      { keys: ['Ctrl', 'Z'], get action() { return i18nT('shortcuts.undo'); } },
+      { keys: ['Ctrl', 'Shift', 'Z'], get action() { return i18nT('shortcuts.redo'); } },
+      { keys: ['Ctrl', '/'], get action() { return i18nT('shortcuts.cheatSheet'); } },
     ],
   },
 ];
 
 const CONCEPTS = [
-  { term: 'Persona 人格', def: '可训练、可迁移的创作者数字分身。从语言措辞到剪辑节奏全部参数化，Agent 按它出初稿。用得越多，越像你。', color: '#A855F7' },
-  { term: '类型插件', def: '封装不同视频类型的剪辑逻辑差异——知识区长片、鬼畜快剪、数码评测、Vlog 日常，各有不同的镜头时长与转场策略。', color: '#4F8CFF' },
-  { term: '时间线 JSON', def: '前后端统一的数据契约。Agent 输出、用户编辑、渲染导出都在同一个数据模型上操作，这是互操作性的基础。', color: '#34D399' },
-  { term: '人在回路', def: 'Agent 负责结构化与体力活，人负责审美判断与微调。不是自动驾驶，是副驾驶。', color: '#FBBF24' },
+  { get term() { return i18nT('help.k_616e2604'); }, get def() { return i18nT('help.k_3044ad4f'); }, color: '#A855F7' },
+  { get term() { return i18nT('help.k_aa061b33'); }, get def() { return i18nT('help.k_0234189b'); }, color: '#4F8CFF' },
+  { get term() { return i18nT('help.k_75612bfa'); }, get def() { return i18nT('help.k_3ec9a272'); }, color: '#34D399' },
+  { get term() { return i18nT('help.k_4dcdee63'); }, get def() { return i18nT('help.k_eddd2f34'); }, color: '#FBBF24' },
 ];
 
 /**
@@ -129,7 +130,7 @@ export function HelpPage() {
               </div>
             ))}
             {filteredGroups.length === 0 && (
-              <p className="text-body-sm text-on-surface-variant py-8 text-center">没有匹配「{query}」的快捷键</p>
+              <p className="text-body-sm text-on-surface-variant py-8 text-center">{i18nT('help.k_864a22b4')}{query}{i18nT('help.k_cb18f9b0')}</p>
             )}
           </div>
         </section>
@@ -138,8 +139,7 @@ export function HelpPage() {
         <section className="col-span-12 lg:col-span-5 space-y-8">
           <div>
             <h2 className="flex items-center gap-2 text-title font-semibold text-on-surface mb-4">
-              <BookOpen className="w-5 h-5 text-primary" /> 核心概念
-            </h2>
+              <BookOpen className="w-5 h-5 text-primary" /> {i18nT('help.conceptsTitle')} </h2>
             <div className="space-y-3">
               {CONCEPTS.map((c) => (
                 <div key={c.term}
@@ -156,15 +156,14 @@ export function HelpPage() {
 
           <div>
             <h2 className="flex items-center gap-2 text-title font-semibold text-on-surface mb-4">
-              <Bot className="w-5 h-5 text-primary" /> 创作流程
-            </h2>
+              <Bot className="w-5 h-5 text-primary" /> {i18nT('help.k_793cea59')} </h2>
             <ol className="relative space-y-4 before:absolute before:left-[13px] before:top-2 before:bottom-2 before:w-px before:bg-outline-variant/40">
               {[
-                { t: '输入选题', d: '在工作台输入选题，选择人格与视频类型。' },
-                { t: '需求规划', d: '需求 Agent 生成创意简报与制作规划书，确认后触发管线。' },
-                { t: 'Agent 出初稿', d: '六 Agent 管线产出多轨时间线，实时可见进度。' },
-                { t: '时间轴精修', d: '逐帧审视，拖拽、分割、调属性，不满意可让 Agent 局部重做。' },
-                { t: '渲染导出', d: '选择平台预设，加入渲染队列，下载成片。' },
+                { t: i18nT('help.k_80c6c8b6'), d: i18nT('help.k_4eba712c') },
+                { t: i18nT('create.wf1Title'), d: i18nT('help.k_ba8a2447') },
+                { t: i18nT('help.k_1b05d606'), d: i18nT('help.k_5f9db060') },
+                { t: i18nT('help.k_67761f77'), d: i18nT('help.k_86bedf03') },
+                { t: i18nT('create.wf4Title'), d: i18nT('help.k_58bde289') },
               ].map((step, i) => (
                 <li key={step.t} className="relative flex gap-3.5">
                   <span className="relative z-10 w-7 h-7 rounded-cw-full bg-primary-container text-on-primary-container flex items-center justify-center text-label font-mono font-semibold shrink-0">
@@ -185,6 +184,7 @@ export function HelpPage() {
 }
 
 function Kbd({ children }: { children: React.ReactNode }) {
+  useTranslation();
   return (
     <kbd className="inline-flex items-center justify-center min-w-[26px] h-[24px] px-1.5
       bg-surface-container-high border border-outline-variant/50 border-b-2 rounded-cw-xs

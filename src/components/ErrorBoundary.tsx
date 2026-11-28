@@ -1,4 +1,5 @@
 import { Component } from 'react';
+import { t as i18nT } from '@/i18n';
 import type { ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RotateCcw, Home, Copy, Check } from 'lucide-react';
 import { reportCrash } from '@/lib/reportCrash';
@@ -30,7 +31,7 @@ function componentStackHead(stack: string, limit = 8): string {
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
-  return lines.slice(0, limit).join('\n') || '(空)';
+  return lines.slice(0, limit).join('\n') || i18nT('components.k_9e1138c9');
 }
 
 /**
@@ -84,7 +85,7 @@ export class ErrorBoundary extends Component<Props, State> {
       `route: ${window.location.pathname}${window.location.search}`,
       error.stack ?? '',
       '--- component stack ---',
-      componentStack || '(空)',
+      componentStack || i18nT('components.k_9e1138c9'),
     ].join('\n');
     try {
       await navigator.clipboard.writeText(text);
