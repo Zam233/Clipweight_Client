@@ -9,6 +9,7 @@
  * - 纯函数、无副作用，返回值可直接驱动「导入预览」UI。
  */
 import { parseFrameRate, secondsToFrame, frameToSeconds, snapToFrame } from '@/lib/mediaTime';
+import { t as i18nT } from '@/i18n';
 
 export type SubtitleFormat = 'srt' | 'vtt' | 'ass' | 'unknown';
 
@@ -126,7 +127,7 @@ function parseSrtLike(raw: string, format: SubtitleFormat): SubtitleParseResult 
     if (timeIdx < 0) {
       // 只有含文字的无时间块才告警（纯序号行不算）
       if (blockLines.some((l) => l.trim() && !/^\d+$/.test(l.trim()))) {
-        warnings.push({ line: block.line, kind: 'no-time', detail: `第 ${block.line} 行起的小节没有时间戳，已跳过` });
+        warnings.push({ line: block.line, kind: 'no-time', detail: i18nT('feat_subtitles.k_e893457a', { v0: block.line }) });
       }
       continue;
     }
@@ -137,17 +138,17 @@ function parseSrtLike(raw: string, format: SubtitleFormat): SubtitleParseResult 
     strippedTags += cleaned.stripped;
     const lineNo = block.line + timeIdx;
     if (end <= start) {
-      warnings.push({ line: lineNo, kind: 'reversed-time', detail: `第 ${lineNo} 行时间倒挂（${start.toFixed(2)}s → ${end.toFixed(2)}s），已跳过` });
+      warnings.push({ line: lineNo, kind: 'reversed-time', detail: i18nT('feat_subtitles.k_ea7ee591', { v0: lineNo, v1: start.toFixed(2), v2: end.toFixed(2) }) });
       continue;
     }
     if (!cleaned.text) {
-      warnings.push({ line: lineNo, kind: 'empty-text', detail: `第 ${lineNo} 行的字幕文本为空，已跳过` });
+      warnings.push({ line: lineNo, kind: 'empty-text', detail: i18nT('feat_subtitles.k_199f2a22', { v0: lineNo }) });
       continue;
     }
     cues.push({ index: +blockLines[0] || cues.length + 1, start, end, text: cleaned.text });
   }
   if (strippedTags > 0) {
-    warnings.push({ kind: 'skipped-tags', detail: `已剥离 ${strippedTags} 处样式标签（HTML/覆盖标签），成片按纯文本渲染` });
+    warnings.push({ kind: 'skipped-tags', detail: i18nT('feat_subtitles.k_823be2f2', { v0: strippedTags }) });
   }
   return { format, cues, warnings, strippedTags };
 }
@@ -196,25 +197,25 @@ function parseAss(raw: string): SubtitleParseResult {
     strippedTags += cleaned.stripped;
     const lineNo = i + 1;
     if (start === null || end === null) {
-      warnings.push({ line: lineNo, kind: 'no-time', detail: `第 ${lineNo} 行的 Dialogue 时间戳无法解析（"${startRaw}" / "${endRaw}"），已跳过` });
+      warnings.push({ line: lineNo, kind: 'no-time', detail: i18nT('feat_subtitles.k_54db88af', { v0: lineNo, v1: startRaw, v2: endRaw }) });
       return;
     }
     if (end <= start) {
-      warnings.push({ line: lineNo, kind: 'reversed-time', detail: `第 ${lineNo} 行时间倒挂（${start.toFixed(2)}s → ${end.toFixed(2)}s），已跳过` });
+      warnings.push({ line: lineNo, kind: 'reversed-time', detail: i18nT('feat_subtitles.k_ea7ee591', { v0: lineNo, v1: start.toFixed(2), v2: end.toFixed(2) }) });
       return;
     }
     if (!cleaned.text) {
-      warnings.push({ line: lineNo, kind: 'empty-text', detail: `第 ${lineNo} 行的对白为空，已跳过` });
+      warnings.push({ line: lineNo, kind: 'empty-text', detail: i18nT('feat_subtitles.k_72bad725', { v0: lineNo }) });
       return;
     }
     cues.push({ index: cues.length + 1, start, end, text: cleaned.text });
   });
 
   if (cues.length === 0 && warnings.length === 0) {
-    warnings.push({ kind: 'no-events', detail: '文件里没有 [Events] 段的 Dialogue 行（可能不是 ASS/SSA 字幕）' });
+    warnings.push({ kind: 'no-events', detail: i18nT('feat_subtitles.k_800e8156') });
   }
   if (strippedTags > 0) {
-    warnings.push({ kind: 'skipped-tags', detail: `已剥离 ${strippedTags} 处 ASS 覆盖标签（{\\...}），成片按纯文本渲染` });
+    warnings.push({ kind: 'skipped-tags', detail: i18nT('feat_subtitles.k_51bee9dd', { v0: strippedTags }) });
   }
   return { format: 'ass', cues, warnings, strippedTags };
 }
@@ -231,7 +232,7 @@ export function parseSubtitles(raw: string, filename = ''): SubtitleParseResult 
   return {
     format: 'unknown',
     cues: [],
-    warnings: [{ kind: 'no-events', detail: '无法识别的字幕格式（支持 .srt / .vtt / .ass / .ssa）' }],
+    warnings: [{ kind: 'no-events', detail: i18nT('feat_subtitles.k_d389717f') }],
     strippedTags: 0,
   };
 }
@@ -256,6 +257,6 @@ export function alignCuesToFrames(cues: SubtitleCue[], fps: number): SubtitleCue
 /** 解析结果摘要（导入预览标题用） */
 export function summarizeParse(result: SubtitleParseResult): string {
   const total = result.cues.reduce((s, c) => s + (c.end - c.start), 0);
-  const label = result.format === 'unknown' ? '未知格式' : result.format.toUpperCase();
-  return `${label} · ${result.cues.length} 条 · 共 ${total.toFixed(1)}s`;
+  const label = result.format === 'unknown' ? i18nT('feat_subtitles.k_e6850a1b') : result.format.toUpperCase();
+  return i18nT('feat_subtitles.k_e4fc5f8b', { v0: label, v1: result.cues.length, v2: total.toFixed(1) });
 }

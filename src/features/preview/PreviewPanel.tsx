@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useTimelineStore } from '@/stores/timelineStore';
 import { usePreviewStore } from '@/stores/previewStore';
 import { useHistoryStore } from '@/stores/historyStore';
@@ -48,6 +50,7 @@ import { fidelityBadges } from './previewFidelity';
  * Drives playback via requestAnimationFrame and syncs duration with the timeline.
  */
 export function PreviewPanel() {
+  useTranslation();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   // Drag-scrub state: start coords + dragging flag + rAF-merged target time.
@@ -380,7 +383,7 @@ export function PreviewPanel() {
         mediaManager.pauseAll();
         // P-09（PRD §2 P3）：切走标签页导致暂停时给用户一个提示——
         // 否则切回来只看到画面停着，不知道为什么。
-        toast('已切换标签页，预览已暂停（点击播放继续）', 'info');
+        toast(i18nT('feat_preview.k_a104c778'), 'info');
       }
     };
     document.addEventListener('visibilitychange', onVis);
@@ -654,7 +657,7 @@ export function PreviewPanel() {
         ctx.font = "400 13px 'Inter','Noto Sans SC',sans-serif";
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('预览窗口 — 添加素材后在此实时预览', W / 2, H / 2);
+        ctx.fillText(i18nT('feat_preview.k_ccd53339'), W / 2, H / 2);
         ctx.textAlign = 'left';
       }
 
@@ -761,8 +764,7 @@ export function PreviewPanel() {
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-outline-variant/30 shrink-0">
         <div className="flex items-center gap-1.5">
           <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">
-            节目监视器
-          </span>
+            {i18nT('feat_preview.k_e8033a57')} </span>
           {/* P1-32 / devplan T2.4：明示预览近似性。
               MG 现在**真的画了**（结构化 spec → canvas display-list），但浏览器与后端
               Hyperframes/FFmpeg 的字体/滤镜/阴影不可能完全一致，所以这条说明保留；
@@ -771,40 +773,38 @@ export function PreviewPanel() {
             className="px-1.5 py-0.5 rounded-cw-full bg-surface-container-high border border-outline-variant/40 text-caption text-on-surface-variant cursor-help flex items-center gap-1"
             data-testid="preview-fidelity-badge"
             title={fidelityLabels.length > 0
-              ? `近似预览：${fidelityLabels.join('；')}。最终效果以渲染成片为准。`
-              : '近似预览：MG 动画在浏览器内实时渲染，字体/滤镜/阴影与后端成片可能有细微差异；最终效果以渲染成片为准。'}
+              ? i18nT('feat_preview.k_63f3814b', { v0: fidelityLabels.join('；') })
+              : i18nT('feat_preview.k_d69c6aaf')}
           >
-            近似预览
-            {mgFidelityCount > 0 && (
+            {i18nT('feat_preview.k_aed2e9b1')} {mgFidelityCount > 0 && (
               <span
                 className="inline-flex items-center rounded-cw-full bg-error/15 px-1 text-[10px] leading-4 text-error"
                 data-testid="preview-fidelity-count"
               >
-                {mgFidelityCount} 处差异
-              </span>
+                {mgFidelityCount} {i18nT('feat_preview.k_bc2fb318')} </span>
             )}
           </span>
         </div>
         <div className="flex items-center gap-1">
           {/* preview zoom */}
-          <Tooltip content="缩小预览">
+          <Tooltip content={i18nT('feat_preview.k_1e18de1f')}>
             <button onClick={() => setZoomLevel(Math.max(0.25, zoomLevel - 0.25))}
               className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
           </Tooltip>
-          <button onClick={() => setZoomLevel(1)} title="重置为 100%"
+          <button onClick={() => setZoomLevel(1)} title={i18nT('feat_preview.k_b5fc5d6b')}
             className="px-1.5 py-0.5 rounded-cw-xs font-mono text-caption text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer min-w-[42px] text-center">
             {Math.round(zoomLevel * 100)}%
           </button>
-          <Tooltip content="放大预览">
+          <Tooltip content={i18nT('feat_preview.k_d06b61b6')}>
             <button onClick={() => setZoomLevel(Math.min(4, zoomLevel + 0.25))}
               className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
           </Tooltip>
           <div className="w-px h-4 bg-outline-variant/40 mx-0.5" />
-          <Tooltip content="播放速度">
+          <Tooltip content={i18nT('feat_preview.k_f8ef7f2a')}>
             <button onClick={() => {
               const speeds = [0.5, 1, 1.5, 2];
               setPlaybackSpeed(nextPlaybackSpeed(playbackSpeed, speeds));
@@ -813,21 +813,21 @@ export function PreviewPanel() {
               {playbackSpeed}×
             </button>
           </Tooltip>
-          <Tooltip content={isLooping ? '关闭循环 (/)' : '开启循环 (/)'}>
+          <Tooltip content={isLooping ? i18nT('feat_preview.k_51f1de4d') : i18nT('feat_preview.k_e2e71769')}>
             <button onClick={toggleLoop}
               className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${isLooping ? 'text-track-video bg-track-video/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
               <Repeat className="w-3.5 h-3.5" />
             </button>
           </Tooltip>
           <div className="w-px h-4 bg-outline-variant/40 mx-0.5" />
-          <Slider label="音量" min={0} max={1} step={0.05} value={volume} onChange={setVolume} className="min-w-[80px] shrink-0" />
-          <Tooltip content={isMuted ? '取消静音' : '静音'}>
+          <Slider label={i18nT('feat_preview.k_1aa999a5')} min={0} max={1} step={0.05} value={volume} onChange={setVolume} className="min-w-[80px] shrink-0" />
+          <Tooltip content={isMuted ? i18nT('feat_preview.k_59bc75ca') : i18nT('feat_preview.k_afdbd1dd')}>
             <button onClick={toggleMute}
               className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
               {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
           </Tooltip>
-          <Tooltip content="安全框">
+          <Tooltip content={i18nT('feat_preview.k_488aa39e')}>
             <button onClick={toggleSafeArea}
               className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${showSafeArea ? 'text-snap-guide bg-snap-guide/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
               <Shield className="w-3.5 h-3.5" />
@@ -835,28 +835,28 @@ export function PreviewPanel() {
           </Tooltip>
           {/* devplan M1 回滚/对比开关：连续播放（默认关，验收后开启）。
               关 = 旧路径（每帧 seek，会看到一帧一帧）；开 = 连续解码 + 解码池。 */}
-          <Tooltip content={continuousPlayback ? '连续播放：开（关掉可对比旧路径）' : '连续播放：关（开启后预览才平滑）'}>
+          <Tooltip content={continuousPlayback ? i18nT('feat_preview.k_7614a2cd') : i18nT('feat_preview.k_7655db81')}>
             <button
               type="button"
               onClick={() => useSettingsStore.getState().setPreviewContinuousPlayback(!continuousPlayback)}
               aria-pressed={continuousPlayback}
-              aria-label="连续播放"
+              aria-label={i18nT('feat_preview.k_77648917')}
               data-testid="preview-continuous-playback"
               className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${continuousPlayback ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
               <Play className="w-3.5 h-3.5" />
             </button>
           </Tooltip>
           {/* O6: 性能诊断开关（偏好持久化；关掉即零开销） */}
-          <Tooltip content="性能诊断">
+          <Tooltip content={i18nT('feat_preview.k_24362f7c')}>
             <button
               onClick={() => useSettingsStore.getState().setShowPerfPanel(!showPerfPanel)}
               aria-pressed={showPerfPanel}
-              aria-label="性能诊断"
+              aria-label={i18nT('feat_preview.k_24362f7c')}
               className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${showPerfPanel ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
               <Gauge className="w-3.5 h-3.5" />
             </button>
           </Tooltip>
-          <Tooltip content="全屏">
+          <Tooltip content={i18nT('feat_preview.k_93c44f6b')}>
             <button onClick={() => {
               // 全屏请求可能被浏览器拒绝：成功后才置位，避免 UI 状态与实际不一致
               wrapRef.current?.requestFullscreen?.()
@@ -867,7 +867,7 @@ export function PreviewPanel() {
               <Maximize className="w-3.5 h-3.5" />
             </button>
           </Tooltip>
-          <Tooltip content="导出当前帧 (PNG)">
+          <Tooltip content={i18nT('feat_preview.k_5b77d456')}>
             <button onClick={() => { void (async () => {
               // V10: 离屏按时间线分辨率重渲当前帧——直接导出预览画布会带上
               // safe-area 叠层/窗口 DPR 缩放/黑边，与成片不一致
@@ -887,7 +887,7 @@ export function PreviewPanel() {
               const prep = await mediaManager.prepareFrameAt(visibleClips, t);
               if (!prep.ready) {
                 // 有素材没就绪：明确提示，不导出占位/旧帧（宁可不出也不给错图）
-                toast('部分素材尚未解码到该帧，请稍后重试或先播放一下', 'info');
+                toast(i18nT('feat_preview.k_dccb91ed'), 'info');
                 return;
               }
               const off = document.createElement('canvas');
@@ -949,7 +949,7 @@ export function PreviewPanel() {
               rows={2}
               className="w-64 max-w-[80vw] bg-black/85 text-white text-center rounded-cw-xs
                 px-3 py-2 text-body outline-none border-2 border-primary/70 resize-none shadow-2xl"
-              aria-label="编辑文字"
+              aria-label={i18nT('feat_history.k_6528fc46')}
             />
           </div>
         )}
@@ -959,7 +959,7 @@ export function PreviewPanel() {
         <FidelityBadges />
         {/* Centered play/pause overlay — visible when paused or on hover */}
         <button
-          aria-label={isPlaying ? '暂停' : '播放'}
+          aria-label={isPlaying ? i18nT('admin_mgPreview.k_130448bc') : i18nT('admin_mgPreview.k_21925350')}
           className={`absolute inset-0 m-auto w-12 h-12 rounded-cw-full flex items-center justify-center
             bg-black/50 text-white backdrop-blur-sm transition-opacity duration-short3 pointer-events-none
             ${isPlaying ? 'opacity-0 group-hover/preview:opacity-100' : 'opacity-35 group-hover/preview:opacity-100'}`}
@@ -1727,6 +1727,7 @@ function drawTransformOverlay(
  * 用户不会误以为"预览什么样、成片就什么样"。
  */
 function FidelityBadges() {
+  useTranslation();
   const selectedClipIds = useSelectionStore((s) => s.selectedClipIds);
   const timeline = useTimelineStore((s) => s.timeline);
   const clip = useMemo(() => {
@@ -1975,7 +1976,7 @@ function drawErrorPlaceholder(
   ctx.font = "500 14px 'Inter','Noto Sans SC',sans-serif";
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('素材加载失败', fx + fw / 2, fy + fh / 2);
+  ctx.fillText(i18nT('feat_preview.k_93fd4a76'), fx + fw / 2, fy + fh / 2);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
 }
@@ -2051,6 +2052,7 @@ import { useEffect as useEffect2, useRef as useRef2 } from 'react';
  * 头部工具栏不在其中，旧实现全屏后没有任何控件。
  */
 function FullscreenMiniBar() {
+  useTranslation();
   const isFullscreen = usePreviewStore((s) => s.isFullscreen);
   const isPlaying = usePreviewStore((s) => s.isPlaying);
   const isMuted = usePreviewStore((s) => s.isMuted);
@@ -2068,7 +2070,7 @@ function FullscreenMiniBar() {
     >
       <button
         type="button"
-        aria-label={isPlaying ? '暂停' : '播放'}
+        aria-label={isPlaying ? i18nT('admin_mgPreview.k_130448bc') : i18nT('admin_mgPreview.k_21925350')}
         onClick={() => usePreviewStore.getState().togglePlay()}
         className="p-1 hover:text-primary cursor-pointer"
       >
@@ -2076,7 +2078,7 @@ function FullscreenMiniBar() {
       </button>
       <button
         type="button"
-        aria-label={isMuted ? '取消静音' : '静音'}
+        aria-label={isMuted ? i18nT('feat_preview.k_59bc75ca') : i18nT('feat_preview.k_afdbd1dd')}
         onClick={toggleMute}
         className="p-1 hover:text-primary cursor-pointer"
       >
@@ -2087,7 +2089,7 @@ function FullscreenMiniBar() {
       </span>
       <button
         type="button"
-        aria-label="退出全屏"
+        aria-label={i18nT('feat_preview.k_a170c537')}
         onClick={() => {
           try { void document.exitFullscreen?.(); } catch { /* ignore */ }
           setFullscreen(false);
@@ -2101,6 +2103,7 @@ function FullscreenMiniBar() {
 }
 
 function AudioLevelMeter() {
+  useTranslation();
   const canvasRef = useRef2<HTMLCanvasElement>(null);
   const rafRef = useRef2(0);
   // P-08（PRD §2 P3）：暂停/静音时降频到 500ms（电平表无输入，全速 rAF 是浪费）；

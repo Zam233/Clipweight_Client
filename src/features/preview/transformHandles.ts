@@ -1,3 +1,4 @@
+import { t as i18nT } from '@/i18n';
 /**
  * 预览画布变换手柄（O-变换手柄）——纯几何/数学，便于单测。
  *
@@ -227,20 +228,20 @@ export function snapTransform(
   const xTol = threshold / frame.fw;
   const yTol = threshold / frame.fh;
   const xCandidates: Array<{ value: number; label: string; guide: number }> = [
-    { value: 0, label: '画面中心', guide: frame.fx + frame.fw / 2 },
-    { value: (scale - 1) / 2, label: '左边缘', guide: frame.fx },
-    { value: (1 - scale) / 2, label: '右边缘', guide: frame.fx + frame.fw },
+    { value: 0, label: i18nT('feat_preview.k_af7770f2'), guide: frame.fx + frame.fw / 2 },
+    { value: (scale - 1) / 2, label: i18nT('feat_preview.k_921b3440'), guide: frame.fx },
+    { value: (1 - scale) / 2, label: i18nT('feat_preview.k_8c392b5a'), guide: frame.fx + frame.fw },
   ];
   if (options.thirds !== false) {
     xCandidates.push(
-      { value: -1 / 6, label: '左三分线', guide: frame.fx + frame.fw / 3 },
-      { value: 1 / 6, label: '右三分线', guide: frame.fx + (frame.fw * 2) / 3 },
+      { value: -1 / 6, label: i18nT('feat_preview.k_fd5657b9'), guide: frame.fx + frame.fw / 3 },
+      { value: 1 / 6, label: i18nT('feat_preview.k_1895ac81'), guide: frame.fx + (frame.fw * 2) / 3 },
     );
   }
   const yCandidates: Array<{ value: number; label: string; guide: number }> = [
-    { value: 0, label: '画面中心', guide: frame.fy + frame.fh / 2 },
-    { value: (scale - 1) / 2, label: '顶边', guide: frame.fy },
-    { value: (1 - scale) / 2, label: '底边', guide: frame.fy + frame.fh },
+    { value: 0, label: i18nT('feat_preview.k_af7770f2'), guide: frame.fy + frame.fh / 2 },
+    { value: (scale - 1) / 2, label: i18nT('feat_preview.k_23cab029'), guide: frame.fy },
+    { value: (1 - scale) / 2, label: i18nT('feat_preview.k_0024f648'), guide: frame.fy + frame.fh },
   ];
 
   let bestX: { value: number; label: string; guide: number; dist: number } | null = null;

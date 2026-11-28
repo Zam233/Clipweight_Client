@@ -1,4 +1,6 @@
 import { useToastStore } from '@/stores/toastStore';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -22,6 +24,7 @@ const ICON_COLORS = {
 
 /** Toaster — renders transient notifications (fixed bottom-right). Mount once in App. */
 export function Toaster() {
+  useTranslation();
   const toasts = useToastStore((s) => s.toasts);
   const dismiss = useToastStore((s) => s.dismiss);
 
@@ -45,7 +48,7 @@ export function Toaster() {
             <button
               onClick={() => dismiss(t.id)}
               className="p-0.5 text-on-surface-variant/50 hover:text-on-surface transition-colors cursor-pointer shrink-0"
-              aria-label="关闭通知"
+              aria-label={i18nT('components.k_ef3b2674')}
             >
               <X className="w-3.5 h-3.5" />
             </button>

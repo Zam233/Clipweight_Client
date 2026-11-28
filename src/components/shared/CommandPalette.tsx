@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import {
@@ -117,15 +118,15 @@ export function CommandPalette() {
     };
 
     const primaryPages: PaletteItem[] = [
-      { id: 'page-home', group: 'pages', label: t('nav.home'), subtitle: '/', icon: Home, keywords: ['home', '首页', '工作台'], onSelect: () => runNav('/') },
-      { id: 'page-create', group: 'pages', label: t('nav.startCreate'), subtitle: '/create', icon: Sparkles, keywords: ['create', 'new', '开始创作', '新建制作'], onSelect: () => runNav('/create') },
-      { id: 'page-projects', group: 'pages', label: t('nav.projects'), subtitle: '/projects', icon: FolderOpen, keywords: ['projects', '我的项目', '项目'], onSelect: () => runNav('/projects') },
-      { id: 'page-types', group: 'pages', label: t('nav.types'), subtitle: '/types', icon: Shapes, keywords: ['types', 'category', '视频类型', '类型'], onSelect: () => runNav('/types') },
-      { id: 'page-personas', group: 'pages', label: t('nav.personas'), subtitle: '/persona', icon: User, keywords: ['persona', '人格', '创作人格'], onSelect: () => runNav('/persona') },
-      { id: 'page-voices', group: 'pages', label: t('nav.voices'), subtitle: '/voice', icon: Mic, keywords: ['voice', 'tts', '音色', '配音'], onSelect: () => runNav('/voice') },
-      { id: 'page-plugins', group: 'pages', label: t('nav.plugins'), subtitle: '/plugins', icon: Puzzle, keywords: ['plugins', 'extensions', '插件'], onSelect: () => runNav('/plugins') },
-      { id: 'page-settings', group: 'pages', label: t('nav.settings'), subtitle: '/settings', icon: Settings, keywords: ['settings', 'preferences', '设置', '偏好'], onSelect: () => runNav('/settings') },
-      { id: 'page-help', group: 'pages', label: t('nav.help'), subtitle: '/help', icon: HelpCircle, keywords: ['help', 'docs', 'shortcut', '帮助', '教程'], onSelect: () => runNav('/help') },
+      { id: 'page-home', group: 'pages', label: t('nav.home'), subtitle: '/', icon: Home, keywords: ['home', i18nT('nav.home'), i18nT('nav.groupWorkspace')], onSelect: () => runNav('/') },
+      { id: 'page-create', group: 'pages', label: t('nav.startCreate'), subtitle: '/create', icon: Sparkles, keywords: ['create', 'new', i18nT('nav.startCreate'), i18nT('create.title')], onSelect: () => runNav('/create') },
+      { id: 'page-projects', group: 'pages', label: t('nav.projects'), subtitle: '/projects', icon: FolderOpen, keywords: ['projects', i18nT('nav.projects'), i18nT('components.k_22336e6b')], onSelect: () => runNav('/projects') },
+      { id: 'page-types', group: 'pages', label: t('nav.types'), subtitle: '/types', icon: Shapes, keywords: ['types', 'category', i18nT('nav.types'), i18nT('admin_typeMaker.k_e4e46c72')], onSelect: () => runNav('/types') },
+      { id: 'page-personas', group: 'pages', label: t('nav.personas'), subtitle: '/persona', icon: User, keywords: ['persona', i18nT('components.k_63f44a2d'), i18nT('nav.personas')], onSelect: () => runNav('/persona') },
+      { id: 'page-voices', group: 'pages', label: t('nav.voices'), subtitle: '/voice', icon: Mic, keywords: ['voice', 'tts', i18nT('components.k_c4301894'), i18nT('components.k_0f10bb37')], onSelect: () => runNav('/voice') },
+      { id: 'page-plugins', group: 'pages', label: t('nav.plugins'), subtitle: '/plugins', icon: Puzzle, keywords: ['plugins', 'extensions', i18nT('commonExtra.k_76fcd732')], onSelect: () => runNav('/plugins') },
+      { id: 'page-settings', group: 'pages', label: t('nav.settings'), subtitle: '/settings', icon: Settings, keywords: ['settings', 'preferences', i18nT('nav.settings'), i18nT('components.k_dfdf11c5')], onSelect: () => runNav('/settings') },
+      { id: 'page-help', group: 'pages', label: t('nav.help'), subtitle: '/help', icon: HelpCircle, keywords: ['help', 'docs', 'shortcut', i18nT('nav.help'), i18nT('components.k_b6edf34d')], onSelect: () => runNav('/help') },
     ];
 
     const consolePages: PaletteItem[] = SETTINGS_NAV_ITEMS
@@ -170,7 +171,7 @@ export function CommandPalette() {
         group: 'actions',
         label: t('command.actionToggleTheme'),
         icon: Moon,
-        keywords: ['theme', 'dark', 'light', '主题', '暗色', '亮色'],
+        keywords: ['theme', 'dark', 'light', i18nT('components.k_e848ddd4'), i18nT('components.k_abad4ae2'), i18nT('settings.themeLight')],
         onSelect: () => {
           const st = useSettingsStore.getState();
           const current = resolveEffectiveTheme(st.theme);
@@ -183,7 +184,7 @@ export function CommandPalette() {
         group: 'actions',
         label: t('command.actionSwitchLang'),
         icon: Languages,
-        keywords: ['language', 'english', 'chinese', 'zh', 'en', '语言', '中文', '英文'],
+        keywords: ['language', 'english', 'chinese', 'zh', 'en', i18nT('persona.k_cd99b225'), i18nT('components.k_7be2d2d2'), i18nT('components.k_5d758b31')],
         onSelect: () => {
           const st = useSettingsStore.getState();
           void st.setLanguage(st.language === 'zh' ? 'en' : 'zh');
@@ -195,7 +196,7 @@ export function CommandPalette() {
         group: 'actions',
         label: t('command.actionCheckHealth'),
         icon: RefreshCw,
-        keywords: ['health', 'engine', 'backend', '检测', '引擎', '健康'],
+        keywords: ['health', 'engine', 'backend', i18nT('components.k_b3ff0c73'), i18nT('components.k_9413bdc3'), i18nT('components.k_28ff5ffe')],
         onSelect: () => {
           close();
           void useHealthStore.getState().refreshHealth().then((status) => {

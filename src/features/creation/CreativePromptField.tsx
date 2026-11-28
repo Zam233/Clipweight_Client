@@ -1,4 +1,6 @@
 import { Button } from '@/components/ui';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
   value: string;
@@ -22,18 +24,17 @@ export function CreativePromptField({
   onOpenChat,
   maxChars = 4000,
 }: Props) {
+  useTranslation();
   return (
     <div className="border-t border-outline-variant/25 pt-4" data-testid="creative-prompt-field">
       <div className="flex items-center justify-between mb-1.5">
         <div>
-          <p className="text-label-sm font-semibold text-on-surface">创作提示词</p>
+          <p className="text-label-sm font-semibold text-on-surface">{i18nT('create.step4Title')}</p>
           <p className="text-caption text-on-surface-variant">
-            写清“要什么、不要什么”；不确定可以点右侧按钮和 AI 聊出提示词。
-          </p>
+            {i18nT('feat_creation.k_dfccf3f5')} </p>
         </div>
         <Button size="sm" variant="outline" onClick={onOpenChat}>
-          和 AI 聊聊
-        </Button>
+          {i18nT('feat_creation.k_2cafac57')} </Button>
       </div>
 
       <textarea
@@ -42,7 +43,7 @@ export function CreativePromptField({
         onChange={(event) => onChange(event.target.value)}
         rows={3}
         maxLength={maxChars}
-        placeholder="例：版画质感、三墨套印、硬切为主；每句歌词配一个语义相符的画面"
+        placeholder={i18nT('feat_creation.k_34909c0d')}
         className="w-full bg-surface rounded-cw-sm px-3 py-2 text-label-sm text-on-surface border border-outline-variant/40 focus:border-primary outline-none"
       />
 
@@ -52,7 +53,7 @@ export function CreativePromptField({
             key={item}
             className="px-2 py-0.5 rounded-cw-full bg-warning/10 border border-warning/30 font-mono text-caption text-warning"
           >
-            避免：{item}
+            {i18nT('feat_chatforge.k_bcfabef3')}{item}
             <button
               aria-label={`remove-avoid-${item}`}
               onClick={() => onAvoidChange(avoid.filter((entry) => entry !== item))}

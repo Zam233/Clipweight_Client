@@ -1,4 +1,6 @@
 import { useEffect, useMemo } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import {
   Crop, Diamond, Group, History, Import, Move, PenLine, Scissors, SlidersHorizontal,
   Sparkles, Trash2, Volume2, X,
@@ -38,6 +40,7 @@ function summarize(timeline: Timeline | null): { tracks: number; clips: number; 
 }
 
 function Icon({ label }: { label: string }) {
+  useTranslation();
   const Component = ICONS[historyIconKey(label)] ?? History;
   return <Component className="w-3.5 h-3.5 shrink-0 text-on-surface-variant/70" />;
 }
@@ -52,6 +55,7 @@ function Icon({ label }: { label: string }) {
  * - 点击任一步即回到该状态，且**选择一并恢复到当时**（`historyStore` 负责）。
  */
 export function HistoryPanel({ open, onClose }: HistoryPanelProps) {
+  useTranslation();
   const undoStack = useHistoryStore((s) => s.undoStack);
   const redoStack = useHistoryStore((s) => s.redoStack);
   const timeline = useTimelineStore((s) => s.timeline);
@@ -90,14 +94,14 @@ export function HistoryPanel({ open, onClose }: HistoryPanelProps) {
       <div className="fixed inset-0 z-40" onClick={onClose} data-testid="history-scrim" />
       <div
         role="dialog"
-        aria-label="历史记录"
+        aria-label={i18nT('feat_history.k_19e0e3f3')}
         data-testid="history-panel"
         className="absolute left-0 top-full mt-1.5 z-50 w-[320px] bg-surface-container-high border border-outline-variant/50
           rounded-cw-md shadow-2xl shadow-black/50 overflow-hidden"
       >
         <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/30">
           <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">
-            历史记录 ({undoStack.length})
+            {i18nT('feat_history.k_13561e2d')}{undoStack.length})
           </span>
           <div className="flex items-center gap-1">
             <button
@@ -106,11 +110,10 @@ export function HistoryPanel({ open, onClose }: HistoryPanelProps) {
               className="text-caption px-1.5 py-0.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface
                 disabled:opacity-30 transition-colors cursor-pointer"
             >
-              清空
-            </button>
+              {i18nT('common.clear')} </button>
             <button
               onClick={onClose}
-              aria-label="关闭历史记录"
+              aria-label={i18nT('feat_history.k_79789e82')}
               className="p-1 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
@@ -125,9 +128,9 @@ export function HistoryPanel({ open, onClose }: HistoryPanelProps) {
             className="flex items-center gap-2 px-2 py-1.5 rounded-cw-sm bg-primary/10 border border-primary/30"
           >
             <History className="w-3.5 h-3.5 shrink-0 text-primary" />
-            <span className="text-label-sm text-on-surface flex-1">当前状态</span>
+            <span className="text-label-sm text-on-surface flex-1">{i18nT('feat_history.k_045859e7')}</span>
             <span className="text-caption text-on-surface-variant/70 font-mono shrink-0">
-              {current.tracks} 轨 · {current.clips} 片段 · {current.duration}
+              {current.tracks} {i18nT('export.k_4e83cae9')} {current.clips} {i18nT('feat_history.k_6b55f494')} {current.duration}
             </span>
           </div>
 
@@ -135,7 +138,7 @@ export function HistoryPanel({ open, onClose }: HistoryPanelProps) {
           {redoStack.length > 0 && (
             <div className="pt-1">
               <div className="px-2 pb-0.5 text-caption text-on-surface-variant/60 uppercase tracking-wide">
-                可重做 ({redoStack.length})
+                {i18nT('feat_history.k_8a990924')}{redoStack.length})
               </div>
               {redoStack.map((entry, i) => ({ entry, index: i })).reverse().map(({ entry, index }) => {
                 const info = summarize(entry.timeline);
@@ -152,8 +155,7 @@ export function HistoryPanel({ open, onClose }: HistoryPanelProps) {
                       {historyLabel(entry.label)}
                     </span>
                     <span className="text-caption text-on-surface-variant/60 font-mono shrink-0">
-                      {info.clips} 片段
-                    </span>
+                      {info.clips} {i18nT('feat_history.k_70a1195f')} </span>
                   </button>
                 );
               })}
@@ -163,7 +165,7 @@ export function HistoryPanel({ open, onClose }: HistoryPanelProps) {
           {/* 撤销列表 */}
           <div className="pt-1">
             {undoRows.length === 0 && (
-              <p className="text-caption text-on-surface-variant text-center py-3">暂无历史</p>
+              <p className="text-caption text-on-surface-variant text-center py-3">{i18nT('feat_history.k_482a16ec')}</p>
             )}
             {undoRows.map(({ entry, index }) => {
               const info = summarize(entry.timeline);
@@ -174,7 +176,7 @@ export function HistoryPanel({ open, onClose }: HistoryPanelProps) {
                   key={`undo-${index}`}
                   onClick={() => handleJump(index)}
                   data-testid={`history-undo-${index}`}
-                  title={isNext ? '撤销将回到这一步' : '回到这一步'}
+                  title={isNext ? i18nT('feat_history.k_57f4fd61') : i18nT('feat_history.k_6dd5a7d9')}
                   className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-cw-sm text-left transition-colors cursor-pointer
                     ${isNext ? 'bg-surface-container hover:bg-surface' : 'hover:bg-surface'}`}
                 >
@@ -187,12 +189,11 @@ export function HistoryPanel({ open, onClose }: HistoryPanelProps) {
                   </span>
                   {selected > 0 && (
                     <span className="text-caption text-on-surface-variant/60 shrink-0">
-                      选中 {selected}
+                      {i18nT('admin_preprocess.k_a85b0e89')} {selected}
                     </span>
                   )}
                   <span className="text-caption text-on-surface-variant/60 font-mono shrink-0">
-                    {info.clips} 片段
-                  </span>
+                    {info.clips} {i18nT('feat_history.k_70a1195f')} </span>
                   <span className="text-caption text-on-surface-variant/50 font-mono shrink-0 w-14 text-right">
                     {relativeTime(entry.timestamp)}
                   </span>
@@ -203,8 +204,7 @@ export function HistoryPanel({ open, onClose }: HistoryPanelProps) {
         </div>
 
         <div className="px-3 py-1.5 border-t border-outline-variant/30 text-caption text-on-surface-variant/60">
-          点击任意一步回到该状态；选择会一并恢复，之后仍可重做回来
-        </div>
+          {i18nT('feat_history.k_71002171')} </div>
       </div>
     </>
   );

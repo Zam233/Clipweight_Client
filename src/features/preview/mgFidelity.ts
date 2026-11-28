@@ -11,6 +11,7 @@
  * - 不做任何网络上报。
  */
 import { create } from 'zustand';
+import { t as i18nT } from '@/i18n';
 import { fidelityHasIssue, type MgFidelity } from './mgRenderer';
 
 interface MgFidelityState {
@@ -26,13 +27,13 @@ interface MgFidelityState {
 
 function labelsOf(fidelity: MgFidelity): string[] {
   const out: string[] = [];
-  if (fidelity.missingSpec) out.push('缺少动画定义（只能显示占位）');
+  if (fidelity.missingSpec) out.push(i18nT('feat_preview.k_9d42d9a1'));
   if (fidelity.unsupportedTypes.length > 0) {
-    out.push(`不支持的元素：${fidelity.unsupportedTypes.join('/')}`);
+    out.push(i18nT('feat_preview.k_1dcdbd94', { v0: fidelity.unsupportedTypes.join('/') }));
   }
-  if (fidelity.blockedResources.length > 0) out.push('外部图片被拦截');
+  if (fidelity.blockedResources.length > 0) out.push(i18nT('feat_preview.k_6b3b72d4'));
   if (fidelity.unknownEasings.length > 0) {
-    out.push(`未知缓动：${fidelity.unknownEasings.slice(0, 3).join('/')}`);
+    out.push(i18nT('feat_preview.k_f7ddc7b7', { v0: fidelity.unknownEasings.slice(0, 3).join('/') }));
   }
   return out;
 }

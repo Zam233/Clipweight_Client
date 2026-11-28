@@ -1,4 +1,6 @@
 import React, { useCallback, useRef, useState, useEffect } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Tooltip } from '@/components/ui';
@@ -48,6 +50,7 @@ import { secondsToFrame } from '@/lib/mediaTime';
  * Agent panel docks to the right of Properties or as overlay.
  */
 export function EditorLayout() {
+  useTranslation();
   const { panels, panelWidths, timelineHeight, setPanelWidth, setTimelineHeight } =
     useWorkspaceStore();
   // 轮69 响应式 3b：<lg 视口折叠抽屉——docked 面板隐藏，同组件渲染进右侧滑出抽屉；
@@ -199,7 +202,7 @@ export function EditorLayout() {
         // P2-45: 窄屏只读——工具栏此前在遮罩之外，编辑按钮仍可点。整条工具栏停用
         // （导出/复制等只读动作也一并让位，移动端本来就不提供剪辑工作流）
         <div className="opacity-50 pointer-events-none select-none" aria-disabled="true"
-          title="窄屏只读：请使用 768px 以上视口编辑">
+          title={i18nT('editor.k_f56ece25')}>
           <EditorToolbar />
         </div>
       ) : (
@@ -215,7 +218,7 @@ export function EditorLayout() {
               className="h-full overflow-hidden shrink-0"
               style={{ width: panelWidths.assets }}
             >
-              <ErrorBoundary region="素材"><AssetPanel /></ErrorBoundary>
+              <ErrorBoundary region={i18nT('feat_workspace.k_75e00c77')}><AssetPanel /></ErrorBoundary>
             </div>
             <div
               className={cn('panel-divider shrink-0', dragging === 'assets' && 'bg-primary')}
@@ -242,7 +245,7 @@ export function EditorLayout() {
         <div className="flex flex-col flex-1 overflow-hidden min-w-0">
           {/* Preview */}
           <div className="flex-1 overflow-hidden min-h-0">
-            <ErrorBoundary region="预览"><PreviewPanel /></ErrorBoundary>
+            <ErrorBoundary region={i18nT('admin_typeMaker.k_de61aa8e')}><PreviewPanel /></ErrorBoundary>
           </div>
 
           {/* Timeline divider */}
@@ -268,16 +271,15 @@ export function EditorLayout() {
               className="shrink-0 overflow-hidden relative"
               style={{ height: timelineHeight }}
             >
-              <ErrorBoundary region="时间线"><TimelinePanel /></ErrorBoundary>
+              <ErrorBoundary region={i18nT('editor.k_4f8ef925')}><TimelinePanel /></ErrorBoundary>
               {isNarrow && (
                 <div
                   role="note"
-                  aria-label="时间线只读提示"
+                  aria-label={i18nT('editor.k_c154160e')}
                   className="absolute inset-0 z-10 bg-surface/70 flex items-center justify-center px-4 text-center"
                 >
                   <span className="text-label-sm text-on-surface-variant">
-                    窗口宽度不足 768px，时间线为只读预览。<br />请加宽窗口后再进行剪辑。
-                  </span>
+                    {i18nT('editor.k_76838822')}<br />{i18nT('editor.k_5253f702')} </span>
                 </div>
               )}
             </div>
@@ -296,7 +298,7 @@ export function EditorLayout() {
               className="h-full overflow-hidden shrink-0 flex flex-col"
               style={{ width: panelWidths.properties }}
             >
-              <ErrorBoundary region="属性"><PropertiesPanel /></ErrorBoundary>
+              <ErrorBoundary region={i18nT('feat_properties.k_7d3c35c2')}><PropertiesPanel /></ErrorBoundary>
               <AnimationContextMount />
             </div>
           </>
@@ -353,7 +355,7 @@ export function EditorLayout() {
               <span className="text-label-sm text-on-surface">{MOBILE_PANEL_LABELS[mobilePanel]}</span>
               <button
                 onClick={() => setMobilePanel(null)}
-                aria-label="关闭面板"
+                aria-label={i18nT('editor.k_735da956')}
                 className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -390,6 +392,7 @@ export function EditorLayout() {
 }
 
 function StatusBar() {
+  useTranslation();
   const isSaving = useProjectStore((s) => s.isSaving);
   const lastSavedAt = useProjectStore((s) => s.lastSavedAt);
   const saveError = useProjectStore((s) => s.saveError);
@@ -411,12 +414,12 @@ function StatusBar() {
   const [showFrames, setShowFrames] = useState(false);
 
   let statusText = 'Ready';
-  if (isSaving) statusText = '保存中…';
-  else if (saveError) statusText = '保存失败';
-  else if (isDirty) statusText = '● 未保存';
+  if (isSaving) statusText = i18nT('settingsPanels.k_6644f061');
+  else if (saveError) statusText = i18nT('settingsPanels.k_40525a73');
+  else if (isDirty) statusText = i18nT('editor.k_f6f46d6c');
   else if (lastSavedAt) {
     const t = new Date(lastSavedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-    statusText = `已保存 ${t}`;
+    statusText = i18nT('editor.k_009785e5', { v0: t });
   }
   const statusDirty = isDirty && !isSaving && !saveError;
 
@@ -429,14 +432,13 @@ function StatusBar() {
       <div className="flex items-center gap-3">
         <span>ClipWright v0.1.0</span>
         <span className="text-on-surface-variant/60">
-          {formatTimecode(duration, fps)} · {tracks.length} 轨 · {tracks.reduce((s, tr) => s + tr.clips.length, 0)} 片段
-        </span>
-        {undoCount > 0 && <span className="text-on-surface-variant/60">撤销 {undoCount} ({undoLabel})</span>}
-        {redoCount > 0 && <span className="text-on-surface-variant/60">重做 {redoCount} ({redoLabel})</span>}
+          {formatTimecode(duration, fps)} · {tracks.length} {i18nT('export.k_4e83cae9')} {tracks.reduce((s, tr) => s + tr.clips.length, 0)} {i18nT('feat_history.k_70a1195f')} </span>
+        {undoCount > 0 && <span className="text-on-surface-variant/60">{i18nT('shortcuts.undo')} {undoCount} ({undoLabel})</span>}
+        {redoCount > 0 && <span className="text-on-surface-variant/60">{i18nT('shortcuts.redo')} {redoCount} ({redoLabel})</span>}
         <span className="text-primary font-medium">{toolLabel(toolMode)}</span>
         {isLooping && loopRegion && (
           <span className="text-track-video">
-            循环: {formatTimecode(loopRegion.start, fps)} – {formatTimecode(loopRegion.end, fps)}
+            {i18nT('editor.k_578a465f')} {formatTimecode(loopRegion.start, fps)} – {formatTimecode(loopRegion.end, fps)}
           </span>
         )}
         {saveError && (
@@ -444,25 +446,24 @@ function StatusBar() {
             onClick={() => useProjectStore.getState().requestSave()}
             className="px-2 py-0.5 rounded-cw-xs bg-error/15 text-error text-caption font-medium hover:bg-error/25 transition-colors cursor-pointer"
           >
-            保存失败 · 点击重试
-          </button>
+            {i18nT('editor.k_fcc26eae')} </button>
         )}
       </div>
       <div className="flex items-center gap-3">
-        <Tooltip content="标尺显示">
+        <Tooltip content={i18nT('editor.k_a98945dd')}>
           <button
             onClick={() => setShowFramesInRuler(!showFramesInRuler)}
             className="font-mono hover:text-primary transition-colors cursor-pointer"
           >
-            {showFramesInRuler ? '帧' : '时间码'}
+            {showFramesInRuler ? i18nT('feat_properties.k_63917a8d') : i18nT('editor.k_506fbaf0')}
           </button>
         </Tooltip>
         <button
           onClick={() => setShowFrames(!showFrames)}
           className="font-mono hover:text-primary transition-colors cursor-pointer"
-          title="点击切换时间码/帧显示"
+          title={i18nT('editor.k_574f3367')}
         >
-          {showFrames ? `帧 ${currentFrame} / ${totalFrames}` : formatTimecode(currentTime, fps)}
+          {showFrames ? i18nT('editor.k_586dbcf4', { v0: currentFrame, v1: totalFrames }) : formatTimecode(currentTime, fps)}
         </button>
         <span className={cn('font-mono', statusDirty && 'text-warning')}>{statusText}</span>
       </div>
@@ -480,8 +481,8 @@ function toolLabel(mode: SelectionMode): string {
 }
 
 const MOBILE_PANEL_LABELS: Record<'assets' | 'properties' | 'agent', string> = {
-  assets: '素材面板',
-  properties: '属性面板',
-  agent: 'Agent 副驾驶',
+  get assets() { return i18nT('feat_timeline.k_ddfcd3fb'); },
+  get properties() { return i18nT('feat_timeline.k_82eb9700'); },
+  get agent() { return i18nT('feat_timeline.k_c7babf6b'); },
 };
 

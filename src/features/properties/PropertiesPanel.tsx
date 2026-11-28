@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useTimelineStore } from '@/stores/timelineStore';
 import { useHistoryStore } from '@/stores/historyStore';
@@ -9,8 +11,8 @@ import { TRACK_COLORS } from '@/types/timeline';
 import { EASING_NAMES, interpolateProperties } from '@/features/timeline/engine/easing';
 import { BezierCurveEditor } from './BezierCurveEditor';
 import {
-  ANIMATION_PRESETS, presetKeyframes, backendPresetsToPresets,
-  type AnimationPreset, type BackendAnimationDef,
+  ANIMATION_PRESETS, presetKeyframes, backendPresetsToPresets, animationCategoryLabel,
+  type AnimationCategory, type AnimationPreset, type BackendAnimationDef,
 } from './animationPresets';
 import { animationApi, personaApi } from '@/services/api';
 import {
@@ -115,6 +117,7 @@ function warnUndeclaredPropKinds(id: string): void {
 type TextStylePack = { id: string; name: string; style: Record<string, unknown> };
 
 function MotionSpecSection({ clip }: { clip: Clip }) {
+  useTranslation();
   const spec = motionSpecOf(clip.metadata);
   const projectId = useProjectStore((s) => s.projectId);
   const [draft, setDraft] = useState<MotionSpec | null>(null);
@@ -174,11 +177,11 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
         },
         () => { /* 重连中由共享 sseStream 退避 */ },
         () => {
-          setAuthorState((s) => reduceAuthorState(s, { type: 'fail', error: 'SSE 重连失败' }));
+          setAuthorState((s) => reduceAuthorState(s, { type: 'fail', error: i18nT('feat_properties.k_35009887') }));
         },
       );
     } catch (e) {
-      setAuthorState((s) => reduceAuthorState(s, { type: 'fail', error: e instanceof Error ? e.message : 'author 失败' }));
+      setAuthorState((s) => reduceAuthorState(s, { type: 'fail', error: e instanceof Error ? e.message : i18nT('feat_properties.k_fcbaaa9e') }));
     }
   };
 
@@ -192,9 +195,9 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
         draft_spec: effective,
       };
       const v = await textMotionApi.validateSpec(base);
-      if (!v.ok) throw new Error(v.errors?.[0]?.message || 'MotionSpec 校验失败');
+      if (!v.ok) throw new Error(v.errors?.[0]?.message || i18nT('feat_properties.k_1c8dcbb2'));
       const compiled = await textMotionApi.compile(base);
-      if (!compiled.spec_hash) throw new Error('编译未返回 spec hash');
+      if (!compiled.spec_hash) throw new Error(i18nT('feat_properties.k_27448e82'));
       const committed = await textMotionApi.commit({
         project_id: projectId, clip_id: clip.id, base_hash: meta.hash,
         spec: effective, spec_hash: compiled.spec_hash,
@@ -210,12 +213,12 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
         fidelity: compiled.fidelity,
         text_provider_id: 'motion_spec',
       });
-      if (!ok) throw new Error('本地版本冲突：MotionSpec 已被其他修改');
-      setSaved('已保存');
+      if (!ok) throw new Error(i18nT('feat_properties.k_8852c156'));
+      setSaved(i18nT('feat_properties.k_cdfab96f'));
     } catch (e) {
       const err = e as { response?: { status?: number; data?: { detail?: unknown } } };
-      if (err.response?.status === 409) setSaveError('版本冲突：已保留你的草稿，请刷新后比较');
-      else setSaveError(e instanceof Error ? e.message : '保存失败');
+      if (err.response?.status === 409) setSaveError(i18nT('feat_properties.k_1266d8bb'));
+      else setSaveError(e instanceof Error ? e.message : i18nT('settingsPanels.k_40525a73'));
     } finally {
       setBusy(false);
     }
@@ -233,7 +236,7 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
       if (frameUrl) URL.revokeObjectURL(frameUrl);
       setFrameUrl(URL.createObjectURL(blob));
     } catch (e) {
-      setFrameError(e instanceof Error ? e.message : '精确抽帧失败');
+      setFrameError(e instanceof Error ? e.message : i18nT('feat_properties.k_12dd0aee'));
     } finally { setFrameBusy(false); }
   };
 
@@ -246,18 +249,18 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
     try {
       const parsed = JSON.parse(jsonText) as MotionSpec;
       if (!parsed || parsed.schema !== 'motion_spec/1' || !Array.isArray(parsed.layers)) {
-        throw new Error('不是有效的 motion_spec/1');
+        throw new Error(i18nT('feat_properties.k_fda9e27a'));
       }
       setDraft(parsed);
       setJsonError('');
       setJsonMode(false);
     } catch (e) {
-      setJsonError(e instanceof Error ? e.message : 'JSON 解析失败');
+      setJsonError(e instanceof Error ? e.message : i18nT('feat_properties.k_c18abb43'));
     }
   };
 
   return (
-    <Section title="文字动效" icon={<Sparkles className="w-3 h-3" />}>
+    <Section title={i18nT('feat_properties.k_0b8f2473')} icon={<Sparkles className="w-3 h-3" />}>
       <Row label="Spec">
         <span className="text-body-sm font-mono text-on-surface truncate">{effective.spec_id || '—'}</span>
       </Row>
@@ -265,7 +268,7 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
         <span className="text-body-sm text-on-surface-variant">{meta.provider || '—'}</span>
       </Row>
       <Row label="Hash">
-        <span className="text-body-sm font-mono text-on-surface-variant">{meta.hash ? `${meta.hash.slice(0, 8)}…` : '待服务端生成'}</span>
+        <span className="text-body-sm font-mono text-on-surface-variant">{meta.hash ? `${meta.hash.slice(0, 8)}…` : i18nT('feat_properties.k_673bded5')}</span>
       </Row>
       <Row label="Fidelity">
         <span className="text-body-sm text-on-surface-variant">{String(clip.metadata?.fidelity ?? 'unsupported')}</span>
@@ -293,7 +296,7 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
                   disabled={!canEdit}
                   onChange={(e) => setDraft(updateKeyframeTime(effective, layer.id, i, Number(e.target.value)))}
                   className="w-16 bg-surface-container rounded px-1 py-0.5 text-on-surface"
-                  title="keyframe 时间（秒）"
+                  title={i18nT('feat_properties.k_bf57ae40')}
                 />
                 <span className="text-on-surface-variant">s · opacity</span>
                 <input
@@ -306,7 +309,7 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
                   value={typeof kf.easing === 'string' ? kf.easing : (kf.easing?.type ?? 'linear')}
                   disabled={!canEdit || i >= (layer.keyframes?.length ?? 0) - 1}
                   onChange={(e) => setDraft(updateKeyframeEasing(effective, layer.id, i, { type: e.target.value }))}
-                  title="easing 作用于当前帧到下一帧；最后帧不可编辑"
+                  title={i18nT('feat_properties.k_b45f8b89')}
                   className="bg-surface-container rounded px-1 py-0.5 text-on-surface disabled:opacity-40"
                 >
                   {['linear', 'named', 'cubic-bezier', 'steps', 'hold', 'spring'].map((e) => (
@@ -317,7 +320,7 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
                   type="button" disabled={!canEdit}
                   onClick={() => setDraft(removeKeyframe(effective, layer.id, i))}
                   className="text-error disabled:opacity-30"
-                  title="删除 keyframe"
+                  title={i18nT('feat_properties.k_9108d1fe')}
                 >×</button>
               </div>
             ))}
@@ -325,7 +328,7 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
               type="button" disabled={!canEdit}
               onClick={() => setDraft(addKeyframe(effective, layer.id, effective.duration_sec / 2))}
               className="mt-1 text-[10px] text-primary disabled:opacity-30"
-            >+ 添加 keyframe</button>
+            >{i18nT('feat_properties.k_7b002a23')}</button>
           </div>
         ))}
       </div>
@@ -369,7 +372,7 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
                     type="button" disabled={!canEdit}
                     onClick={() => setDraft(removeEffect(effective, l.id, fi))}
                     className="text-error disabled:opacity-30"
-                    title="删除 effect"
+                    title={i18nT('feat_properties.k_7e89c7c0')}
                   >×</button>
                 </div>
               ))}
@@ -431,9 +434,9 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
           type="button" disabled={!canEdit || authorState.status === 'authoring'}
           onClick={() => void runAuthor()}
           className="px-2 py-1 rounded-cw-xs text-caption bg-surface-container text-on-surface disabled:opacity-40"
-          title="启动后端 Agent author 任务，不在浏览器调用 LLM"
+          title={i18nT('feat_properties.k_d142c82b')}
         >
-          {authorState.status === 'authoring' ? `生成中 ${authorState.progress ?? 0}%` : '重新生成 MotionSpec'}
+          {authorState.status === 'authoring' ? i18nT('feat_properties.k_171c83b9', { v0: authorState.progress ?? 0 }) : i18nT('feat_properties.k_72a407db')}
         </button>
         {authorState.status === 'authoring' && (
           <button
@@ -446,7 +449,7 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
               setAuthorState((s) => reduceAuthorState(s, { type: 'cancelled' }));
             }}
             className="px-2 py-1 rounded-cw-xs text-caption bg-error/10 text-error"
-          >取消</button>
+          >{i18nT('common.cancel')}</button>
         )}
         {isAuthorTerminal(authorState.status) && (
           <span className="text-caption text-on-surface-variant">
@@ -457,34 +460,34 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
           type="button" disabled={!canEdit || frameBusy || !frameEnabled}
           onClick={() => void grabFrame()}
           className="px-2 py-1 rounded-cw-xs text-caption bg-surface-container text-on-surface disabled:opacity-40"
-          title="服务端 Hyperframes 精确帧（不在浏览器执行 mg_html）"
+          title={i18nT('feat_properties.k_301fba77')}
         >
-          {frameBusy ? '抽帧中…' : '精确抽帧'}
+          {frameBusy ? i18nT('feat_properties.k_c609a0ba') : i18nT('feat_properties.k_fe4275be')}
         </button>
         <button
           type="button" disabled={!canEdit}
           onClick={() => void save()}
           className="px-2 py-1 rounded-cw-xs text-caption bg-primary/15 text-primary disabled:opacity-40"
         >
-          {busy ? '校验/编译/保存中…' : '保存 MotionSpec'}
+          {busy ? i18nT('feat_properties.k_ab694106') : i18nT('feat_properties.k_0ed299e7')}
         </button>
         <span className="text-caption text-on-surface-variant">
-          {!projectId ? '需在项目中打开' : saved || '草稿仅本地，保存后服务端重编译'}
+          {!projectId ? i18nT('feat_properties.k_cff516d0') : saved || i18nT('feat_properties.k_9b7cb4ac')}
         </span>
       </div>
       {saveError && <p className="mt-1 text-caption text-error">{saveError}</p>}
       {frameError && <p className="mt-1 text-caption text-error">{frameError}</p>}
       {frameUrl && (
         <div className="mt-2 rounded-cw-xs overflow-hidden border border-outline-variant/30 bg-black">
-          <img src={frameUrl} alt="服务端精确帧" className="w-full" />
-          <p className="px-2 py-1 text-caption text-on-surface-variant">服务端 Hyperframes 精确帧</p>
+          <img src={frameUrl} alt={i18nT('feat_properties.k_5e32ac72')} className="w-full" />
+          <p className="px-2 py-1 text-caption text-on-surface-variant">{i18nT('feat_properties.k_0ee591ab')}</p>
         </div>
       )}
       <button
         type="button"
         onClick={openJson}
         className="mt-2 text-caption text-primary"
-      >高级 JSON 编辑</button>
+      >{i18nT('feat_properties.k_bc524933')}</button>
       {jsonMode && (
         <div className="mt-2">
           <textarea
@@ -495,13 +498,13 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
           />
           {jsonError && <p className="text-caption text-error">{jsonError}</p>}
           <div className="mt-1 flex gap-2">
-            <button type="button" onClick={applyJson} className="text-caption text-primary">应用草稿</button>
-            <button type="button" onClick={() => setJsonMode(false)} className="text-caption text-on-surface-variant">取消</button>
+            <button type="button" onClick={applyJson} className="text-caption text-primary">{i18nT('feat_properties.k_3ac8fd76')}</button>
+            <button type="button" onClick={() => setJsonMode(false)} className="text-caption text-on-surface-variant">{i18nT('common.cancel')}</button>
           </div>
         </div>
       )}
       <details className="mt-2">
-        <summary className="text-caption text-on-surface-variant cursor-pointer">查看 MotionSpec JSON</summary>
+        <summary className="text-caption text-on-surface-variant cursor-pointer">{i18nT('feat_properties.k_55c6b5ea')}</summary>
         <pre className="mt-2 max-h-48 overflow-auto rounded-cw-xs bg-surface-container p-2 text-[10px] leading-4 text-on-surface-variant">
           {JSON.stringify(effective, null, 2)}
         </pre>
@@ -511,6 +514,7 @@ function MotionSpecSection({ clip }: { clip: Clip }) {
 }
 
 export function PropertiesPanel() {
+  useTranslation();
   const [textStylePacks, setTextStylePacks] = useState<TextStylePack[]>([]);
   const [assetPacks, setAssetPacks] = useState<AssetPackSummary[]>([]);
   const [assetPackError, setAssetPackError] = useState('');
@@ -527,7 +531,7 @@ export function PropertiesPanel() {
     let alive = true;
     textMotionApi.assetPacks()
       .then((packs) => { if (alive) { setAssetPacks(packs); setAssetPackError(''); } })
-      .catch(() => { if (alive) setAssetPackError('asset pack 加载失败（后端未实现或不可用）'); });
+      .catch(() => { if (alive) setAssetPackError(i18nT('feat_properties.k_b73b9b63')); });
     return () => { alive = false; };
   }, []);
   const selectedClipIds = useSelectionStore((s) => s.selectedClipIds);
@@ -612,7 +616,7 @@ export function PropertiesPanel() {
   const handleCopyAttributes = () => {
     if (!clip) return;
     setClipboard(extractCopyableAttributes(clip), trackKind as ClipKind);
-    toast('属性已复制', 'success');
+    toast(i18nT('feat_keyboard.k_b978c924'), 'success');
   };
 
   const handlePasteAttributes = () => {
@@ -620,14 +624,14 @@ export function PropertiesPanel() {
     const fields = filterFieldsForKind(clipboardFields, trackKind as ClipKind);
     const entries = Object.entries(fields);
     if (entries.length === 0) {
-      toast('没有可粘贴的兼容属性（类型不匹配）', 'info');
+      toast(i18nT('feat_properties.k_6e435bdb'), 'info');
       return;
     }
     // P2-13: 按钮路径与快捷键路径同语义——先推撤销栈再写值
     pushHistory();
     // 全量 set：单片段用 updateClip，多选批量更新（沿用既有 set 语义）
     set(Object.fromEntries(entries) as Partial<Clip>);
-    toast(`已粘贴 ${entries.length} 项属性`, 'success');
+    toast(i18nT('feat_properties.k_131c856c', { v0: entries.length }), 'success');
   };
 
   // C3: 嵌套序列 — 多选时折叠为嵌套片段；单选嵌套片段时可展开
@@ -637,12 +641,12 @@ export function PropertiesPanel() {
     const created = useTimelineStore.getState().createNestedSequence(selectedClipIds);
     if (created) {
       useSelectionStore.setState({ selectedClipIds: [created] });
-      toast('已创建嵌套序列', 'success');
+      toast(i18nT('feat_properties.k_219c4e7f'), 'success');
       // 批C：诚实告知——后端渲染端尚未实现嵌套序列递归合成，
       // 导出 MP4 时该段内容不会出现在成片中
-      toast('注意：当前渲染端暂不支持嵌套序列合成，导出时该段不会出现在成片中', 'error');
+      toast(i18nT('feat_properties.k_a616643d'), 'error');
     } else {
-      toast('创建嵌套序列失败（需要 ≥2 个片段）', 'error');
+      toast(i18nT('feat_properties.k_5112ab2d'), 'error');
     }
   };
 
@@ -650,7 +654,7 @@ export function PropertiesPanel() {
     if (!clip?.nested_timeline) return;
     pushHistory();
     useTimelineStore.getState().expandNestedSequence(clip.id);
-    toast('已展开嵌套序列', 'success');
+    toast(i18nT('feat_properties.k_d1916f7f'), 'success');
   };
 
   const color = TRACK_COLORS[trackKind as keyof typeof TRACK_COLORS] ?? '#4F8CFF';
@@ -666,8 +670,7 @@ export function PropertiesPanel() {
       <div className="flex items-center gap-2 px-3 py-2 border-b border-outline-variant/30 shrink-0">
         <SlidersHorizontal className="w-4 h-4 text-on-surface-variant" />
         <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">
-          属性
-        </span>
+          {i18nT('feat_properties.k_7d3c35c2')} </span>
         {trackName && (
           <span className="text-caption text-on-surface-variant/60 ml-auto truncate">
             {trackName}
@@ -676,35 +679,35 @@ export function PropertiesPanel() {
         {/* M3: 跨项目复制/粘贴属性 */}
         {clip && (
           <div className="flex items-center gap-0.5 ml-1 shrink-0">
-            <Tooltip content="复制属性 (Ctrl+Shift+C)">
+            <Tooltip content={i18nT('feat_properties.k_32eba571')}>
               <button onClick={handleCopyAttributes}
                 className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
-                aria-label="复制属性">
+                aria-label={i18nT('feat_keyboard.k_8b0534ea')}>
                 <Copy className="w-3.5 h-3.5" />
               </button>
             </Tooltip>
-            <Tooltip content={hasClipboardAttrs ? '粘贴属性 (Ctrl+Shift+V)' : '无复制的属性'}>
+            <Tooltip content={hasClipboardAttrs ? i18nT('feat_properties.k_8b88fa23') : i18nT('feat_properties.k_adc3e533')}>
               <button onClick={handlePasteAttributes} disabled={!hasClipboardAttrs}
                 className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary disabled:opacity-30 disabled:cursor-default transition-colors cursor-pointer"
-                aria-label="粘贴属性">
+                aria-label={i18nT('feat_history.k_8f96bfaf')}>
                 <ClipboardPaste className="w-3.5 h-3.5" />
               </button>
             </Tooltip>
             {/* C3: 嵌套序列 — 多选折叠 / 单选嵌套片段展开 */}
             {selectedClipIds.length > 1 && (
-              <Tooltip content={`折叠 ${selectedClipIds.length} 个片段为嵌套序列`}>
+              <Tooltip content={i18nT('feat_properties.k_a588bf9a', { v0: selectedClipIds.length })}>
                 <button onClick={handleCreateNested}
                   className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-tertiary transition-colors cursor-pointer"
-                  aria-label="创建嵌套序列">
+                  aria-label={i18nT('feat_properties.k_f2997fde')}>
                   <Layers2 className="w-3.5 h-3.5" />
                 </button>
               </Tooltip>
             )}
             {clip?.nested_timeline && selectedClipIds.length === 1 && (
-              <Tooltip content="展开嵌套序列">
+              <Tooltip content={i18nT('feat_properties.k_c7666cc7')}>
                 <button onClick={handleExpandNested}
                   className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-tertiary transition-colors cursor-pointer"
-                  aria-label="展开嵌套序列">
+                  aria-label={i18nT('feat_properties.k_c7666cc7')}>
                   <UnfoldVertical className="w-3.5 h-3.5" />
                 </button>
               </Tooltip>
@@ -724,7 +727,7 @@ export function PropertiesPanel() {
           <div className="p-3 space-y-4">
             {/* Clip identity */}
             <div className="flex items-center gap-2">
-              <label title="点击更换标签颜色" className="cursor-pointer">
+              <label title={i18nT('feat_properties.k_8a401baf')} className="cursor-pointer">
                 <span className="block w-2.5 h-2.5 rounded-cw-full shrink-0" style={{ background: clip.label_color || color }} />
                 <input
                   type="color"
@@ -740,12 +743,12 @@ export function PropertiesPanel() {
                 <p className="text-caption text-on-surface-variant font-mono">{clip.id}</p>
                 {clip.asset_id && (
                   <p className="text-caption text-on-surface-variant/60 font-mono truncate" title={clip.asset_id}>
-                    源: {clip.asset_id.length > 20 ? clip.asset_id.slice(0, 20) + '…' : clip.asset_id}
+                    {i18nT('feat_properties.k_8a8aa6a3')} {clip.asset_id.length > 20 ? clip.asset_id.slice(0, 20) + '…' : clip.asset_id}
                   </p>
                 )}
               </div>
               <Badge variant="info">{trackKind}</Badge>
-              <Tooltip content={clip.enabled !== false ? '禁用片段' : '启用片段'}>
+              <Tooltip content={clip.enabled !== false ? i18nT('feat_properties.k_02d2239b') : i18nT('feat_properties.k_740001bc')}>
                 <button
                   onClick={() => { pushHistory(); set({ enabled: clip.enabled === false }); }}
                   className={`p-1 rounded-cw-xs transition-colors cursor-pointer ${clip.enabled !== false ? 'text-on-surface-variant hover:text-on-surface' : 'text-error'}`}
@@ -756,8 +759,8 @@ export function PropertiesPanel() {
             </div>
 
             {/* Timing */}
-            <Section title="时间">
-              <Row label="起点 (s)">
+            <Section title={i18nT('feat_properties.k_89b4aa63')}>
+              <Row label={i18nT('feat_properties.k_a8505d2d')}>
                 {/* TL-08（PRD §5C P2）：起点/时长走 store 的 trim 钳制（与画布拖拽
                     同口径——不越过前邻结尾/下一片段起点），旧实现裸 set 可拖出单轨重叠。 */}
                 <NumberInput value={round2(clip.start_sec)} onChange={(v) => {
@@ -774,25 +777,25 @@ export function PropertiesPanel() {
                   }
                 }} />
               </Row>
-              <Row label="时长 (s)">
+              <Row label={i18nT('feat_properties.k_21b8e3cd')}>
                 <NumberInput value={round2(clip.duration_sec)} onChange={(v) => {
                   pushHistory();
                   useTimelineStore.getState().trimClipEnd(
                     clip.id, clip.start_sec + Math.max(0.1, v));
                 }} />
               </Row>
-              <Row label="素材偏移 (s)">
+              <Row label={i18nT('feat_properties.k_df58d9a2')}>
                 <NumberInput value={round2(clip.source_offset_sec)} onChange={(v) => { pushHistory(); set({ source_offset_sec: Math.max(0, v) }); }} />
               </Row>
             </Section>
 
             {/* Notes */}
-            <Section title="备注">
+            <Section title={i18nT('feat_properties.k_e0361480')}>
               <textarea
                 value={clip.notes ?? ''}
                 onChange={(e) => { pushHistory(); set({ notes: e.target.value || null }); }}
                 rows={3}
-                placeholder="添加备注…"
+                placeholder={i18nT('feat_properties.k_e9b14809')}
                 className="w-full bg-surface-container rounded-cw-xs px-2 py-1.5 text-body-sm text-on-surface
                   outline-none border border-outline-variant/30 focus:border-primary resize-none
                   placeholder:text-on-surface-variant/40"
@@ -800,30 +803,30 @@ export function PropertiesPanel() {
             </Section>
 
             {/* Playback */}
-            <Section title="播放">
-              <Slider label="速度" min={0.25} max={4} step={0.25} value={clip.speed}
+            <Section title={i18nT('admin_mgPreview.k_21925350')}>
+              <Slider label={i18nT('feat_properties.k_f2fdffbb')} min={0.25} max={4} step={0.25} value={clip.speed}
                 onChange={(v) => { pushHistory(); reportLearn('change_video_speed', { speed: v }); set({ speed: v }); }} />
               {/* M6: 音频增益 — 音量 0-200%（增益可 >100%） */}
-              <Slider label={isAudioLike ? `增益 ${Math.round(clip.volume * 100)}%` : '音量'}
+              <Slider label={isAudioLike ? i18nT('feat_properties.k_66630cef', { v0: Math.round(clip.volume * 100) }) : i18nT('feat_preview.k_1aa999a5')}
                 min={0} max={isAudioLike ? 2 : 1} step={0.05} value={round2(clip.volume)}
                 onChange={(v) => { pushHistory(); set({ volume: v }); }} />
               {/* M6: 音频淡入淡出 */}
               {isAudioLike && (
                 <>
-                  <Slider label="淡入 (s)" min={0} max={fadeMaxSec(clip.duration_sec)} step={0.1}
+                  <Slider label={i18nT('feat_properties.k_a765fa6e')} min={0} max={fadeMaxSec(clip.duration_sec)} step={0.1}
                     value={round2(clip.audio_fade_in_sec ?? 0)}
                     onChange={(v) => { pushHistory(); set({ audio_fade_in_sec: v > 0 ? v : null }); }} />
-                  <Slider label="淡出 (s)" min={0} max={fadeMaxSec(clip.duration_sec)} step={0.1}
+                  <Slider label={i18nT('feat_properties.k_0a48c74b')} min={0} max={fadeMaxSec(clip.duration_sec)} step={0.1}
                     value={round2(clip.audio_fade_out_sec ?? 0)}
                     onChange={(v) => { pushHistory(); set({ audio_fade_out_sec: v > 0 ? v : null }); }} />
                 </>
               )}
               {trackKind === 'audio' && (
-                <Row label="预设">
+                <Row label={i18nT('feat_properties.k_9a0158b4')}>
                   {/* E6/D2: 后端混音端无 EQ 滤镜（预留未实现），禁用避免设置无效参数 */}
                   <select
                     disabled
-                    title="后端混音尚未实现 EQ，此设置暂不生效"
+                    title={i18nT('feat_properties.k_e752f285')}
                     value={clip.eq_preset ?? 'none'}
                     onChange={(e) => { pushHistory(); set({ eq_preset: e.target.value || null }); }}
                     className="flex-1 bg-surface-container rounded-cw-xs px-2 py-1 text-body-sm text-on-surface
@@ -835,10 +838,10 @@ export function PropertiesPanel() {
                   </select>
                 </Row>
               )}
-              <Slider label="不透明度" min={0} max={1} step={0.05} value={round2(clip.opacity)}
+              <Slider label={i18nT('feat_properties.k_b4efb6cd')} min={0} max={1} step={0.05} value={round2(clip.opacity)}
                 onChange={(v) => { pushHistory(); set({ opacity: v }); }} />
               {(trackKind === 'video' || trackKind === 'image') && (
-                <Row label="混合模式">
+                <Row label={i18nT('feat_properties.k_ed6d0c53')}>
                   <select
                     value={clip.blend_mode ?? 'normal'}
                     onChange={(e) => { pushHistory(); set({ blend_mode: e.target.value || null }); }}
@@ -859,12 +862,11 @@ export function PropertiesPanel() {
                   {clip.blend_mode && !BLEND_MODES.includes(clip.blend_mode) && (
                     <p className="mt-0.5 text-caption text-warning"
                       data-testid="blend-mode-legacy">
-                      当前值「{asText(clip.blend_mode)}」导出不支持（仅预览生效）。
-                      <button
+                      {i18nT('feat_properties.k_ed85628a')}{asText(clip.blend_mode)}{i18nT('feat_properties.k_b181e925')} <button
                         type="button"
                         onClick={() => { pushHistory(); set({ blend_mode: null }); }}
                         className="ml-1 underline hover:text-primary"
-                      >改回 normal</button>
+                      >{i18nT('feat_properties.k_1d8e3a63')}</button>
                     </p>
                   )}
                 </Row>
@@ -890,16 +892,16 @@ export function PropertiesPanel() {
             {sections.includes('transform') && sections.includes('fx') && (
               <>
                 <TransformSection clip={clip} pushHistory={pushHistory} set={set} />
-                <Section title="效果">
-                  <Slider label="亮度" min={0} max={2} step={0.05} value={round2(clip.fx_brightness ?? 1)}
+                <Section title={i18nT('feat_properties.k_151ddd4f')}>
+                  <Slider label={i18nT('feat_properties.k_5d419889')} min={0} max={2} step={0.05} value={round2(clip.fx_brightness ?? 1)}
                     onChange={(v) => { pushHistory(); set({ fx_brightness: v }); }} />
-                  <Slider label="对比度" min={0} max={2} step={0.05} value={round2(clip.fx_contrast ?? 1)}
+                  <Slider label={i18nT('feat_properties.k_9212a1ec')} min={0} max={2} step={0.05} value={round2(clip.fx_contrast ?? 1)}
                     onChange={(v) => { pushHistory(); set({ fx_contrast: v }); }} />
-                  <Slider label="饱和度" min={0} max={2} step={0.05} value={round2(clip.fx_saturation ?? 1)}
+                  <Slider label={i18nT('feat_properties.k_1e9ac879')} min={0} max={2} step={0.05} value={round2(clip.fx_saturation ?? 1)}
                     onChange={(v) => { pushHistory(); set({ fx_saturation: v }); }} />
-                  <Slider label="模糊 (px)" min={0} max={10} step={0.5} value={round2(clip.fx_blur ?? 0)}
+                  <Slider label={i18nT('feat_properties.k_86545979')} min={0} max={10} step={0.5} value={round2(clip.fx_blur ?? 0)}
                     onChange={(v) => { pushHistory(); set({ fx_blur: v }); }} />
-                  <Slider label="色相 (°)" min={0} max={360} step={5} value={round2(clip.fx_hue ?? 0)}
+                  <Slider label={i18nT('feat_properties.k_a50b1056')} min={0} max={360} step={5} value={round2(clip.fx_hue ?? 0)}
                     onChange={(v) => { pushHistory(); set({ fx_hue: v }); }} />
                 </Section>
               </>
@@ -907,8 +909,8 @@ export function PropertiesPanel() {
 
             {/* Text content (style fields live in the 字幕样式 section below) */}
             {sections.includes('text') && (
-              <Section title="文字" icon={<Type className="w-3 h-3" />}>
-                <Row label="内容">
+              <Section title={i18nT('export.k_f4d3dab8')} icon={<Type className="w-3 h-3" />}>
+                <Row label={i18nT('feat_properties.k_163aec91')}>
                   <textarea
                     value={clip.text ?? ''}
                       onChange={(e) => { pushHistory(); set({ text: e.target.value }); }}
@@ -926,9 +928,9 @@ export function PropertiesPanel() {
 
             {/* Caption / text style — on caption tracks every control cascades to the whole layer */}
             {sections.includes('captionStyle') && (
-              <Section title="字幕样式" icon={<Type className="w-3 h-3" />}>
+              <Section title={i18nT('feat_properties.k_41085f11')} icon={<Type className="w-3 h-3" />}>
                 {trackKind === 'text' && textStylePacks.length > 0 && (
-                  <Row label="样式包">
+                  <Row label={i18nT('feat_properties.k_98d13730')}>
                     <select
                       value={String((clip.metadata as Record<string, unknown> | undefined)?.style_pack_id ?? '')}
                       onChange={(e) => {
@@ -952,7 +954,7 @@ export function PropertiesPanel() {
                       className="flex-1 bg-surface-container rounded-cw-xs px-2 py-1 text-body-sm text-on-surface
                         outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
                     >
-                      <option value="">（不使用样式包）</option>
+                      <option value="">{i18nT('feat_properties.k_258f5e48')}</option>
                       {textStylePacks.map((p) => (
                         <option key={p.id} value={p.id}>{p.name}</option>
                       ))}
@@ -980,14 +982,14 @@ export function PropertiesPanel() {
                       className="flex-1 bg-surface-container rounded-cw-xs px-2 py-1 text-body-sm text-on-surface
                         outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
                     >
-                      <option value="">（不使用 asset pack）</option>
+                      <option value="">{i18nT('feat_properties.k_b81ca318')}</option>
                       {assetPacks.map((p) => (
                         <option key={p.id} value={p.id}>{p.name}</option>
                       ))}
                     </select>
                   </Row>
                 )}
-                <Row label="字体族">
+                <Row label={i18nT('feat_properties.k_df2cacb9')}>
                   <select
                     value={clip.font ?? 'Inter'}
                     onChange={(e) => applyStyle({ font: e.target.value })}
@@ -999,10 +1001,10 @@ export function PropertiesPanel() {
                     ))}
                   </select>
                 </Row>
-                <Row label="字号">
+                <Row label={i18nT('admin_fonts.k_576ccdb1')}>
                   <NumberInput value={clip.font_size ?? 48} onChange={(v) => applyStyle({ font_size: Math.max(8, v) })} />
                 </Row>
-                <Row label="颜色">
+                <Row label={i18nT('feat_properties.k_8ef48860')}>
                   <input
                     type="color"
                     value={clip.font_color ?? '#FFFFFF'}
@@ -1010,48 +1012,48 @@ export function PropertiesPanel() {
                     className="w-8 h-7 rounded-cw-xs border border-outline-variant/40 bg-transparent cursor-pointer"
                   />
                 </Row>
-                <Row label="粗细">
+                <Row label={i18nT('feat_properties.k_4c379eb0')}>
                   <select
                     value={clip.font_weight ?? 'normal'}
                     onChange={(e) => applyStyle({ font_weight: e.target.value })}
                     className="flex-1 bg-surface-container rounded-cw-xs px-2 py-1 text-body-sm text-on-surface
                       outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
                   >
-                    <option value="normal">常规</option>
-                    <option value="bold">加粗</option>
+                    <option value="normal">{i18nT('feat_properties.k_f1484fa7')}</option>
+                    <option value="bold">{i18nT('feat_properties.k_f670b2ad')}</option>
                   </select>
                 </Row>
-                <Row label="斜体">
+                <Row label={i18nT('feat_properties.k_af5a2c8b')}>
                   <select
                     value={clip.font_italic ? 'italic' : 'normal'}
                     onChange={(e) => applyStyle({ font_italic: e.target.value === 'italic' })}
                     className="flex-1 bg-surface-container rounded-cw-xs px-2 py-1 text-body-sm text-on-surface
                       outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
                   >
-                    <option value="normal">常规</option>
-                    <option value="italic">斜体</option>
+                    <option value="normal">{i18nT('feat_properties.k_f1484fa7')}</option>
+                    <option value="italic">{i18nT('feat_properties.k_af5a2c8b')}</option>
                   </select>
                 </Row>
-                <Row label="对齐">
+                <Row label={i18nT('feat_properties.k_6ff4e893')}>
                   <select
                     value={clip.text_align ?? (trackKind === 'caption' ? 'center' : 'left')}
                     onChange={(e) => applyStyle({ text_align: e.target.value as 'left' | 'center' | 'right' })}
                     className="flex-1 bg-surface-container rounded-cw-xs px-2 py-1 text-body-sm text-on-surface
                       outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
                   >
-                    <option value="left">左对齐</option>
-                    <option value="center">居中对齐</option>
-                    <option value="right">右对齐</option>
+                    <option value="left">{i18nT('feat_properties.k_413f8db6')}</option>
+                    <option value="center">{i18nT('feat_properties.k_5be891c5')}</option>
+                    <option value="right">{i18nT('feat_properties.k_70fe40de')}</option>
                   </select>
                 </Row>
-                <Row label="字距">
+                <Row label={i18nT('feat_properties.k_c86f1b36')}>
                   <NumberInput value={clip.letter_spacing ?? 0} onChange={(v) => applyStyle({ letter_spacing: v })} />
-                  <span className="text-caption text-on-surface-variant" title="drawtext 导出路径不渲染字距，仅 ASS 字幕路径与预览生效">仅预览*</span>
+                  <span className="text-caption text-on-surface-variant" title={i18nT('feat_properties.k_b8218427')}>{i18nT('feat_properties.k_9be1c365')}</span>
                 </Row>
-                <Row label="描边宽度">
+                <Row label={i18nT('feat_properties.k_de4b5a59')}>
                   <NumberInput value={clip.stroke_width ?? 0} onChange={(v) => applyStyle({ stroke_width: Math.max(0, v) })} />
                 </Row>
-                <Row label="描边颜色">
+                <Row label={i18nT('feat_properties.k_eaa98f95')}>
                   <input
                     type="color"
                     value={clip.stroke_color ?? '#000000'}
@@ -1059,17 +1061,17 @@ export function PropertiesPanel() {
                     className="w-8 h-7 rounded-cw-xs border border-outline-variant/40 bg-transparent cursor-pointer"
                   />
                 </Row>
-                <Row label="阴影 X">
+                <Row label={i18nT('feat_properties.k_650f2d18')}>
                   <NumberInput value={clip.shadow_x ?? 0} onChange={(v) => applyStyle({ shadow_x: v })} />
                 </Row>
-                <Row label="阴影 Y">
+                <Row label={i18nT('feat_properties.k_1f7af2a6')}>
                   <NumberInput value={clip.shadow_y ?? 0} onChange={(v) => applyStyle({ shadow_y: v })} />
                 </Row>
-                <Row label="阴影模糊">
+                <Row label={i18nT('feat_properties.k_7f36b37b')}>
                   <NumberInput value={clip.shadow_blur ?? 0} onChange={(v) => applyStyle({ shadow_blur: Math.max(0, v) })} />
-                  <span className="text-caption text-on-surface-variant" title="drawtext 导出无阴影模糊（仅偏移+颜色生效），模糊仅预览呈现">仅预览*</span>
+                  <span className="text-caption text-on-surface-variant" title={i18nT('feat_properties.k_ab157c4f')}>{i18nT('feat_properties.k_9be1c365')}</span>
                 </Row>
-                <Row label="阴影颜色">
+                <Row label={i18nT('feat_properties.k_2dafdabe')}>
                   <input
                     type="color"
                     value={clip.shadow_color ?? '#000000'}
@@ -1077,10 +1079,10 @@ export function PropertiesPanel() {
                     className="w-8 h-7 rounded-cw-xs border border-outline-variant/40 bg-transparent cursor-pointer"
                   />
                 </Row>
-                <Row label="发光宽度">
+                <Row label={i18nT('feat_properties.k_45a7b662')}>
                   <NumberInput value={clip.glow_width ?? 0} onChange={(v) => applyStyle({ glow_width: Math.max(0, v) })} />
                 </Row>
-                <Row label="发光颜色">
+                <Row label={i18nT('feat_properties.k_ef6c5bc1')}>
                   <input
                     type="color"
                     value={clip.glow_color ?? '#FFFFFF'}
@@ -1092,15 +1094,15 @@ export function PropertiesPanel() {
             )}
 
             {/* Transitions */}
-            <Section title="转场">
-              <Row label="入场">
+            <Section title={i18nT('admin_typeMaker.k_82b64f99')}>
+              <Row label={i18nT('feat_properties.k_044f9d31')}>
                 <TransitionSelect value={clip.transition_in ?? ''} onChange={(v) => { pushHistory(); reportLearn('apply_transition', { transition_type: v || 'hard_cut' }); set({ transition_in: v || null }); }} />
               </Row>
-              <Row label="出场">
+              <Row label={i18nT('feat_properties.k_2125eddd')}>
                 <TransitionSelect value={clip.transition_out ?? ''} onChange={(v) => { pushHistory(); reportLearn('apply_transition', { transition_type: v || 'hard_cut' }); set({ transition_out: v || null }); }} />
               </Row>
               {clip.transition_in && (
-                <Slider label="转场时长" min={0.1} max={2} step={0.1} value={round2(clip.transition_duration_sec ?? 0.5)}
+                <Slider label={i18nT('admin_typeDetail.k_37307d8c')} min={0.1} max={2} step={0.1} value={round2(clip.transition_duration_sec ?? 0.5)}
                   onChange={(v) => { pushHistory(); set({ transition_duration_sec: v }); }} />
               )}
             </Section>
@@ -1139,8 +1141,7 @@ export function PropertiesPanel() {
 
       {selectedClipIds.length > 1 && (
         <div className="px-3 py-2 border-t border-outline-variant/30 text-label-sm text-on-surface-variant shrink-0">
-          已选择 {selectedClipIds.length} 个片段（显示第一个）
-        </div>
+          {i18nT('feat_properties.k_743aaf95')} {selectedClipIds.length} {i18nT('feat_properties.k_cd49ec09')} </div>
       )}
     </div>
   );
@@ -1156,16 +1157,15 @@ export function PropertiesPanel() {
  * 全部字符串过 `asText`（不变量 #13）：spec 来自模型生成，形状不可信。
  */
 function MgSpecSection({ clip }: { clip: Clip }) {
+  useTranslation();
   const spec = useMemo(() => mgSpecOf(clip.metadata), [clip.metadata]);
   const [expanded, setExpanded] = useState(false);
 
   if (!spec) {
     return (
-      <Section title="动画详情 (MG)" icon={<Sparkles className="w-3 h-3" />}>
+      <Section title={i18nT('feat_properties.k_9243ec76')} icon={<Sparkles className="w-3 h-3" />}>
         <p className="text-caption text-on-surface-variant/80" data-testid="mg-spec-missing">
-          这个动画片段没有结构化定义（`metadata.mg_def` 为空）：预览只能显示占位形，
-          导出会走后端默认渲染。重新生成动画或让 agent 重派 animation 阶段可恢复。
-        </p>
+          {i18nT('feat_properties.k_eaed9062')} </p>
       </Section>
     );
   }
@@ -1177,18 +1177,18 @@ function MgSpecSection({ clip }: { clip: Clip }) {
   const animId = typeof spec.animation_id === 'string' ? spec.animation_id : '';
 
   return (
-    <Section title="动画详情 (MG)" icon={<Sparkles className="w-3 h-3" />}>
-      <Row label="动画 ID">
+    <Section title={i18nT('feat_properties.k_9243ec76')} icon={<Sparkles className="w-3 h-3" />}>
+      <Row label={i18nT('feat_properties.k_060eef3e')}>
         <span className="text-body-sm font-mono text-on-surface truncate" title={animId}>
           {animId ? asText(animId) : '—'}
         </span>
       </Row>
-      <Row label="时长 / 画布">
+      <Row label={i18nT('feat_properties.k_51560e35')}>
         <span className="text-body-sm text-on-surface">
           {duration.toFixed(2)}s{width > 0 && height > 0 ? ` · ${width}×${height}` : ''}
         </span>
       </Row>
-      <Row label="元素数">
+      <Row label={i18nT('feat_properties.k_9439681a')}>
         <span className="text-body-sm text-on-surface" data-testid="mg-spec-element-count">
           {elements.length}
         </span>
@@ -1201,7 +1201,7 @@ function MgSpecSection({ clip }: { clip: Clip }) {
           text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
         data-testid="mg-spec-toggle"
       >
-        {expanded ? '收起元素明细' : `展开元素明细（${elements.length} 项）`}
+        {expanded ? i18nT('feat_properties.k_4fb0eb1e') : i18nT('feat_properties.k_513cb76f', { v0: elements.length })}
       </button>
 
       {expanded && (
@@ -1229,7 +1229,7 @@ function MgSpecSection({ clip }: { clip: Clip }) {
                 className="rounded-cw-xs bg-surface-container px-2 py-1 text-caption text-on-surface">
                 <div className="flex items-baseline gap-1.5">
                   <span className="font-mono text-primary">{asText(String(el.type || '?'))}</span>
-                  <span className="text-on-surface-variant/70">{kfs.length} 帧</span>
+                  <span className="text-on-surface-variant/70">{kfs.length} {i18nT('feat_properties.k_63917a8d')}</span>
                   <span className="ml-auto text-on-surface-variant/70">{span}</span>
                 </div>
                 {text && (
@@ -1249,16 +1249,13 @@ function MgSpecSection({ clip }: { clip: Clip }) {
           })}
           {elements.length > 30 && (
             <li className="text-caption text-on-surface-variant/60">
-              还有 {elements.length - 30} 个元素未列出
-            </li>
+              {i18nT('feat_assets.k_1cb39e38')} {elements.length - 30} {i18nT('feat_properties.k_06905e40')} </li>
           )}
         </ul>
       )}
 
       <p className="mt-1 text-caption text-on-surface-variant/50">
-        只读：这份定义由动画 agent 生成并经后端校验；手改容易绕过白名单，
-        所以面板只展示、不改写。要改请在需求对话里描述。
-      </p>
+        {i18nT('feat_properties.k_146eef46')} </p>
     </Section>
   );
 }
@@ -1268,10 +1265,11 @@ function MgSpecSection({ clip }: { clip: Clip }) {
  * mini timeline strip (P4-7 / P4-9).
  */
 function AnimationSection({ clip }: { clip: Clip }) {
+  useTranslation();
   const updateClip = useTimelineStore((s) => s.updateClip);
   const setCurrentTime = usePreviewStore((s) => s.setCurrentTime);
   const currentTimeSec = usePreviewStore((s) => s.currentTimeSec);
-  const [activeCat, setActiveCat] = useState<string>('入场');
+  const [activeCat, setActiveCat] = useState<AnimationCategory>('入场');
   const [presets, setPresets] = useState<AnimationPreset[]>(ANIMATION_PRESETS);
   const [presetSource, setPresetSource] = useState<'backend' | 'static'>('static');
 
@@ -1313,7 +1311,7 @@ function AnimationSection({ clip }: { clip: Clip }) {
     updateClip(clip.id, { keyframes: [...kept, ...presetKfs].sort((a, b) => a.time - b.time) });
   };
 
-  const categories = ['入场', '出场', '强调', '循环'];
+  const categories: AnimationCategory[] = ['入场', '出场', '强调', '循环'];
   const visible = presets.filter((p) => p.category === activeCat);
 
   // Playhead position within clip (0-1) for the strip
@@ -1329,9 +1327,9 @@ function AnimationSection({ clip }: { clip: Clip }) {
   };
 
   return (
-    <Section title="动画 Animation" icon={<Wand2 className="w-3 h-3" />}>
+    <Section title={i18nT('feat_properties.k_b6b079d5')} icon={<Wand2 className="w-3 h-3" />}>
       <p className="text-caption text-on-surface-variant/60 mb-2">
-        {presetSource === 'backend' ? `在线预设 · ${presets.length} 个（来自后端）` : '离线预设 · 静态内置'}
+        {presetSource === 'backend' ? i18nT('feat_properties.k_f4219a70', { v0: presets.length }) : i18nT('feat_properties.k_968018a0')}
       </p>
       {/* category tabs */}
       <div className="flex gap-1 mb-2">
@@ -1340,7 +1338,7 @@ function AnimationSection({ clip }: { clip: Clip }) {
             className={`flex-1 px-1.5 py-1 rounded-cw-xs text-label-sm transition-colors cursor-pointer ${
               activeCat === c ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface'
             }`}>
-            {c}
+            {animationCategoryLabel(c)}
           </button>
         ))}
       </div>
@@ -1348,10 +1346,10 @@ function AnimationSection({ clip }: { clip: Clip }) {
       {/* preset grid */}
       <div className="grid grid-cols-3 gap-1.5 mb-3">
         {visible.length === 0 && (
-          <p className="col-span-3 text-center text-caption text-on-surface-variant/50 py-1.5">该分类暂无预设</p>
+          <p className="col-span-3 text-center text-caption text-on-surface-variant/50 py-1.5">{i18nT('feat_properties.k_ba8382cb')}</p>
         )}
         {visible.map((p) => (
-          <button key={p.id} onClick={() => applyPreset(p.id)} title={`应用「${p.name}」动画`}
+          <button key={p.id} onClick={() => applyPreset(p.id)} title={i18nT('feat_properties.k_6503754b', { v0: p.name })}
             className="flex flex-col items-center gap-1 px-1 py-2 rounded-cw-sm bg-surface-container-high border border-outline-variant/20
               hover:border-primary/50 hover:bg-primary/10 transition-all duration-short3 cursor-pointer group">
             <span className="text-body text-on-surface-variant group-hover:text-primary transition-colors">{p.icon}</span>
@@ -1362,7 +1360,7 @@ function AnimationSection({ clip }: { clip: Clip }) {
 
       {/* keyframe timeline strip */}
       <div>
-        <p className="text-caption text-on-surface-variant mb-1.5">关键帧时间轴（点击定位）</p>
+        <p className="text-caption text-on-surface-variant mb-1.5">{i18nT('feat_properties.k_b9d805ba')}</p>
         <div
           onClick={seekStrip}
           className="relative h-8 bg-surface rounded-cw-xs border border-outline-variant/30 cursor-pointer overflow-hidden group"
@@ -1382,8 +1380,7 @@ function AnimationSection({ clip }: { clip: Clip }) {
           ))}
           {safeKeyframes(clip).length === 0 && (
             <span className="absolute inset-0 flex items-center justify-center text-caption text-on-surface-variant/50">
-              无关键帧 — 应用预设或手动添加
-            </span>
+              {i18nT('feat_properties.k_4106ed00')} </span>
           )}
         </div>
       </div>
@@ -1401,6 +1398,7 @@ function TransformSection({ clip, pushHistory, set }: {
   pushHistory: () => void;
   set: (u: Partial<Clip>) => void;
 }) {
+  useTranslation();
   const t = (clip.metadata?.transform ?? {}) as { x?: number; y?: number; scale?: number; rotation?: number };
   const x = t.x ?? 0;
   const y = t.y ?? 0;
@@ -1442,21 +1440,20 @@ function TransformSection({ clip, pushHistory, set }: {
   };
 
   return (
-    <Section title="变换 Transform" icon={<Move className="w-3 h-3" />}>
-      <Slider label="位置 X" min={-1} max={1} step={0.01} value={round2(x)}
+    <Section title={i18nT('feat_properties.k_95fca933')} icon={<Move className="w-3 h-3" />}>
+      <Slider label={i18nT('feat_properties.k_2d5b76ab')} min={-1} max={1} step={0.01} value={round2(x)}
         onChange={(v) => setTransform({ x: v })} />
-      <Slider label="位置 Y" min={-1} max={1} step={0.01} value={round2(y)}
+      <Slider label={i18nT('feat_properties.k_36a65867')} min={-1} max={1} step={0.01} value={round2(y)}
         onChange={(v) => setTransform({ y: v })} />
-      <Slider label="缩放" min={0.1} max={3} step={0.05} value={round2(scale)}
+      <Slider label={i18nT('feat_properties.k_12e2ed4d')} min={0.1} max={3} step={0.05} value={round2(scale)}
         onChange={(v) => setTransform({ scale: v })} />
-      <Slider label="旋转 °" min={-180} max={180} step={1} value={rotation}
+      <Slider label={i18nT('feat_properties.k_cbd21045')} min={-180} max={180} step={1} value={rotation}
         onChange={(v) => setTransform({ rotation: v })} />
       <button onClick={reset}
         className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-cw-xs
           bg-surface-container-high text-on-surface-variant text-label-sm hover:text-on-surface
           hover:bg-surface-container transition-colors cursor-pointer">
-        <RotateCcw className="w-3 h-3" /> 重置变换
-      </button>
+        <RotateCcw className="w-3 h-3" /> {i18nT('feat_properties.k_9d39f009')} </button>
     </Section>
   );
 }
@@ -1469,20 +1466,21 @@ function ShapeSection({ clip, pushHistory, set }: {
   pushHistory: () => void;
   set: (u: Partial<Clip>) => void;
 }) {
+  useTranslation();
   return (
-    <Section title="形状" icon={<Shapes className="w-3 h-3" />}>
-      <Row label="形状">
+    <Section title={i18nT('feat_properties.k_2899ac97')} icon={<Shapes className="w-3 h-3" />}>
+      <Row label={i18nT('feat_properties.k_2899ac97')}>
         <select
           value={clip.shape ?? 'rect'}
           onChange={(e) => { pushHistory(); set({ shape: e.target.value }); }}
           className="flex-1 bg-surface-container rounded-cw-xs px-2 py-1 text-body-sm text-on-surface
             outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
         >
-          <option value="rect">矩形</option>
-          <option value="ellipse">椭圆</option>
+          <option value="rect">{i18nT('feat_properties.k_b5d5ad39')}</option>
+          <option value="ellipse">{i18nT('feat_properties.k_229298d2')}</option>
         </select>
       </Row>
-      <Row label="填充色">
+      <Row label={i18nT('feat_properties.k_3c48d6f6')}>
         <input
           type="color"
           value={clip.fill ?? '#FFFFFF'}
@@ -1502,12 +1500,13 @@ function WaveformSection({ clip, pushHistory, set }: {
   pushHistory: () => void;
   set: (u: Partial<Clip>) => void;
 }) {
+  useTranslation();
   return (
-    <Section title="波形" icon={<BarChart3 className="w-3 h-3" />}>
-      <Row label="柱数">
+    <Section title={i18nT('feat_properties.k_2e7645b2')} icon={<BarChart3 className="w-3 h-3" />}>
+      <Row label={i18nT('feat_properties.k_57119ce0')}>
         <NumberInput value={clip.bar_count ?? 32} onChange={(v) => { pushHistory(); set({ bar_count: Math.round(Math.min(256, Math.max(8, v))) }); }} />
       </Row>
-      <Row label="柱宽">
+      <Row label={i18nT('feat_properties.k_b77428f2')}>
         <NumberInput value={clip.bar_width ?? 0.5} onChange={(v) => { pushHistory(); set({ bar_width: Math.min(1, Math.max(0.1, v)) }); }} />
       </Row>
     </Section>
@@ -1522,21 +1521,22 @@ function ImageSection({ clip, pushHistory, set }: {
   pushHistory: () => void;
   set: (u: Partial<Clip>) => void;
 }) {
+  useTranslation();
   // 裁切区域按整幅画面初始化：四个控件都基于「当前值 ?? 整幅」写回，
   // 避免只改一个字段时其它三个变 undefined（后端按 None 处理 → 裁出空画面）。
   const IMG_RECT = clip.image_rect ?? { x: 0, y: 0, w: 1, h: 1 };
   return (
-    <Section title="适配" icon={<ImageIcon className="w-3 h-3" />}>
-      <Row label="适配方式">
+    <Section title={i18nT('feat_properties.k_b72c8bf4')} icon={<ImageIcon className="w-3 h-3" />}>
+      <Row label={i18nT('feat_properties.k_050b09d3')}>
         <select
           value={clip.image_fit ?? 'cover'}
           onChange={(e) => { pushHistory(); set({ image_fit: e.target.value as Clip['image_fit'] }); }}
           className="flex-1 bg-surface-container rounded-cw-xs px-2 py-1 text-body-sm text-on-surface
             outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
         >
-          <option value="cover">铺满 (cover)</option>
-          <option value="contain">完整 (contain)</option>
-          <option value="free">自由 (free)</option>
+          <option value="cover">{i18nT('feat_properties.k_1f3efafe')}</option>
+          <option value="contain">{i18nT('feat_properties.k_a9659fe2')}</option>
+          <option value="free">{i18nT('feat_properties.k_48f1fede')}</option>
         </select>
       </Row>
       <button
@@ -1546,31 +1546,30 @@ function ImageSection({ clip, pushHistory, set }: {
           bg-surface-container-high text-on-surface-variant text-label-sm hover:text-on-surface
           hover:bg-surface-container transition-colors disabled:opacity-30 disabled:cursor-default cursor-pointer"
       >
-        <RotateCcw className="w-3 h-3" /> 重置裁切区域
-      </button>
+        <RotateCcw className="w-3 h-3" /> {i18nT('feat_properties.k_dbdb76f3')} </button>
 
       {/* PRD W1.3 不匹配项 5：`image_rect` 前后端都有，但旧面板只给「重置」、没有可见数值编辑。
           现在补四个数值控件（归一化 0–1，与 schema 的 image_rect 语义一致）；
           没有值时先按整幅画面初始化，避免"点开就是空"。 */}
-      <Row label="裁切 x">
+      <Row label={i18nT('feat_properties.k_02943180')}>
         <NumberInput
           value={clip.image_rect?.x ?? 0}
           onChange={(v) => { pushHistory(); set({ image_rect: { ...IMG_RECT, x: clampNum(v, 0, 1) } }); }}
         />
       </Row>
-      <Row label="裁切 y">
+      <Row label={i18nT('feat_properties.k_b0d68881')}>
         <NumberInput
           value={clip.image_rect?.y ?? 0}
           onChange={(v) => { pushHistory(); set({ image_rect: { ...IMG_RECT, y: clampNum(v, 0, 1) } }); }}
         />
       </Row>
-      <Row label="裁切宽">
+      <Row label={i18nT('feat_properties.k_f3c6837f')}>
         <NumberInput
           value={clip.image_rect?.w ?? 1}
           onChange={(v) => { pushHistory(); set({ image_rect: { ...IMG_RECT, w: clampNum(v, 0.01, 1) } }); }}
         />
       </Row>
-      <Row label="裁切高">
+      <Row label={i18nT('feat_properties.k_0b866109')}>
         <NumberInput
           value={clip.image_rect?.h ?? 1}
           onChange={(v) => { pushHistory(); set({ image_rect: { ...IMG_RECT, h: clampNum(v, 0.01, 1) } }); }}
@@ -1579,17 +1578,17 @@ function ImageSection({ clip, pushHistory, set }: {
 
       {/* M4: 蒙版 */}
       <div className="pt-2 border-t border-outline-variant/20">
-        <p className="text-label font-medium text-on-surface-variant mb-2">蒙版</p>
-        <Row label="类型">
+        <p className="text-label font-medium text-on-surface-variant mb-2">{i18nT('feat_properties.k_baa2fe61')}</p>
+        <Row label={i18nT('admin_typeMaker.k_e4e46c72')}>
           <select
             value={clip.mask_type ?? 'none'}
             onChange={(e) => { pushHistory(); set({ mask_type: (e.target.value || 'none') as Clip['mask_type'] }); }}
             className="flex-1 bg-surface-container rounded-cw-xs px-2 py-1 text-body-sm text-on-surface
               outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
           >
-            <option value="none">无</option>
-            <option value="rect">矩形</option>
-            <option value="ellipse">椭圆</option>
+            <option value="none">{i18nT('feat_properties.k_72077749')}</option>
+            <option value="rect">{i18nT('feat_properties.k_b5d5ad39')}</option>
+            <option value="ellipse">{i18nT('feat_properties.k_229298d2')}</option>
           </select>
         </Row>
         {clip.mask_type && clip.mask_type !== 'none' && (
@@ -1599,13 +1598,13 @@ function ImageSection({ clip, pushHistory, set }: {
                 mask_inverted，旧面板一个都没暴露。羽毛与旋转是 FFmpeg 侧真实生效的
                 （render.py 的蒙版滤镜），倒置是布尔开关，三个都补上；
                 `mask_points`（多边形顶点）结构复杂，本期保持只读不新增编辑。 */}
-            <Slider label="羽化" min={0} max={100} step={1} value={clip.mask_feather ?? 0}
+            <Slider label={i18nT('feat_properties.k_1a79e874')} min={0} max={100} step={1} value={clip.mask_feather ?? 0}
               onChange={(v) => { pushHistory(); set({ mask_feather: v }); }} />
-            <Row label="旋转">
+            <Row label={i18nT('feat_properties.k_a69e51e5')}>
               <NumberInput value={clip.mask_rotation ?? 0}
                 onChange={(v) => { pushHistory(); set({ mask_rotation: v }); }} />
             </Row>
-            <Row label="倒置">
+            <Row label={i18nT('feat_properties.k_627a0c31')}>
               <input
                 type="checkbox"
                 checked={!!clip.mask_inverted}
@@ -1616,8 +1615,7 @@ function ImageSection({ clip, pushHistory, set }: {
             </Row>
             {clip.mask_points != null && (
               <p className="text-caption text-on-surface-variant/70" data-testid="mask-points-note">
-                该片段带 {clip.mask_points} 个多边形蒙版顶点；本期面板不编辑顶点，导出仍按原值生效。
-              </p>
+                {i18nT('feat_properties.k_0896f0e7')} {clip.mask_points} {i18nT('feat_properties.k_361a566a')} </p>
             )}
           </>
         )}
@@ -1632,6 +1630,7 @@ function MaskRectEditor({ clip, pushHistory, set }: {
   pushHistory: () => void;
   set: (u: Partial<Clip>) => void;
 }) {
+  useTranslation();
   const r = clip.mask_rect ?? { x: 0, y: 0, w: 1, h: 1 };
   const patch = (p: Partial<{ x: number; y: number; w: number; h: number }>) => {
     pushHistory();
@@ -1643,9 +1642,9 @@ function MaskRectEditor({ clip, pushHistory, set }: {
         onChange={(v) => patch({ x: Math.min(v, 1 - r.w) })} />
       <Slider label="Y" min={0} max={1} step={0.01} value={round2(r.y)}
         onChange={(v) => patch({ y: Math.min(v, 1 - r.h) })} />
-      <Slider label="宽" min={0.05} max={1} step={0.01} value={round2(r.w)}
+      <Slider label={i18nT('feat_properties.k_6395f44b')} min={0.05} max={1} step={0.01} value={round2(r.w)}
         onChange={(v) => patch({ w: Math.min(v, 1 - r.x) })} />
-      <Slider label="高" min={0.05} max={1} step={0.01} value={round2(r.h)}
+      <Slider label={i18nT('persona.k_b096b3f5')} min={0.05} max={1} step={0.01} value={round2(r.h)}
         onChange={(v) => patch({ h: Math.min(v, 1 - r.y) })} />
     </div>
   );
@@ -1656,6 +1655,7 @@ function MaskRectEditor({ clip, pushHistory, set }: {
  * and jump between keyframes. Writes through timelineStore with history.
  */
 function KeyframeEditor({ clip }: { clip: Clip }) {
+  useTranslation();
   const addKeyframe = useTimelineStore((s) => s.addKeyframe);
   const removeKeyframe = useTimelineStore((s) => s.removeKeyframe);
   const updateKeyframe = useTimelineStore((s) => s.updateKeyframe);
@@ -1769,7 +1769,7 @@ function KeyframeEditor({ clip }: { clip: Clip }) {
   };
 
   return (
-    <Section title="关键帧动画" icon={<Diamond className="w-3 h-3" />}>
+    <Section title={i18nT('feat_properties.k_eadec5be')} icon={<Diamond className="w-3 h-3" />}>
       {/* add-at-playhead row */}
       <div className="flex items-center gap-2">
         <button
@@ -1780,16 +1780,16 @@ function KeyframeEditor({ clip }: { clip: Clip }) {
             hover:opacity-90 disabled:opacity-30 transition-opacity cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
-          {inClip ? `在播放头添加 (${localT.toFixed(2)})` : '播放头不在片段内'}
+          {inClip ? i18nT('feat_properties.k_2b3789c6', { v0: localT.toFixed(2) }) : i18nT('feat_properties.k_3ebed21f')}
         </button>
         <button onClick={() => jumpTo(-1)} disabled={safeKeyframes(clip).length === 0}
           className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer"
-          title="上一个关键帧">
+          title={i18nT('feat_properties.k_c408040f')}>
           <ChevronLeft className="w-3.5 h-3.5" />
         </button>
         <button onClick={() => jumpTo(1)} disabled={safeKeyframes(clip).length === 0}
           className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer"
-          title="下一个关键帧">
+          title={i18nT('feat_properties.k_d6100a91')}>
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
       </div>
@@ -1801,16 +1801,15 @@ function KeyframeEditor({ clip }: { clip: Clip }) {
         className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-cw-xs
           bg-surface-container text-on-surface-variant text-label-sm font-medium border border-outline-variant/30
           hover:text-primary hover:border-primary/40 disabled:opacity-30 transition-colors cursor-pointer"
-        title="在播放头添加速度关键帧（预览层时间重映射）"
+        title={i18nT('feat_properties.k_8b5253e8')}
       >
         <Gauge className="w-3.5 h-3.5" />
-        {inClip ? '添加速度关键帧 (变速)' : '播放头不在片段内'}
+        {inClip ? i18nT('feat_properties.k_a192e9ec') : i18nT('feat_properties.k_3ebed21f')}
       </button>
 
       {safeKeyframes(clip).length === 0 ? (
         <p className="text-label-sm text-on-surface-variant leading-relaxed">
-          无关键帧。将播放头移到片段内，点击「添加」记录当前属性值，即可创建动画。
-        </p>
+          {i18nT('feat_properties.k_dbeca7a6')} </p>
       ) : (
         <div className="space-y-1.5">
           {safeKeyframes(clip).map((kf, i) => (
@@ -1819,7 +1818,7 @@ function KeyframeEditor({ clip }: { clip: Clip }) {
               <button
                 onClick={() => setCurrentTime(clip.start_sec + kf.time * clip.duration_sec)}
                 className="font-mono text-label-sm text-primary hover:underline cursor-pointer shrink-0"
-                title="跳转到此关键帧"
+                title={i18nT('feat_properties.k_032cfeca')}
               >
                 {kf.time.toFixed(2)}
               </button>
@@ -1828,7 +1827,7 @@ function KeyframeEditor({ clip }: { clip: Clip }) {
                 onChange={(e) => setEasing(kf.time, e.target.value)}
                 className="flex-1 min-w-0 bg-surface rounded-cw-xs px-1.5 py-0.5 text-caption font-mono text-on-surface-variant
                   outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
-                title="缓动函数"
+                title={i18nT('feat_properties.k_43c7df04')}
               >
                 {EASING_NAMES.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
@@ -1853,12 +1852,12 @@ function KeyframeEditor({ clip }: { clip: Clip }) {
               {/* M5: 显示速度属性，可单独删除 */}
               {kf.properties.speed !== undefined && (
                 <span className="shrink-0 flex items-center gap-1 text-caption font-mono text-track-video"
-                  title="速度关键帧（时间重映射）">
+                  title={i18nT('feat_properties.k_8600034e')}>
                   <Gauge className="w-3 h-3" />
                   {round2(kf.properties.speed)}×
                   <button onClick={() => removeSpeedAt(kf.time)}
                     className="p-0.5 rounded text-on-surface-variant/50 hover:text-error transition-colors cursor-pointer"
-                    title="移除速度关键帧">
+                    title={i18nT('feat_properties.k_d5b73fd7')}>
                     <X className="w-3 h-3" />
                   </button>
                 </span>
@@ -1866,7 +1865,7 @@ function KeyframeEditor({ clip }: { clip: Clip }) {
               <button
                 onClick={() => removeAt(kf.time)}
                 className="p-1 rounded-cw-xs text-on-surface-variant hover:text-error opacity-100 transition-all cursor-pointer"
-                title="删除关键帧"
+                title={i18nT('feat_properties.k_2effa774')}
               >
                 <Trash2 className="w-3 h-3" />
               </button>
@@ -1889,20 +1888,21 @@ function KeyframeEditor({ clip }: { clip: Clip }) {
 }
 
 function NoSelection() {
+  useTranslation();
   return (
     <div className="flex flex-col items-center justify-center h-full text-center px-6">
       <div className="w-12 h-12 rounded-cw-full bg-surface-container flex items-center justify-center mb-3">
         <SlidersHorizontal className="w-5 h-5 text-on-surface-variant/50" />
       </div>
-      <p className="text-body-sm text-on-surface font-medium mb-1">未选择片段</p>
+      <p className="text-body-sm text-on-surface font-medium mb-1">{i18nT('feat_properties.k_818ebbab')}</p>
       <p className="text-label-sm text-on-surface-variant leading-relaxed">
-        在时间轴上点击任意片段，即可在此查看和编辑其属性。
-      </p>
+        {i18nT('feat_properties.k_9013988f')} </p>
     </div>
   );
 }
 
 function Section({ title, icon, children }: { title: string; icon?: React.ReactNode; children: React.ReactNode }) {
+  useTranslation();
   return (
     <div>
       <h3 className="flex items-center gap-1.5 text-label font-medium text-on-surface-variant uppercase tracking-wide mb-2">
@@ -1917,6 +1917,7 @@ function Section({ title, icon, children }: { title: string; icon?: React.ReactN
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  useTranslation();
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-label text-on-surface-variant whitespace-nowrap">{label}</span>
@@ -1926,6 +1927,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 function NumberInput({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  useTranslation();
   const [text, setText] = useState(String(round2(value)));
   const [focused, setFocused] = useState(false);
   // Sync from the clip value while the field is not being edited
@@ -1966,6 +1968,7 @@ function KfNumberInput({
   max?: number;
   onChange: (v: number) => void;
 }) {
+  useTranslation();
   const fmt = (v: number) => String(Math.round(v * 100) / 100);
   const [text, setText] = useState(fmt(value));
   const [focused, setFocused] = useState(false);
@@ -1998,8 +2001,8 @@ function KfNumberInput({
 const TRANSITIONS = ['', 'hard_cut', 'fade', 'dissolve', 'glitch', 'pixel_dissolve', 'slide', 'wipe'];
 
 const TRANSITION_LABELS: Record<string, string> = {
-  '': '无', hard_cut: '硬切', fade: '淡入淡出', dissolve: '溶解', glitch: '故障',
-  pixel_dissolve: '像素溶解', slide: '滑动', wipe: '擦除',
+  get ''() { return i18nT('feat_properties.k_72077749'); }, get hard_cut() { return i18nT('admin_typeMaker.k_96180841'); }, get fade() { return i18nT('feat_properties.k_31f825ff'); }, get dissolve() { return i18nT('feat_properties.k_854e15b9'); }, get glitch() { return i18nT('feat_properties.k_5e3fe540'); },
+  get pixel_dissolve() { return i18nT('feat_properties.k_46386cd3'); }, get slide() { return i18nT('feat_properties.k_3723aab5'); }, get wipe() { return i18nT('feat_properties.k_c6e6ccc1'); },
 };
 
 // X2: 后端导出仅支持 normal + screen/multiply/overlay（PiP blend 滤镜），
@@ -2007,24 +2010,25 @@ const TRANSITION_LABELS: Record<string, string> = {
 const BLEND_MODES = ['normal', 'screen', 'multiply', 'overlay'];
 
 const BLEND_LABELS: Record<string, string> = {
-  normal: '正常', multiply: '正片叠底', screen: '滤色', overlay: '叠加', darken: '变暗',
-  lighten: '变亮', 'color-dodge': '颜色减淡', 'color-burn': '颜色加深', 'hard-light': '强光',
-  'soft-light': '柔光', difference: '差值', exclusion: '排除',
+  get normal() { return i18nT('feat_properties.k_f78d037a'); }, get multiply() { return i18nT('feat_properties.k_e13a9c43'); }, get screen() { return i18nT('feat_properties.k_6e2bfead'); }, get overlay() { return i18nT('export.k_072afa8c'); }, get darken() { return i18nT('feat_properties.k_b97d3301'); },
+  get lighten() { return i18nT('feat_properties.k_a5f2585c'); }, get 'color-dodge'() { return i18nT('feat_properties.k_6d672cb2'); }, get 'color-burn'() { return i18nT('feat_properties.k_9ef5ca89'); }, get 'hard-light'() { return i18nT('feat_properties.k_92949da8'); },
+  get 'soft-light'() { return i18nT('feat_properties.k_e749c6f7'); }, get difference() { return i18nT('feat_properties.k_49c4c804'); }, get exclusion() { return i18nT('feat_properties.k_7b37cc8d'); },
 };
 
 const FONT_FAMILIES = ['Inter', 'Noto Sans SC', 'JetBrains Mono', 'system-ui', 'Arial', 'Helvetica', 'Georgia', 'Times New Roman', 'Courier New', 'Impact', 'Verdana'];
 
 const EQ_PRESETS = [
-  { value: 'none', label: '无' },
-  { value: 'bass-boost', label: '低音增强' },
-  { value: 'vocal-boost', label: '人声增强' },
-  { value: 'treble-boost', label: '高音增强' },
-  { value: 'bass-reduce', label: '降低低音' },
-  { value: 'loudness', label: '响度均衡' },
-  { value: 'podcast', label: '播客优化' },
-  { value: 'voice', label: '语音清晰' },
+  { value: 'none', get label() { return i18nT('feat_properties.k_72077749'); } },
+  { value: 'bass-boost', get label() { return i18nT('feat_properties.k_55267380'); } },
+  { value: 'vocal-boost', get label() { return i18nT('feat_properties.k_75ffa283'); } },
+  { value: 'treble-boost', get label() { return i18nT('feat_properties.k_61330599'); } },
+  { value: 'bass-reduce', get label() { return i18nT('feat_properties.k_542522ae'); } },
+  { value: 'loudness', get label() { return i18nT('feat_properties.k_bf13b023'); } },
+  { value: 'podcast', get label() { return i18nT('feat_properties.k_10479ed5'); } },
+  { value: 'voice', get label() { return i18nT('feat_properties.k_a8dbd8e5'); } },
 ];
 function TransitionSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  useTranslation();
   return (
     <select
       value={value}
@@ -2047,18 +2051,19 @@ function BatchEditSection({ count, set, pushHistory, initial, onShift }: {
   /** 轮75：多选整体平移（秒，负数左移）；返回实际生效的位移（0 = 被 0s 边界钳制） */
   onShift: (deltaSec: number) => void;
 }) {
+  useTranslation();
   const [shift, setShift] = useState(0);
   return (
-    <Section title={`批量编辑 · ${count} 个片段`}>
-      <Slider label="速度（全部）" min={0.25} max={4} step={0.25} value={initial.speed}
+    <Section title={i18nT('feat_properties.k_8fa6ba2e', { v0: count })}>
+      <Slider label={i18nT('feat_properties.k_2b494533')} min={0.25} max={4} step={0.25} value={initial.speed}
         onChange={(v) => { pushHistory(); set({ speed: v }); }} />
-      <Slider label="音量（全部）" min={0} max={1} step={0.05} value={initial.volume}
+      <Slider label={i18nT('feat_properties.k_d0cf9bd6')} min={0} max={1} step={0.05} value={initial.volume}
         onChange={(v) => { pushHistory(); set({ volume: v }); }} />
-      <Slider label="不透明度（全部）" min={0} max={1} step={0.05} value={initial.opacity}
+      <Slider label={i18nT('feat_properties.k_133df510')} min={0} max={1} step={0.05} value={initial.opacity}
         onChange={(v) => { pushHistory(); set({ opacity: v }); }} />
       {/* 轮75：字幕/文字多选整体平移——旧实现只能逐条逐帧 nudge */}
       <div className="flex items-center gap-1.5 mt-2">
-        <span className="text-label-sm text-on-surface-variant shrink-0">整体平移</span>
+        <span className="text-label-sm text-on-surface-variant shrink-0">{i18nT('feat_properties.k_63ff533c')}</span>
         <input
           type="number"
           step="0.1"
@@ -2070,13 +2075,12 @@ function BatchEditSection({ count, set, pushHistory, initial, onShift }: {
           }}
           className="w-20 bg-surface-container rounded-cw-xs px-1.5 py-1 text-label-sm text-on-surface font-mono
             outline-none border border-outline-variant/30 focus:border-primary"
-          title="正数右移，负数左移（整体受 0s 边界钳制，保持相对间距）"
+          title={i18nT('feat_properties.k_b00ca25e')}
         />
-        <span className="text-caption text-on-surface-variant">秒</span>
+        <span className="text-caption text-on-surface-variant">{i18nT('feat_properties.k_eb6aaba1')}</span>
         <Button size="sm" variant="outline" disabled={shift === 0}
           onClick={() => onShift(shift)}>
-          应用
-        </Button>
+          {i18nT('feat_properties.k_4562024d')} </Button>
       </div>
     </Section>
   );

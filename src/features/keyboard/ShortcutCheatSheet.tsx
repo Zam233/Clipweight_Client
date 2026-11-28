@@ -1,4 +1,6 @@
 import { useEffect, useMemo } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { keybindingEngine } from './KeybindingEngine';
 import { findKeybindingConflicts } from './keybindingStore';
 import { Keyboard, X } from 'lucide-react';
@@ -8,6 +10,7 @@ import { Keyboard, X } from 'lucide-react';
  * grouped by category, styled like a physical keycap reference.
  */
 export function ShortcutCheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  useTranslation();
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
@@ -46,7 +49,7 @@ export function ShortcutCheatSheet({ open, onClose }: { open: boolean; onClose: 
             <Keyboard className="w-4.5 h-4.5 text-on-primary-container" />
           </span>
           <div className="flex-1">
-            <h2 className="text-title-sm font-bold text-on-surface">快捷键速查表</h2>
+            <h2 className="text-title-sm font-bold text-on-surface">{i18nT('shortcuts.cheatSheet')}</h2>
             <p className="font-mono text-caption text-on-surface-variant">CLIPWRIGHT · KEYBOARD REFERENCE</p>
           </div>
           <span className="font-mono text-caption text-on-surface-variant border border-outline-variant/40 rounded-cw-xs px-1.5 py-0.5">Ctrl /</span>
@@ -60,8 +63,7 @@ export function ShortcutCheatSheet({ open, onClose }: { open: boolean; onClose: 
           {conflicts.length > 0 && (
             <div className="rounded-cw-sm border border-warn/40 bg-warn/10 px-3 py-2" data-testid="keybinding-conflicts">
               <p className="text-label-sm text-warn">
-                {conflicts.length} 组快捷键冲突：同一组合键绑了多个动作，后注册的会盖住前面的
-              </p>
+                {conflicts.length} {i18nT('feat_keyboard.k_861e1a17')} </p>
               {conflicts.slice(0, 5).map((c) => (
                 <p key={c.combo} className="text-caption text-on-surface-variant font-mono">
                   {c.combo} → {c.ids.join(' / ')}
@@ -78,7 +80,7 @@ export function ShortcutCheatSheet({ open, onClose }: { open: boolean; onClose: 
                     border border-outline-variant/20 hover:border-outline/50 transition-colors duration-short3">
                     <span className="text-body-sm text-on-surface">
                       {item.label}
-                      {item.isCustom && <span className="ml-2 text-caption text-primary">自定义</span>}
+                      {item.isCustom && <span className="ml-2 text-caption text-primary">{i18nT('settingsPanels.k_c493338e')}</span>}
                     </span>
                     <span className="flex items-center gap-1">
                       {item.combo.split('+').map((part, i) => (

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { motionSpecOf } from '@/features/textMotion/adapter';
 import { motionSpecMarkers } from '@/features/textMotion/markers';
 import { updateKeyframeTime } from '@/features/textMotion/draft';
@@ -42,12 +44,13 @@ function runSlotAction(
 ) {
   void executePluginAction(owner, action, { contributionId, label }).then((result) => {
     if (!result.ok && result.reason !== 'cancelled') {
-      toast(`插件操作失败：${label} — ${result.message ?? ''}`, 'error');
+      toast(i18nT('feat_timeline.k_933e08e5', { v0: label, v1: result.message ?? '' }), 'error');
     }
   });
 }
 
 export function TimelinePanel() {
+  useTranslation();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<TimelineEngine | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -94,7 +97,7 @@ export function TimelinePanel() {
     try {
       setVersions(await versionApi.list(projectId));
     } catch {
-      setHistoryError('版本加载失败（后端离线？）');
+      setHistoryError(i18nT('feat_timeline.k_1b820ecc'));
     } finally {
       setHistoryBusy(false);
     }
@@ -105,10 +108,10 @@ export function TimelinePanel() {
     setHistoryBusy(true);
     setHistoryError(null);
     try {
-      await versionApi.snapshot(projectId, `手动快照 ${new Date().toLocaleTimeString()}`);
+      await versionApi.snapshot(projectId, i18nT('feat_timeline.k_2e6f4fe1', { v0: new Date().toLocaleTimeString() }));
       await refreshVersions();
     } catch {
-      setHistoryError('快照保存失败（时间线为空或后端离线）');
+      setHistoryError(i18nT('feat_timeline.k_7b9ba982'));
     } finally {
       setHistoryBusy(false);
     }
@@ -127,7 +130,7 @@ export function TimelinePanel() {
       mediaManager.registerTimeline(res.timeline);
       await refreshVersions();
     } catch {
-      setHistoryError('恢复失败（后端离线或版本已删除）');
+      setHistoryError(i18nT('feat_timeline.k_55394033'));
     } finally {
       setHistoryBusy(false);
     }
@@ -141,7 +144,7 @@ export function TimelinePanel() {
       await versionApi.clear(projectId);
       setVersions([]);
     } catch {
-      setHistoryError('清空失败（后端离线）');
+      setHistoryError(i18nT('feat_timeline.k_f8fc1b0d'));
     } finally {
       setHistoryBusy(false);
     }
@@ -242,39 +245,39 @@ export function TimelinePanel() {
   useEffect(() => {
     const unsub = keybindingEngine.registerMany([
       {
-        id: 'timeline-zoom-in', combo: '=', label: '放大时间轴', category: '时间轴',
+        id: 'timeline-zoom-in', combo: '=', label: i18nT('shortcuts.zoomIn'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
         handler: () => engineRef.current?.zoomIn(),
       },
       {
-        id: 'timeline-zoom-out', combo: '-', label: '缩小时间轴', category: '时间轴',
+        id: 'timeline-zoom-out', combo: '-', label: i18nT('shortcuts.zoomOut'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
         handler: () => engineRef.current?.zoomOut(),
       },
       {
-        id: 'timeline-add-marker', combo: 'm', label: '添加标记 (M)', category: '时间轴',
+        id: 'timeline-add-marker', combo: 'm', label: i18nT('feat_timeline.k_1932ce71'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
         handler: () => engineRef.current?.addMarkerAtPlayhead(),
       },
       {
-        id: 'timeline-next-marker', combo: 'shift+m', label: '跳到下一标记', category: '时间轴',
+        id: 'timeline-next-marker', combo: 'shift+m', label: i18nT('feat_timeline.k_0d75aef2'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
         handler: () => engineRef.current?.jumpToNextMarker(),
       },
       {
-        id: 'timeline-prev-marker', combo: 'ctrl+shift+m', label: '跳到上一标记', category: '时间轴',
+        id: 'timeline-prev-marker', combo: 'ctrl+shift+m', label: i18nT('feat_timeline.k_dc47236d'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
         handler: () => engineRef.current?.jumpToPrevMarker(),
       },
       {
-        id: 'timeline-clear-markers', combo: 'ctrl+shift+delete', label: '清除所有标记', category: '时间轴',
+        id: 'timeline-clear-markers', combo: 'ctrl+shift+delete', label: i18nT('feat_timeline.k_665fcbd9'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
         handler: () => engineRef.current?.clearMarkers(),
       },
       {
-        id: 'timeline-next-edit', combo: 'arrowdown', label: '跳到下一编辑点', category: '时间轴',
+        id: 'timeline-next-edit', combo: 'arrowdown', label: i18nT('feat_timeline.k_c10dd1c7'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
         handler: () => engineRef.current?.jumpToNextEdit(),
       },
       {
-        id: 'timeline-prev-edit', combo: 'arrowup', label: '跳到上一编辑点', category: '时间轴',
+        id: 'timeline-prev-edit', combo: 'arrowup', label: i18nT('feat_timeline.k_7865447a'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
         handler: () => engineRef.current?.jumpToPrevEdit(),
       },
       {
-        id: 'timeline-zoom-fit-sel', combo: 'shift+f', label: '缩放适配选中片段', category: '时间轴',
+        id: 'timeline-zoom-fit-sel', combo: 'shift+f', label: i18nT('feat_timeline.k_c4625dc7'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
         handler: () => {
           const sel = useSelectionStore.getState().selectedClipIds;
           if (sel.length === 0) return;
@@ -295,7 +298,7 @@ export function TimelinePanel() {
         },
       },
       {
-        id: 'timeline-ripple-delete', combo: 'shift+delete', label: '波纹删除', category: '编辑',
+        id: 'timeline-ripple-delete', combo: 'shift+delete', label: i18nT('feat_history.k_78f0222b'), category: i18nT('persona.k_a7f814c0'),
         handler: () => {
           const ids = useSelectionStore.getState().selectedClipIds;
           if (ids.length === 0) return;
@@ -330,7 +333,7 @@ export function TimelinePanel() {
           ),
       );
     if (!within) {
-      toast('播放头未落在任何片段内，无法拆分', 'info');
+      toast(i18nT('feat_timeline.k_52f53af8'), 'info');
       return;
     }
     useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, 'split');
@@ -377,26 +380,26 @@ export function TimelinePanel() {
       } as TimelineContextMenuItem;
     }),
     {
-      label: '在播放头处切分',
+      label: i18nT('feat_timeline.k_42bb3c02'),
       shortcut: 'S',
       disabled: selectedClipIds.length === 0,
       onSelect: handleSplitAtPlayhead,
     },
     {
-      label: '删除选中',
+      label: i18nT('feat_timeline.k_42b7a0e0'),
       shortcut: 'Del',
       danger: true,
       disabled: selectedClipIds.length === 0,
       onSelect: handleDelete,
     },
     {
-      label: '波纹删除（闭合空隙）',
+      label: i18nT('feat_timeline.k_935d0156'),
       danger: true,
       disabled: selectedClipIds.length === 0,
       onSelect: handleRippleDelete,
     },
     {
-      label: '取消选择',
+      label: i18nT('shortcuts.deselect'),
       shortcut: 'Esc',
       disabled: selectedClipIds.length === 0,
       onSelect: () => useSelectionStore.getState().deselectAll(),
@@ -408,12 +411,11 @@ export function TimelinePanel() {
       {/* Timeline toolbar */}
       <div className="flex items-center gap-1 px-2 py-1.5 border-b border-outline-variant/30 shrink-0">
         <span className="text-label font-medium text-on-surface-variant mr-2 uppercase tracking-wide">
-          时间轴
-        </span>
+          {i18nT('admin_subtitleTools.k_b8c6cc90')} </span>
 
         {/* Tool switcher */}
         <div className="flex items-center bg-surface-container rounded-cw-sm p-0.5 mr-2">
-          <Tooltip content="选择工具 (V)">
+          <Tooltip content={i18nT('feat_keyboard.k_b665122f')}>
             <button
               onClick={() => setToolMode('select')}
               className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${
@@ -423,7 +425,7 @@ export function TimelinePanel() {
               <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M4 2l12 16-4.5-1.5L9 22l-2.5-1 2.5-5.5L4 14V2z"/></svg>
             </button>
           </Tooltip>
-          <Tooltip content="剃刀工具 (C)">
+          <Tooltip content={i18nT('feat_keyboard.k_54cabd3a')}>
             <button
               onClick={() => setToolMode('razor')}
               className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${
@@ -448,7 +450,7 @@ export function TimelinePanel() {
               </Tooltip>
             );
           })}
-          <Tooltip content="范围选择 (R)">
+          <Tooltip content={i18nT('feat_keyboard.k_5de31442')}>
             <button
               onClick={() => setToolMode('range')}
               className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${
@@ -461,7 +463,7 @@ export function TimelinePanel() {
         </div>
 
         {/* Snap toggle */}
-        <Tooltip content={snapEnabled ? '吸附：开' : '吸附：关'}>
+        <Tooltip content={snapEnabled ? i18nT('feat_timeline.k_19b3cd6f') : i18nT('feat_timeline.k_7decb57b')}>
           <button
             onClick={() => setSnapEnabled(!snapEnabled)}
             className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${
@@ -472,7 +474,7 @@ export function TimelinePanel() {
           </button>
         </Tooltip>
         {/* Grid snap toggle */}
-        <Tooltip content={snapToGrid ? `吸附到网格: ${snapGridSec}s` : '网格吸附：关'}>
+        <Tooltip content={snapToGrid ? i18nT('feat_timeline.k_34fae1cd', { v0: snapGridSec }) : i18nT('feat_timeline.k_3d032649')}>
           <button
             onClick={() => setSnapToGrid(!snapToGrid)}
             className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${
@@ -484,19 +486,19 @@ export function TimelinePanel() {
         </Tooltip>
 
         {/* Split / Delete */}
-        <Tooltip content="在播放头处分割 (S)">
+        <Tooltip content={i18nT('feat_timeline.k_6d4b975c')}>
           <button onClick={handleSplitAtPlayhead} disabled={selectedClipIds.length === 0}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer">
             <Scissors className="w-3.5 h-3.5" />
           </button>
         </Tooltip>
-        <Tooltip content="删除选中 (Del)">
+        <Tooltip content={i18nT('feat_timeline.k_588ccb5f')}>
           <button onClick={handleDelete} disabled={selectedClipIds.length === 0}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-error disabled:opacity-30 transition-colors cursor-pointer">
             <Trash2 className="w-3.5 h-3.5" />
           </button>
         </Tooltip>
-        <Tooltip content="波纹删除 (Shift+Del) — 删除并闭合间隙">
+        <Tooltip content={i18nT('feat_timeline.k_79981587')}>
           <button onClick={handleRippleDelete} disabled={selectedClipIds.length === 0}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-tertiary disabled:opacity-30 transition-colors cursor-pointer">
             <ChevronsLeft className="w-3.5 h-3.5" />
@@ -505,7 +507,7 @@ export function TimelinePanel() {
 
         {/* Track manager */}
         <div className="relative">
-          <Tooltip content="轨道管理">
+          <Tooltip content={i18nT('feat_timeline.k_12cfdc91')}>
             <button onClick={() => setTrackMgrOpen(!trackMgrOpen)}
               className={cn('p-1.5 rounded-cw-xs transition-colors cursor-pointer',
                 trackMgrOpen ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface')}>
@@ -518,13 +520,13 @@ export function TimelinePanel() {
         </div>
 
         {/* Marker controls */}
-        <Tooltip content="添加标记 (M)">
+        <Tooltip content={i18nT('feat_timeline.k_1932ce71')}>
           <button onClick={() => engineRef.current?.addMarkerAtPlayhead()}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-marker transition-colors cursor-pointer">
             <Flag className="w-3.5 h-3.5" />
           </button>
         </Tooltip>
-        <Tooltip content="删除最近标记">
+        <Tooltip content={i18nT('feat_timeline.k_1e595c6b')}>
           <button onClick={() => engineRef.current?.removeMarkerNearest()}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-marker transition-colors cursor-pointer">
             <FlagOff className="w-3.5 h-3.5" />
@@ -532,24 +534,24 @@ export function TimelinePanel() {
         </Tooltip>
 
         {/* M12: In/Out 区间播放按钮 */}
-        <Tooltip content="设置入点 (I)">
+        <Tooltip content={i18nT('feat_keyboard.k_a9807d6d')}>
           <button onClick={() => setMarkerIn()}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
-            aria-label="设置入点">
+            aria-label={i18nT('feat_timeline.k_a1b8e064')}>
             <span className="w-3 h-3 rounded-sm bg-track-text inline-block" />
           </button>
         </Tooltip>
-        <Tooltip content="设置出点 (O)">
+        <Tooltip content={i18nT('feat_keyboard.k_2b4f4dd7')}>
           <button onClick={() => setMarkerOut()}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
-            aria-label="设置出点">
+            aria-label={i18nT('feat_timeline.k_33909059')}>
             <span className="w-3 h-3 rounded-sm bg-track-text/50 inline-block" />
           </button>
         </Tooltip>
-        <Tooltip content="清除区间">
+        <Tooltip content={i18nT('feat_timeline.k_9cd96407')}>
           <button onClick={() => setLoopRegion(null)}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-error transition-colors cursor-pointer"
-            aria-label="清除区间">
+            aria-label={i18nT('feat_timeline.k_9cd96407')}>
             <X className="w-3.5 h-3.5" />
           </button>
         </Tooltip>
@@ -558,7 +560,7 @@ export function TimelinePanel() {
 
         {/* C5: 画布设置（分辨率/帧率） */}
         <div className="relative">
-          <Tooltip content="画布设置">
+          <Tooltip content={i18nT('feat_timeline.k_eba6b842')}>
             <button onClick={() => setCanvasSettingsOpen(!canvasSettingsOpen)}
               className={cn('p-1.5 rounded-cw-xs transition-colors cursor-pointer',
                 canvasSettingsOpen ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface')}>
@@ -578,7 +580,7 @@ export function TimelinePanel() {
 
         {/* G1: 版本历史 */}
         <div className="relative">
-          <Tooltip content="版本历史">
+          <Tooltip content={i18nT('feat_timeline.k_8770418b')}>
             <button onClick={() => {
               setHistoryOpen(!historyOpen);
               if (!historyOpen) refreshVersions();
@@ -607,37 +609,37 @@ export function TimelinePanel() {
         </span>
 
         {/* Zoom controls */}
-        <Tooltip content="缩小 (-)">
+        <Tooltip content={i18nT('feat_timeline.k_3a7c76b3')}>
           <button onClick={() => engineRef.current?.zoomOut()}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
         </Tooltip>
-        <Tooltip content="放大 (+)">
+        <Tooltip content={i18nT('feat_timeline.k_52f9bf64')}>
           <button onClick={() => engineRef.current?.zoomIn()}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
         </Tooltip>
-        <Tooltip content="缩放至 5s">
+        <Tooltip content={i18nT('feat_timeline.k_db774688')}>
           <button onClick={() => engineRef.current?.zoomPreset(5)}
             className="px-1 py-0.5 rounded-cw-xs text-caption text-on-surface-variant hover:text-primary transition-colors cursor-pointer font-mono">
             5s
           </button>
         </Tooltip>
-        <Tooltip content="缩放至 10s">
+        <Tooltip content={i18nT('feat_timeline.k_f32fe6ab')}>
           <button onClick={() => engineRef.current?.zoomPreset(10)}
             className="px-1 py-0.5 rounded-cw-xs text-caption text-on-surface-variant hover:text-primary transition-colors cursor-pointer font-mono">
             10s
           </button>
         </Tooltip>
-        <Tooltip content="缩放至 30s">
+        <Tooltip content={i18nT('feat_timeline.k_1815309b')}>
           <button onClick={() => engineRef.current?.zoomPreset(30)}
             className="px-1 py-0.5 rounded-cw-xs text-caption text-on-surface-variant hover:text-primary transition-colors cursor-pointer font-mono">
             30s
           </button>
         </Tooltip>
-        <Tooltip content="缩放至适配">
+        <Tooltip content={i18nT('feat_timeline.k_54c8b3e7')}>
           <button onClick={() => engineRef.current?.zoomToFit(timeline.duration_sec)}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
             <Maximize2 className="w-3.5 h-3.5" />
@@ -701,7 +703,7 @@ export function TimelinePanel() {
                     });
                   }
                 } catch {
-                  toast(`「${file.name}」上传失败（后端不可达或格式不支持）`, 'error');
+                  toast(i18nT('feat_timeline.k_9b766c64', { v0: file.name }), 'error');
                 }
               }
             })();
@@ -747,7 +749,7 @@ export function TimelinePanel() {
           // P2-24: 时间线画布此前无键盘可达性/语义——补 tabIndex/role/aria
           tabIndex={0}
           role="application"
-          aria-label="时间线画布：使用方向键微调选中片段，Delete 删除，Ctrl+Z 撤销；按 ? 查看全部快捷键"
+          aria-label={i18nT('feat_timeline.k_347ef648')}
           className="absolute inset-0 block outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           style={{ pointerEvents: 'auto' }}
         />
@@ -755,7 +757,7 @@ export function TimelinePanel() {
 
       {/* Add track bar */}
       <div className="flex items-center gap-1 px-2 py-1.5 border-t border-outline-variant/30 shrink-0">
-        <span className="text-label-sm text-on-surface-variant mr-1">添加轨道:</span>
+        <span className="text-label-sm text-on-surface-variant mr-1">{i18nT('feat_timeline.k_d489328f')}</span>
         {(['video', 'audio', 'text', 'image', 'caption', 'animation'] as ClipKind[]).map((kind) => (
           <button
             key={kind}
@@ -770,7 +772,7 @@ export function TimelinePanel() {
         ))}
         <div className="flex-1" />
         <span className="text-caption text-on-surface-variant/60 font-mono">
-          {timeline.tracks.length} 轨 · {timeline.duration_sec.toFixed(1)}s · {timeline.fps}fps
+          {timeline.tracks.length} {i18nT('export.k_4e83cae9')} {timeline.duration_sec.toFixed(1)}s · {timeline.fps}fps
         </span>
       </div>
     </div>
@@ -781,6 +783,7 @@ export function TimelinePanel() {
  * TrackManagerDropdown — per-track controls: lock, mute, reorder, delete.
  */
 function TrackManagerDropdown({ onClose }: { onClose: () => void }) {
+  useTranslation();
   const tracks = useTimelineStore((s) => s.timeline.tracks);
   const toggleTrackLock = useTimelineStore((s) => s.toggleTrackLock);
   const toggleTrackMute = useTimelineStore((s) => s.toggleTrackMute);
@@ -800,7 +803,7 @@ function TrackManagerDropdown({ onClose }: { onClose: () => void }) {
       <div className="absolute left-0 top-full mt-1.5 z-50 w-[260px] bg-surface-container-high border border-outline-variant/50
         rounded-cw-md shadow-2xl shadow-black/50 overflow-hidden">
         <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/30">
-          <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">轨道 ({tracks.length})</span>
+          <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">{i18nT('feat_timeline.k_bd546538')}{tracks.length})</span>
           <button onClick={onClose} className="p-1 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
             <X className="w-3.5 h-3.5" />
           </button>
@@ -808,7 +811,7 @@ function TrackManagerDropdown({ onClose }: { onClose: () => void }) {
 
         <div className="max-h-[280px] overflow-y-auto p-1.5 space-y-1">
           {tracks.length === 0 && (
-            <p className="text-label-sm text-on-surface-variant text-center py-4">暂无轨道</p>
+            <p className="text-label-sm text-on-surface-variant text-center py-4">{i18nT('feat_timeline.k_e02e2688')}</p>
           )}
           {tracks.map((track, i) => {
             const color = TRACK_COLORS[track.kind] ?? '#4F8CFF';
@@ -819,31 +822,31 @@ function TrackManagerDropdown({ onClose }: { onClose: () => void }) {
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ background: color }} />
                 <span className="text-label-sm text-on-surface truncate flex-1">{asText(track.name)}</span>
 
-                <button onClick={() => toggleTrackLock(track.id)} title={track.locked ? '解锁' : '锁定'}
+                <button onClick={() => toggleTrackLock(track.id)} title={track.locked ? i18nT('feat_timeline.k_eb7cf7b7') : i18nT('feat_timeline.k_0b707d6d')}
                   className={cn('p-1 rounded-cw-xs transition-colors cursor-pointer',
                     track.locked ? 'text-track-text' : 'text-on-surface-variant/50 hover:text-on-surface')}>
                   {track.locked ? <Lock className="w-3 h-3" /> : <LockOpen className="w-3 h-3" />}
                 </button>
-                <button onClick={() => toggleTrackMute(track.id)} title={track.muted ? '取消静音' : '静音'}
+                <button onClick={() => toggleTrackMute(track.id)} title={track.muted ? i18nT('feat_preview.k_59bc75ca') : i18nT('feat_preview.k_afdbd1dd')}
                   className={cn('p-1 rounded-cw-xs transition-colors cursor-pointer',
                     track.muted ? 'text-error' : 'text-on-surface-variant/50 hover:text-on-surface')}>
                   {track.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
                 </button>
                 {/* M7: 隐藏/独显 */}
-                <button onClick={() => toggleTrackHidden(track.id)} title={track.hidden ? '显示轨道' : '隐藏轨道'}
+                <button onClick={() => toggleTrackHidden(track.id)} title={track.hidden ? i18nT('feat_timeline.k_82392736') : i18nT('feat_timeline.k_87a89e2e')}
                   className={cn('p-1 rounded-cw-xs transition-colors cursor-pointer',
                     track.hidden ? 'text-primary' : 'text-on-surface-variant/50 hover:text-on-surface')}>
                   {track.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                 </button>
-                <button onClick={() => reorderTrack(track.id, i - 1)} disabled={i === 0} title="上移"
+                <button onClick={() => reorderTrack(track.id, i - 1)} disabled={i === 0} title={i18nT('feat_timeline.k_8a0c8397')}
                   className="p-1 rounded-cw-xs text-on-surface-variant/50 hover:text-on-surface disabled:opacity-20 transition-colors cursor-pointer">
                   <ArrowUp className="w-3 h-3" />
                 </button>
-                <button onClick={() => reorderTrack(track.id, i + 1)} disabled={i === tracks.length - 1} title="下移"
+                <button onClick={() => reorderTrack(track.id, i + 1)} disabled={i === tracks.length - 1} title={i18nT('feat_timeline.k_05c46fa3')}
                   className="p-1 rounded-cw-xs text-on-surface-variant/50 hover:text-on-surface disabled:opacity-20 transition-colors cursor-pointer">
                   <ArrowDown className="w-3 h-3" />
                 </button>
-                <button onClick={() => handleRemove(track.id)} title="删除轨道"
+                <button onClick={() => handleRemove(track.id)} title={i18nT('feat_history.k_e32aa16c')}
                   className="p-1 rounded-cw-xs text-on-surface-variant/50 hover:text-error opacity-0 group-hover:opacity-100 transition-all cursor-pointer">
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -858,8 +861,8 @@ function TrackManagerDropdown({ onClose }: { onClose: () => void }) {
 
 function kindLabel(kind: ClipKind): string {
   const map: Record<ClipKind, string> = {
-    video: '视频', audio: '音频', text: '文字', image: '图片',
-    caption: '字幕', shape: '形状', waveform: '波形', animation: '动画',
+    video: i18nT('admin_typeMaker.k_fa4e33b6'), audio: i18nT('export.k_461189f1'), text: i18nT('export.k_f4d3dab8'), image: i18nT('feat_assets.k_be8da62e'),
+    caption: i18nT('admin_typeMaker.k_aaa5f2e9'), shape: i18nT('feat_properties.k_2899ac97'), waveform: i18nT('feat_properties.k_2e7645b2'), animation: i18nT('export.k_135f634f'),
   };
   return map[kind];
 }
@@ -877,6 +880,7 @@ function CanvasSettingsPopover({
   onChange: (meta: { width: number; height: number; fps: number }) => void;
   onClose: () => void;
 }) {
+  useTranslation();
   const [w, setW] = useState(String(width));
   const [h, setH] = useState(String(height));
   const [f, setF] = useState(String(fps));
@@ -920,41 +924,38 @@ function CanvasSettingsPopover({
       <div className="absolute right-0 top-full mt-1.5 z-50 w-[240px] bg-surface-container-high border border-outline-variant/50
         rounded-cw-md shadow-2xl shadow-black/50 overflow-hidden">
         <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/30">
-          <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">画布设置</span>
+          <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">{i18nT('feat_timeline.k_eba6b842')}</span>
           <button onClick={onClose} className="p-1 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
         <div className="p-3 space-y-2.5">
           <div className="flex items-center gap-2">
-            <label className="text-label-sm text-on-surface-variant w-14 shrink-0">宽度</label>
+            <label className="text-label-sm text-on-surface-variant w-14 shrink-0">{i18nT('export.k_86ec1ca7')}</label>
             <input value={w} onChange={(e) => onW(e.target.value)} inputMode="numeric"
               className="flex-1 bg-surface rounded-cw-xs px-2 py-1 text-label-sm font-mono text-on-surface outline-none border border-outline-variant/30 focus:border-primary" />
           </div>
           <div className="flex items-center gap-2">
-            <label className="text-label-sm text-on-surface-variant w-14 shrink-0">高度</label>
+            <label className="text-label-sm text-on-surface-variant w-14 shrink-0">{i18nT('export.k_eea51aa4')}</label>
             <input value={h} onChange={(e) => onH(e.target.value)} inputMode="numeric"
               className="flex-1 bg-surface rounded-cw-xs px-2 py-1 text-label-sm font-mono text-on-surface outline-none border border-outline-variant/30 focus:border-primary" />
           </div>
           <div className="flex items-center gap-2">
-            <label className="text-label-sm text-on-surface-variant w-14 shrink-0">帧率</label>
+            <label className="text-label-sm text-on-surface-variant w-14 shrink-0">{i18nT('export.k_7757a0dc')}</label>
             <input value={f} onChange={(e) => setF(e.target.value)} inputMode="numeric"
               className="flex-1 bg-surface rounded-cw-xs px-2 py-1 text-label-sm font-mono text-on-surface outline-none border border-outline-variant/30 focus:border-primary" />
           </div>
           <label className="flex items-center gap-2 text-label-sm text-on-surface-variant cursor-pointer select-none">
             <input type="checkbox" checked={aspectLock} onChange={(e) => setAspectLock(e.target.checked)}
               className="accent-primary" />
-            锁定宽高比
-          </label>
+            {i18nT('feat_timeline.k_7f91754a')} </label>
           <div className="flex justify-end gap-2 pt-1">
             <button onClick={onClose}
               className="px-3 py-1 rounded-cw-xs text-label-sm text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-              取消
-            </button>
+              {i18nT('common.cancel')} </button>
             <button onClick={apply}
               className="px-3 py-1 rounded-cw-xs text-label-sm bg-primary text-on-primary hover:bg-primary/90 transition-colors cursor-pointer">
-              应用
-            </button>
+              {i18nT('feat_properties.k_4562024d')} </button>
           </div>
         </div>
       </div>
@@ -976,18 +977,18 @@ function VersionHistoryPopover({
   onClear: () => void;
   onClose: () => void;
 }) {
+  useTranslation();
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} />
       <div className="absolute right-0 top-full mt-1.5 z-50 w-[300px] bg-surface-container-high border border-outline-variant/50
         rounded-cw-md shadow-2xl shadow-black/50 overflow-hidden">
         <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/30">
-          <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">版本历史</span>
+          <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">{i18nT('feat_timeline.k_8770418b')}</span>
           <div className="flex items-center gap-1">
             <button onClick={onSnapshot} disabled={busy}
               className="px-2 py-0.5 rounded-cw-xs text-label-sm bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-40 transition-colors cursor-pointer">
-              保存快照
-            </button>
+              {i18nT('feat_timeline.k_75bf7faf')} </button>
             <button onClick={onClose} className="p-1 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
               <X className="w-3.5 h-3.5" />
             </button>
@@ -997,7 +998,7 @@ function VersionHistoryPopover({
           {error && <p className="text-label-sm text-error px-2 py-1">{error}</p>}
           {!error && versions.length === 0 && (
             <p className="text-label-sm text-on-surface-variant text-center py-4">
-              {busy ? '加载中…' : '暂无版本 — 点击「保存快照」记录当前时间线'}
+              {busy ? i18nT('common.loading') : i18nT('feat_timeline.k_3dbc2b58')}
             </p>
           )}
           {versions.map((v) => (
@@ -1006,15 +1007,15 @@ function VersionHistoryPopover({
                 v.is_current ? 'border-primary/50 bg-primary/5' : 'border-outline-variant/20 bg-surface-container hover:bg-surface')}>
               <span className="w-2 h-2 rounded-full shrink-0" style={{ background: v.is_current ? '#4F8CFF' : '#34D399' }} />
               <div className="flex-1 min-w-0">
-                <p className="text-label-sm text-on-surface truncate">{v.label || `版本 ${v.position + 1}`}</p>
+                <p className="text-label-sm text-on-surface truncate">{v.label || i18nT('feat_timeline.k_36e384c2', { v0: v.position + 1 })}</p>
                 <p className="text-caption text-on-surface-variant/70 font-mono">
-                  {v.is_current ? '当前' : new Date(v.time).toLocaleString()}
+                  {v.is_current ? i18nT('persona.k_25e74dce') : new Date(v.time).toLocaleString()}
                 </p>
               </div>
               {!v.is_current && (
                 <button onClick={() => onRestore(v.position)} disabled={busy}
                   className="p-1 rounded-cw-xs text-on-surface-variant hover:text-primary disabled:opacity-40 transition-colors cursor-pointer"
-                  title="恢复此版本">
+                  title={i18nT('feat_timeline.k_da516977')}>
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -1025,8 +1026,7 @@ function VersionHistoryPopover({
           <div className="px-3 py-1.5 border-t border-outline-variant/30 flex justify-end">
             <button onClick={onClear} disabled={busy}
               className="px-2 py-0.5 rounded-cw-xs text-label-sm text-error hover:bg-error/10 disabled:opacity-40 transition-colors cursor-pointer">
-              清空全部版本
-            </button>
+              {i18nT('feat_timeline.k_e54590db')} </button>
           </div>
         )}
       </div>
@@ -1047,6 +1047,7 @@ function MarkerRenameInput({
   onCommit: (name: string) => void;
   onCancel: () => void;
 }) {
+  useTranslation();
   const [value, setValue] = useState(initialName);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -1068,7 +1069,7 @@ function MarkerRenameInput({
       <input
         ref={inputRef}
         value={value}
-        placeholder="标记名称"
+        placeholder={i18nT('feat_timeline.k_d410ed18')}
         maxLength={64}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
@@ -1079,7 +1080,7 @@ function MarkerRenameInput({
         className="w-40 px-1.5 py-0.5 text-label-sm rounded-cw-xs
           bg-surface-container-high border border-primary/60 text-on-surface
           outline-none shadow-lg shadow-black/40"
-        aria-label="标记名称"
+        aria-label={i18nT('feat_timeline.k_d410ed18')}
       />
     </div>
   );

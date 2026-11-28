@@ -4,67 +4,79 @@
  * (opacity / scale / position_x / position_y / rotation).
  */
 import type { Keyframe } from '@/types/timeline';
+import { t as i18nT } from '@/i18n';
+
+export type AnimationCategory = '入场' | '出场' | '强调' | '循环';
+
+export function animationCategoryLabel(category: AnimationCategory): string {
+  switch (category) {
+    case '入场': return i18nT('feat_properties.k_044f9d31');
+    case '出场': return i18nT('feat_properties.k_2125eddd');
+    case '强调': return i18nT('feat_properties.k_b9551934');
+    case '循环': return i18nT('feat_properties.k_a76d0b30');
+  }
+}
 
 export interface AnimationPreset {
   id: string;
   name: string;
-  category: '入场' | '出场' | '强调' | '循环';
+  category: AnimationCategory;
   icon: string;
   keyframes: Keyframe[];
 }
 
 export const ANIMATION_PRESETS: AnimationPreset[] = [
   {
-    id: 'fade_in', name: '淡入', category: '入场', icon: '◐',
+    id: 'fade_in', get name() { return i18nT('feat_properties.k_2d1be944'); }, category: '入场', icon: '◐',
     keyframes: [
       { time: 0, properties: { opacity: 0 } },
       { time: 0.25, properties: { opacity: 1 }, easing: 'ease-out' },
     ],
   },
   {
-    id: 'fade_out', name: '淡出', category: '出场', icon: '◑',
+    id: 'fade_out', get name() { return i18nT('feat_properties.k_80e9376f'); }, category: '出场', icon: '◑',
     keyframes: [
       { time: 0.75, properties: { opacity: 1 } },
       { time: 1, properties: { opacity: 0 }, easing: 'ease-in' },
     ],
   },
   {
-    id: 'slide_up', name: '上滑入场', category: '入场', icon: '⬆',
+    id: 'slide_up', get name() { return i18nT('feat_properties.k_ca7f74bf'); }, category: '入场', icon: '⬆',
     keyframes: [
       { time: 0, properties: { opacity: 0, position_y: 0.25 } },
       { time: 0.25, properties: { opacity: 1, position_y: 0 }, easing: 'ease-out-cubic' },
     ],
   },
   {
-    id: 'slide_down', name: '下滑入场', category: '入场', icon: '⬇',
+    id: 'slide_down', get name() { return i18nT('feat_properties.k_0d378056'); }, category: '入场', icon: '⬇',
     keyframes: [
       { time: 0, properties: { opacity: 0, position_y: -0.25 } },
       { time: 0.25, properties: { opacity: 1, position_y: 0 }, easing: 'ease-out-cubic' },
     ],
   },
   {
-    id: 'slide_left', name: '左滑入场', category: '入场', icon: '⬅',
+    id: 'slide_left', get name() { return i18nT('feat_properties.k_427e0e33'); }, category: '入场', icon: '⬅',
     keyframes: [
       { time: 0, properties: { opacity: 0, position_x: 0.3 } },
       { time: 0.25, properties: { opacity: 1, position_x: 0 }, easing: 'ease-out-cubic' },
     ],
   },
   {
-    id: 'zoom_in', name: '缩放进入', category: '入场', icon: '⊕',
+    id: 'zoom_in', get name() { return i18nT('feat_properties.k_4b0bfdf3'); }, category: '入场', icon: '⊕',
     keyframes: [
       { time: 0, properties: { opacity: 0, scale: 0.6 } },
       { time: 0.3, properties: { opacity: 1, scale: 1 }, easing: 'ease-out-back' },
     ],
   },
   {
-    id: 'zoom_out', name: '缩放退出', category: '出场', icon: '⊖',
+    id: 'zoom_out', get name() { return i18nT('feat_properties.k_232d1d0b'); }, category: '出场', icon: '⊖',
     keyframes: [
       { time: 0.7, properties: { opacity: 1, scale: 1 } },
       { time: 1, properties: { opacity: 0, scale: 0.6 }, easing: 'ease-in-back' },
     ],
   },
   {
-    id: 'pop', name: '弹出', category: '强调', icon: '✦',
+    id: 'pop', get name() { return i18nT('feat_properties.k_eb98ee20'); }, category: '强调', icon: '✦',
     keyframes: [
       { time: 0, properties: { scale: 0.3, opacity: 0 } },
       { time: 0.2, properties: { scale: 1.15, opacity: 1 }, easing: 'ease-out-back' },
@@ -72,14 +84,14 @@ export const ANIMATION_PRESETS: AnimationPreset[] = [
     ],
   },
   {
-    id: 'spin_in', name: '旋转入场', category: '入场', icon: '↻',
+    id: 'spin_in', get name() { return i18nT('feat_properties.k_e511149f'); }, category: '入场', icon: '↻',
     keyframes: [
       { time: 0, properties: { opacity: 0, rotation: -90, scale: 0.5 } },
       { time: 0.35, properties: { opacity: 1, rotation: 0, scale: 1 }, easing: 'ease-out-cubic' },
     ],
   },
   {
-    id: 'shake', name: '抖动', category: '强调', icon: '≈',
+    id: 'shake', get name() { return i18nT('feat_properties.k_a60f92b8'); }, category: '强调', icon: '≈',
     keyframes: [
       { time: 0, properties: { position_x: 0 } },
       { time: 0.1, properties: { position_x: -0.02 } },
@@ -90,7 +102,7 @@ export const ANIMATION_PRESETS: AnimationPreset[] = [
     ],
   },
   {
-    id: 'pulse', name: '脉冲', category: '循环', icon: '◉',
+    id: 'pulse', get name() { return i18nT('feat_properties.k_a3ececd8'); }, category: '循环', icon: '◉',
     keyframes: [
       { time: 0, properties: { scale: 1 } },
       { time: 0.25, properties: { scale: 1.08 }, easing: 'ease-in-out' },
@@ -100,7 +112,7 @@ export const ANIMATION_PRESETS: AnimationPreset[] = [
     ],
   },
   {
-    id: 'float', name: '漂浮', category: '循环', icon: '∿',
+    id: 'float', get name() { return i18nT('feat_properties.k_843bc21e'); }, category: '循环', icon: '∿',
     keyframes: [
       { time: 0, properties: { position_y: 0 } },
       { time: 0.5, properties: { position_y: -0.03 }, easing: 'ease-in-out' },

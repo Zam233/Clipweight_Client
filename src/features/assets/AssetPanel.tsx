@@ -1,4 +1,6 @@
 import { memo, useState, useCallback, useEffect, useRef } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useAssetStore } from '@/stores/assetStore';
 import { useTimelineStore } from '@/stores/timelineStore';
@@ -30,12 +32,12 @@ function kindFolderOf(file: File): 'video' | 'image' | 'audio' {
 }
 
 const TABS: { id: Tab; label: string; icon: typeof Sparkles }[] = [
-  { id: 'ai', label: 'AI 匹配', icon: Sparkles },
-  { id: 'library', label: '素材库', icon: FolderOpen },
-  { id: 'workspace', label: '工作区', icon: FolderOpen },
-  { id: 'history', label: '历史', icon: History },
-  { id: 'dub', label: '配音', icon: Mic },
-  { id: 'plugins', label: '插件', icon: Puzzle },
+  { id: 'ai', get label() { return i18nT('feat_assets.k_addc0273'); }, icon: Sparkles },
+  { id: 'library', get label() { return i18nT('feat_assets.k_885200aa'); }, icon: FolderOpen },
+  { id: 'workspace', get label() { return i18nT('feat_assets.k_a1ff8da4'); }, icon: FolderOpen },
+  { id: 'history', get label() { return i18nT('feat_assets.k_be78b205'); }, icon: History },
+  { id: 'dub', get label() { return i18nT('components.k_0f10bb37'); }, icon: Mic },
+  { id: 'plugins', get label() { return i18nT('commonExtra.k_76fcd732'); }, icon: Puzzle },
 ];
 
 /**
@@ -43,6 +45,7 @@ const TABS: { id: Tab; label: string; icon: typeof Sparkles }[] = [
  * Supports double-click or drag to add assets to the timeline.
  */
 export function AssetPanel() {
+  useTranslation();
   const activeTab = useAssetStore((s) => s.activeTab);
   const setActiveTab = useAssetStore((s) => s.setActiveTab);
   const assets = useAssetStore((s) => s.assets);
@@ -92,7 +95,7 @@ export function AssetPanel() {
 
   // M9: 素材删除（移除素材库条目；离线时仅本地移除）
   const handleDeleteAsset = async (asset: Asset) => {
-    if (!window.confirm(`从素材库移除「${asset.filename || asset.id}」？（原始文件保留）`)) return;
+    if (!window.confirm(i18nT('feat_assets.k_4e05da80', { v0: asset.filename || asset.id }))) return;
     try {
       await assetApi.remove(asset.id, projectId ?? undefined);
     } catch {
@@ -104,22 +107,22 @@ export function AssetPanel() {
   // P8: 特效工具（抠像/背景移除/稳定/水印）— 调用后端 tool 执行，产物重新注册到素材库
   const handleAssetEffect = async (asset: Asset, effect: string) => {
     const inputPath = asset.path || asset.id;
-    if (!inputPath) { toast('素材路径缺失，无法处理', 'error'); return; }
+    if (!inputPath) { toast(i18nT('feat_assets.k_1d4d6fd5'), 'error'); return; }
     try {
-      toast(`正在处理「${asText(asset.filename)}」…`, 'info');
+      toast(i18nT('feat_assets.k_2fc286e2', { v0: asText(asset.filename) }), 'info');
       const res = await toolApi.execute(effect, { input_path: inputPath });
       if (res.status !== 'success') {
-        toast(`特效处理失败：${res.error ?? '未知错误'}`, 'error');
+        toast(`特效处理失败：${res.error ?? i18nT('export.k_5f76edc5')}`, 'error');
         return;
       }
       const outPath = (res.output as Record<string, unknown> | undefined)?.output_path
         ?? (res.output as Record<string, unknown> | undefined)?.processed_path
         ?? (res.output as Record<string, unknown> | undefined)?.watermarked_path;
-      if (!outPath) { toast('特效完成，但未返回产物路径', 'info'); return; }
-      toast('特效处理完成，已加入素材库', 'success');
+      if (!outPath) { toast(i18nT('feat_assets.k_351ee2ba'), 'info'); return; }
+      toast(i18nT('feat_assets.k_2da00eb6'), 'success');
       await loadAssets();
     } catch {
-      toast('特效处理失败（后端离线或工具不可用）', 'error');
+      toast(i18nT('feat_assets.k_650d8305'), 'error');
     }
   };
 
@@ -141,7 +144,7 @@ export function AssetPanel() {
     if (!files || files.length === 0) return;
     const pid = useProjectStore.getState().projectId;
     if (!pid) {
-      toast('还没有打开工作区：先新建/打开一个项目再上传', 'error');
+      toast(i18nT('feat_assets.k_d15c9f67'), 'error');
       return;
     }
     setLoading(true);
@@ -155,12 +158,12 @@ export function AssetPanel() {
     for (let i = 0; i < all.length; i += 1) {
       const file = all[i];
       if (file.size > UPLOAD_MAX_BYTES) {
-        failures.push(`${file.name}：超过 2 GiB 上限`);
-        setUploadProgress(`${i + 1}/${all.length} 已跳过：${file.name}（超过 2 GiB）`);
+        failures.push(i18nT('feat_assets.k_d8b72c4d', { v0: file.name }));
+        setUploadProgress(i18nT('feat_assets.k_57a2bb64', { v0: i + 1, v1: all.length, v2: file.name }));
         continue;
       }
       try {
-        setUploadProgress(`${i + 1}/${all.length} 正在上传：${file.name}`);
+        setUploadProgress(i18nT('feat_assets.k_86b0b935', { v0: i + 1, v1: all.length, v2: file.name }));
         await workspaceApi.upload(pid, file);
         // 注册真实媒体：预览/缩略图/波形都靠它；asset_id 用文件名路径保证稳定
         const assetId = `materials/${kindFolderOf(file)}/${file.name}`;
@@ -170,14 +173,14 @@ export function AssetPanel() {
         const status = (e as { response?: { status?: number } })?.response?.status;
         const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
         const text = typeof detail === 'string' ? detail : '';
-        if (status === 409) failures.push(`${file.name}：同名文件已存在（改名后重传）`);
-        else if (status === 413) failures.push(`${file.name}：超过 2 GiB 上限`);
-        else failures.push(`${file.name}：${text || '上传失败'}`);
+        if (status === 409) failures.push(i18nT('feat_assets.k_0a63a133', { v0: file.name }));
+        else if (status === 413) failures.push(i18nT('feat_assets.k_d8b72c4d', { v0: file.name }));
+        else failures.push(`${file.name}：${text || i18nT('create.uploadFailed')}`);
       }
     }
     if (ok > 0) {
-      setUploadNote(`${ok} 个文件已上传到工作区 materials/`);
-      toast(`${ok} 个文件已上传到工作区`, 'success');
+      setUploadNote(i18nT('feat_assets.k_c502af08', { v0: ok }));
+      toast(i18nT('feat_assets.k_572189ed', { v0: ok }), 'success');
       useAssetStore.setState((s) => ({ refreshCounter: s.refreshCounter + 1 }));
       // 目录树是磁盘真相：bump refreshCounter 让 WorkspaceMediaTree 重新拉一次
     }
@@ -257,7 +260,7 @@ export function AssetPanel() {
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={activeTab === 'workspace' ? '搜索工作区文件…' : '搜索素材…'}
+              placeholder={activeTab === 'workspace' ? i18nT('feat_assets.k_2d491082') : i18nT('feat_assets.k_7d8acafd')}
               className="flex-1 bg-transparent outline-none text-body-sm text-on-surface placeholder:text-on-surface-variant/50"
             />
             {searchQuery && (
@@ -270,7 +273,7 @@ export function AssetPanel() {
           {activeTab === 'workspace' && (
             <label
               className="p-2 rounded-cw-sm bg-primary-container text-on-primary-container hover:opacity-90 transition-opacity cursor-pointer"
-              title="上传到工作区 materials/（同名文件会被拒绝，改名后重传）"
+              title={i18nT('feat_assets.k_bdf34ba5')}
               data-testid="workspace-upload-button"
             >
               <Upload className="w-3.5 h-3.5" />
@@ -309,14 +312,13 @@ export function AssetPanel() {
         <div className="flex items-center justify-between px-3 py-1.5 bg-warning/10 border-b border-outline-variant/20 shrink-0">
           <span className="text-caption text-warning flex items-center gap-1">
             <Sparkles className="w-3 h-3" />
-            {demoMode ? '演示数据' : '加载失败'}
+            {demoMode ? i18nT('home.demoBadge') : i18nT('admin_providers.k_f6b7a41e')}
           </span>
           <button
             onClick={loadAssets}
             className="text-caption text-primary hover:text-primary/80 cursor-pointer"
           >
-            重试
-          </button>
+            {i18nT('common.retry')} </button>
         </div>
       )}
 
@@ -361,6 +363,7 @@ export const AssetCard = memo(function AssetCard({ asset, onAdd, onDelete, onEff
   /** P8: 特效工具（抠像/背景移除/稳定/水印） */
   onEffect?: (asset: Asset, effect: string) => void;
 }) {
+  useTranslation();
   const kind = normalizeClipKind(asset.kind);
   const kindColor = kind === 'video' ? '#4F8CFF' : kind === 'audio' ? '#34D399' : kind === 'text' ? '#FBBF24' : '#A855F7';
   const [thumb, setThumb] = useState<string | null>(null);
@@ -403,7 +406,7 @@ export const AssetCard = memo(function AssetCard({ asset, onAdd, onDelete, onEff
       }}
       className="group bg-surface-container rounded-cw-sm overflow-hidden border border-outline-variant/20
         hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5 transition-all duration-short3 cursor-grab active:cursor-grabbing"
-      title="双击添加到时间轴 · Shift+双击在播放头处波纹插入 · 拖拽到时间轴"
+      title={i18nT('feat_assets.k_7f331422')}
     >
       {/* Thumbnail */}
       <div
@@ -439,8 +442,8 @@ export const AssetCard = memo(function AssetCard({ asset, onAdd, onDelete, onEff
             onClick={(e) => { e.stopPropagation(); onDelete(asset); }}
             className="absolute top-1 right-1 w-7 h-7 rounded-cw-full bg-black/60 text-white flex items-center justify-center
               opacity-0 group-hover:opacity-100 transition-opacity duration-short3 pointer-events-auto cursor-pointer hover:bg-error"
-            title="从素材库移除"
-            aria-label="从素材库移除"
+            title={i18nT('feat_assets.k_aaa39c9d')}
+            aria-label={i18nT('feat_assets.k_aaa39c9d')}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -463,6 +466,7 @@ function EffectMenu({ asset, onEffect }: {
   asset: Asset;
   onEffect: (asset: Asset, effect: string) => void;
 }) {
+  useTranslation();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -475,9 +479,9 @@ function EffectMenu({ asset, onEffect }: {
   }, [open]);
 
   const EFFECTS = [
-    { id: 'background_remove', label: '移除背景（绿幕）', icon: '🎬' },
-    { id: 'video_stabilize', label: '画面稳定', icon: '📷' },
-    { id: 'watermark', label: '添加水印', icon: '©' },
+    { id: 'background_remove', label: i18nT('feat_assets.k_b61cff87'), icon: '🎬' },
+    { id: 'video_stabilize', label: i18nT('feat_assets.k_0148be4f'), icon: '📷' },
+    { id: 'watermark', label: i18nT('export.k_e46824ff'), icon: '©' },
   ];
 
   return (
@@ -486,8 +490,8 @@ function EffectMenu({ asset, onEffect }: {
         onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
         className="w-7 h-7 rounded-cw-full bg-black/60 text-white flex items-center justify-center
           opacity-0 group-hover:opacity-100 transition-opacity duration-short3 pointer-events-auto cursor-pointer hover:bg-primary"
-        title="特效工具"
-        aria-label={`特效工具 ${asText(asset.filename)}`}
+        title={i18nT('feat_assets.k_4f8d094e')}
+        aria-label={i18nT('feat_assets.k_c21b5daa', { v0: asText(asset.filename) })}
       >
         <Wand2 className="w-3.5 h-3.5" />
       </button>
@@ -510,6 +514,7 @@ function EffectMenu({ asset, onEffect }: {
 }
 
 function AIMatchView() {
+  useTranslation();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<MaterialSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -539,7 +544,7 @@ function AIMatchView() {
       const d = await assetApi.getMaterialAsset(source, id);
       setDetailData(d);
     } catch (err: unknown) {
-      setDetailError(err instanceof Error ? err.message : '素材详情不可用');
+      setDetailError(err instanceof Error ? err.message : i18nT('feat_assets.k_bb978d6b'));
     } finally {
       setDetailLoading(false);
     }
@@ -569,7 +574,7 @@ function AIMatchView() {
   useEffect(() => { assetApi.listSources().then(setSources).catch(() => {}); }, []);
 
   const doSearch = async (q: string) => {
-    const queryText = q.trim() || '通用 B-roll 空镜';
+    const queryText = q.trim() || i18nT('feat_assets.k_40baa7c5');
     const seq = ++searchSeqRef.current;
     setSearching(true);
     setSearched(true);
@@ -599,12 +604,12 @@ function AIMatchView() {
     try {
       const ad = await visionApi.analyze(visionPath.trim());
       const labels = ad.tags?.join(', ') || ad.description || JSON.stringify(ad).slice(0, 200);
-      setVisionResult(`分析结果: ${labels}`);
+      setVisionResult(i18nT('feat_assets.k_70aaf014', { v0: labels }));
       await visionApi.importImage(visionPath.trim());
-      setVisionResult((prev) => `${prev} — 已导入素材库`);
+      setVisionResult((prev) => i18nT('feat_assets.k_9934b0cd', { v0: prev }));
       assetApi.listSources().then(setSources).catch(() => {});
     } catch (e: unknown) {
-      setVisionResult(`失败: ${e instanceof Error ? e.message : '未知错误'}`);
+      setVisionResult(`失败: ${e instanceof Error ? e.message : i18nT('export.k_5f76edc5')}`);
     } finally { setVisionLoading(false); }
   };
 
@@ -657,7 +662,7 @@ function AIMatchView() {
       <div className="flex gap-1.5 px-1 pb-2">
         <input value={query} onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && doSearch(query)}
-          placeholder="描述想要的画面，如「城市夜景延时」…"
+          placeholder={i18nT('feat_assets.k_99ac4df1')}
           className="flex-1 bg-surface-container rounded-cw-sm px-2.5 py-1.5 text-body-sm text-on-surface
             outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/40" />
         <button onClick={() => doSearch(query)} disabled={searching}
@@ -682,19 +687,18 @@ function AIMatchView() {
           <button onClick={() => setVisionOpen(!visionOpen)}
             className="px-1.5 py-0.5 rounded-cw-full text-caption border border-outline-variant/40 bg-surface-container-high
               text-on-surface-variant/70 hover:text-tertiary hover:border-tertiary/40 transition-colors cursor-pointer">
-            视觉识别
-          </button>
+            {i18nT('feat_assets.k_01059c39')} </button>
         </div>
       )}
 
       {visionOpen && (
         <div className="px-1 pb-2 border border-outline-variant/20 rounded-cw-sm p-2 mb-2 bg-surface-container">
-          <p className="text-caption text-on-surface-variant mb-1.5">视觉识别：输入图片路径，AI 分析后自动入库</p>
+          <p className="text-caption text-on-surface-variant mb-1.5">{i18nT('feat_assets.k_a63422b0')}</p>
           <div className="flex gap-1.5 mb-1.5">
             <input value={visionPath} onChange={(e) => setVisionPath(e.target.value)}
-              placeholder="图片路径…" className="flex-1 bg-surface rounded-cw-xs px-2 py-1 text-label-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary" />
+              placeholder={i18nT('feat_assets.k_b5f83b44')} className="flex-1 bg-surface rounded-cw-xs px-2 py-1 text-label-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary" />
             <Button size="sm" onClick={doVisionImport} disabled={visionLoading || !visionPath.trim()}>
-              {visionLoading ? '分析中…' : '导入'}
+              {visionLoading ? i18nT('feat_assets.k_2766fe16') : i18nT('settingsPanels.k_60e2bcad')}
             </Button>
           </div>
           {visionResult && <p className="text-caption text-on-surface-variant leading-relaxed">{visionResult}</p>}
@@ -706,14 +710,12 @@ function AIMatchView() {
         {searchDemo && !searching && (
           <div className="rounded-cw-xs border border-track-text/30 bg-track-text/10 px-2.5 py-1.5 text-caption text-track-text"
             data-testid="ai-match-demo-notice">
-            后端不可达，以下为**演示占位结果**（非真实素材，来源标为 demo）；连接后端后重新检索即可。
-          </div>
+            {i18nT('feat_assets.k_234a78a2')} </div>
         )}
         {searching && (
           <div className="flex items-center gap-2 text-label-sm text-on-surface-variant py-4 justify-center">
             <span className="w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-            语义检索中…
-          </div>
+            {i18nT('feat_assets.k_aff7b270')} </div>
         )}
         {!searching && results.map((r) => (
           <button key={r.id} onClick={() => addResult(r)}
@@ -753,7 +755,7 @@ function AIMatchView() {
                 loadDetail(r.source, r.id, r.title);
               }}
               disabled={r.source === 'demo'}
-              title={r.source === 'demo' ? '演示数据无详情' : '查看素材详情'}
+              title={r.source === 'demo' ? i18nT('feat_assets.k_9282ece3') : i18nT('feat_assets.k_f696dbb7')}
               className="p-1 rounded-cw-full transition-colors cursor-pointer shrink-0 text-on-surface-variant/30 hover:text-primary disabled:opacity-30 disabled:cursor-not-allowed"
             >
               <Info className="w-3.5 h-3.5" />
@@ -761,7 +763,7 @@ function AIMatchView() {
             <button
               onClick={(e) => toggleFavorite(r, e)}
               disabled={r.source === 'demo'}
-              title={r.source === 'demo' ? '演示数据不可收藏' : favorites.has(r.id) ? '已收藏' : '收藏到素材库'}
+              title={r.source === 'demo' ? i18nT('feat_assets.k_816e5316') : favorites.has(r.id) ? i18nT('feat_assets.k_2d2cdabf') : i18nT('feat_assets.k_bc5de922')}
               className={`p-1 rounded-cw-full transition-colors cursor-pointer shrink-0 disabled:opacity-30 disabled:cursor-not-allowed ${
                 favorites.has(r.id) ? 'text-error hover:text-error/80' : 'text-on-surface-variant/30 hover:text-error'
               }`}
@@ -773,14 +775,13 @@ function AIMatchView() {
           </button>
         ))}
         {!searching && searched && results.length === 0 && (
-          <p className="text-label-sm text-on-surface-variant text-center py-6">未找到匹配素材</p>
+          <p className="text-label-sm text-on-surface-variant text-center py-6">{i18nT('feat_assets.k_6a296671')}</p>
         )}
         {!searching && !searched && (
           <div className="flex flex-col items-center justify-center py-8 text-center px-2">
             <Sparkles className="w-6 h-6 text-primary/50 mb-2" />
             <p className="text-label-sm text-on-surface-variant leading-relaxed">
-              输入画面描述，Agent 将从素材源中语义检索最匹配的候选。
-            </p>
+              {i18nT('feat_assets.k_907301d1')} </p>
           </div>
         )}
       </div>
@@ -799,16 +800,14 @@ function AIMatchView() {
 
             {detailLoading ? (
               <div className="flex items-center justify-center gap-2 text-label-sm text-on-surface-variant py-8">
-                <span className="w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin" /> 加载素材详情…
-              </div>
+                <span className="w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin" /> {i18nT('feat_assets.k_fbf0d140')} </div>
             ) : detailError ? (
               <div className="flex items-center justify-between bg-error/10 border border-error/30 rounded-cw-xs px-3 py-2.5">
                 <span className="text-label-sm text-error">{detailError}</span>
                 <button
                   onClick={() => detail && loadDetail(detail.source, detail.id, detail.title)}
                   className="text-label-sm text-error hover:text-error/80 cursor-pointer">
-                  重试
-                </button>
+                  {i18nT('common.retry')} </button>
               </div>
             ) : detailData ? (
               <MaterialDetail data={detailData} />
@@ -840,6 +839,7 @@ function guessKindFromUrl(url: unknown): 'video' | 'audio' | 'image' {
  * null detail 显示空串，其余标量字段一律 `asText`。
  */
 export function MaterialDetail({ data }: { data: MaterialAsset }) {
+  useTranslation();
   const tags = textList((data as { tags?: unknown }).tags);
   const metadata = (() => {
     const m = (data as { metadata?: unknown }).metadata;
@@ -857,14 +857,14 @@ export function MaterialDetail({ data }: { data: MaterialAsset }) {
       : `${Math.max(1, Math.round(fileSize / 1024))} KB`
     : null;
   const rows: { label: string; value: string }[] = [
-    { label: '类型', value: asText(data.type) },
-    { label: '来源', value: asText(data.source) },
-    ...(duration != null ? [{ label: '时长', value: `${duration.toFixed(1)}s` }] : []),
-    ...(asText(data.resolution) ? [{ label: '分辨率', value: asText(data.resolution) }] : []),
-    ...(size ? [{ label: '文件大小', value: size }] : []),
-    ...(asText(data.local_path) ? [{ label: '本地路径', value: asText(data.local_path) }] : []),
+    { label: i18nT('admin_typeMaker.k_e4e46c72'), value: asText(data.type) },
+    { label: i18nT('feat_assets.k_c63f79e6'), value: asText(data.source) },
+    ...(duration != null ? [{ label: i18nT('feat_assets.k_29d0552d'), value: `${duration.toFixed(1)}s` }] : []),
+    ...(asText(data.resolution) ? [{ label: i18nT('feat_assets.k_cde9b52b'), value: asText(data.resolution) }] : []),
+    ...(size ? [{ label: i18nT('feat_assets.k_2ad8b0b9'), value: size }] : []),
+    ...(asText(data.local_path) ? [{ label: i18nT('feat_assets.k_ddbc01a3'), value: asText(data.local_path) }] : []),
     ...(asText(data.url) ? [{ label: 'URL', value: asText(data.url) }] : []),
-    ...(asText(data.created_at) ? [{ label: '创建时间', value: asText(data.created_at) }] : []),
+    ...(asText(data.created_at) ? [{ label: i18nT('feat_assets.k_84e3802f'), value: asText(data.created_at) }] : []),
   ];
   return (
     <div className="space-y-4">
@@ -896,7 +896,7 @@ export function MaterialDetail({ data }: { data: MaterialAsset }) {
       )}
       {Object.keys(metadata).length > 0 && (
         <div>
-          <p className="text-label text-on-surface-variant mb-1.5">元数据</p>
+          <p className="text-label text-on-surface-variant mb-1.5">{i18nT('feat_assets.k_db9e3755')}</p>
           <pre className="bg-surface rounded-cw-sm border border-outline-variant/30 px-3 py-2 font-mono text-caption
             text-track-audio leading-relaxed max-h-40 overflow-auto whitespace-pre-wrap">
             {JSON.stringify(metadata, null, 2)}
@@ -909,11 +909,11 @@ export function MaterialDetail({ data }: { data: MaterialAsset }) {
 
 function demoMatches(query: string): MaterialSearchResult[] {
   const base = [
-    { title: `${query} · 空镜 01`, score: 0.94, reason: '语义高度匹配，色调偏冷' },
-    { title: `${query} · 特写 02`, score: 0.88, reason: '构图与主题相关' },
-    { title: '城市延时 · 夜景', score: 0.81, reason: '氛围匹配' },
-    { title: '数据可视化 · 图表动画', score: 0.74, reason: '可用于论点支撑' },
-    { title: '人物采访 · 中景', score: 0.68, reason: '叙事补充' },
+    { title: i18nT('feat_assets.k_6abb7fe9', { v0: query }), score: 0.94, reason: i18nT('feat_assets.k_90e142cb') },
+    { title: i18nT('feat_assets.k_cb53fab9', { v0: query }), score: 0.88, reason: i18nT('feat_assets.k_c153956c') },
+    { title: i18nT('feat_assets.k_4ee3da54'), score: 0.81, reason: i18nT('feat_assets.k_0428b150') },
+    { title: i18nT('feat_assets.k_5a4ab2f7'), score: 0.74, reason: i18nT('feat_assets.k_ee95a701') },
+    { title: i18nT('feat_assets.k_e4a1fc7e'), score: 0.68, reason: i18nT('feat_assets.k_6dc068c6') },
   ];
   return base.map((b, i) => ({
     id: `demo_${i}_${Date.now().toString(36)}`, title: b.title, url: '', score: b.score,
@@ -923,6 +923,7 @@ function demoMatches(query: string): MaterialSearchResult[] {
 }
 
 function LoadingGrid() {
+  useTranslation();
   return (
     <div className="grid grid-cols-2 gap-2">
       {Array.from({ length: 6 }).map((_, i) => (
@@ -939,14 +940,14 @@ function LoadingGrid() {
 }
 
 function EmptyAssets({ onUpload }: { onUpload: () => void }) {
+  useTranslation();
   return (
     <div className="flex flex-col items-center justify-center py-12 text-center">
       <FolderOpen className="w-8 h-8 text-on-surface-variant/40 mb-2" />
-      <p className="text-body-sm text-on-surface-variant mb-3">素材库为空</p>
+      <p className="text-body-sm text-on-surface-variant mb-3">{i18nT('feat_assets.k_2bcbf1a5')}</p>
       <Button size="sm" onClick={onUpload}>
         <Upload className="w-3.5 h-3.5" />
-        上传素材
-      </Button>
+        {i18nT('feat_assets.k_287d6fd3')} </Button>
     </div>
   );
 }
@@ -955,16 +956,16 @@ function EmptyAssets({ onUpload }: { onUpload: () => void }) {
 function demoAssets(): Asset[] {
   const mk = (name: string, kind: Asset['kind'], dur?: number): Asset => ({
     id: uid('asset'), filename: name, path: name, kind,
-    duration_sec: dur, tags: ['示例'], created_at: new Date().toISOString(),
+    duration_sec: dur, tags: [i18nT('feat_assets.k_30fd4ed5')], created_at: new Date().toISOString(),
   });
   return [
-    mk('开场镜头.mp4', 'video', 6),
-    mk('产品特写.mp4', 'video', 4.5),
-    mk('B-roll_城市.mp4', 'video', 8),
-    mk('采访片段.mp4', 'video', 12),
-    mk('背景音乐.mp3', 'audio', 60),
-    mk('旁白配音.wav', 'audio', 45),
-    mk('封面图.png', 'image'),
+    mk(i18nT('feat_assets.k_73ef6655'), 'video', 6),
+    mk(i18nT('feat_assets.k_398dddfb'), 'video', 4.5),
+    mk(i18nT('feat_assets.k_7603163c'), 'video', 8),
+    mk(i18nT('feat_assets.k_a9f493bc'), 'video', 12),
+    mk(i18nT('feat_assets.k_7731d81b'), 'audio', 60),
+    mk(i18nT('feat_assets.k_e0b7fb5b'), 'audio', 45),
+    mk(i18nT('feat_assets.k_f9c1046e'), 'image'),
     mk('LOGO.png', 'image'),
   ];
 }

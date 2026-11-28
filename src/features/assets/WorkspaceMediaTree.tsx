@@ -9,6 +9,8 @@
  * 系统目录（assets/cache/logs/artifacts/reports/docs…）由后端跳过，不会混进来。
  */
 import { useEffect, useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Film, Image as ImageIcon, Music, RefreshCw, FolderOpen } from 'lucide-react';
 
 import { workspaceApi } from '@/services/api';
@@ -25,7 +27,7 @@ interface MediaTree { root: string; count: number; kinds: Record<string, number>
 const KIND_ICON: Record<string, typeof Film> = {
   video: Film, image: ImageIcon, audio: Music,
 };
-const KIND_CN: Record<string, string> = { video: '视频', image: '图片', audio: '音频' };
+const KIND_CN: Record<string, string> = { get video() { return i18nT('admin_typeMaker.k_fa4e33b6'); }, get image() { return i18nT('feat_assets.k_be8da62e'); }, get audio() { return i18nT('export.k_461189f1'); } };
 
 function sizeText(bytes: number): string {
   if (!bytes) return '';
@@ -35,6 +37,7 @@ function sizeText(bytes: number): string {
 }
 
 export function WorkspaceMediaTree({ search = '' }: { search?: string }) {
+  useTranslation();
   const projectId = useProjectStore((s) => s.projectId);
   // M-04：上传成功后 AssetPanel 会 bump refreshCounter，但旧实现只依赖 projectId，
   // 目录树不重拉 → 新文件要手动刷新/切项目才出现。这里订阅计数即时刷新。
@@ -61,7 +64,7 @@ export function WorkspaceMediaTree({ search = '' }: { search?: string }) {
         setLegacyPending(0);
       }
     } catch (e) {
-      setError(`读取工作区失败：${asText((e as Error)?.message || e)}`);
+      setError(i18nT('feat_assets.k_74c2475d', { v0: asText((e as Error)?.message || e) }));
     } finally {
       setBusy(false);
     }
@@ -85,8 +88,8 @@ export function WorkspaceMediaTree({ search = '' }: { search?: string }) {
         return;
       }
       const ok = window.confirm(
-        `把旧素材库的 ${willCopy} 个文件复制到工作区 materials/？\n`
-        + '（只复制不移动，源文件保留；同内容文件会被去重跳过）',
+        i18nT('feat_assets.k_088ddadd', { v0: willCopy })
+        + i18nT('feat_assets.k_4eb4916d'),
       );
       if (!ok) { setBusy(false); return; }
       const res = await workspaceApi.legacyImport(projectId, false);
@@ -95,7 +98,7 @@ export function WorkspaceMediaTree({ search = '' }: { search?: string }) {
       );
       await load();
     } catch (e) {
-      setError(`导入旧素材失败：${asText((e as Error)?.message || e)}`);
+      setError(i18nT('feat_assets.k_9c943954', { v0: asText((e as Error)?.message || e) }));
     } finally {
       setBusy(false);
     }
@@ -115,7 +118,7 @@ export function WorkspaceMediaTree({ search = '' }: { search?: string }) {
   }, [tree, kw]);
 
   if (!projectId) {
-    return <p className="p-3 text-caption text-on-surface-variant">打开一个项目后才能浏览工作区素材。</p>;
+    return <p className="p-3 text-caption text-on-surface-variant">{i18nT('feat_assets.k_7d4975cb')}</p>;
   }
 
   return (
@@ -123,10 +126,10 @@ export function WorkspaceMediaTree({ search = '' }: { search?: string }) {
       <div className="flex items-center gap-2 text-caption text-on-surface-variant">
         <FolderOpen className="h-3 w-3 shrink-0" />
         <span className="truncate" title={tree?.root || ''}>
-          {tree ? `${asText(tree.root)}` : '读取工作区…'}
+          {tree ? `${asText(tree.root)}` : i18nT('feat_assets.k_6c3d78a5')}
         </span>
         <span className="shrink-0 text-on-surface-variant/60">
-          {tree ? `${tree.count} 个媒体` : ''}
+          {tree ? i18nT('feat_assets.k_ae7ff3db', { v0: tree.count }) : ''}
           {tree && Object.keys(tree.kinds).length > 0
             ? `（${Object.entries(tree.kinds).map(([k, n]) => `${KIND_CN[k] || k} ${n}`).join(' · ')}）`
             : ''}
@@ -135,7 +138,7 @@ export function WorkspaceMediaTree({ search = '' }: { search?: string }) {
           type="button"
           onClick={() => void load()}
           className="ml-auto shrink-0 rounded-cw-xs border border-outline-variant/40 p-0.5 hover:border-primary"
-          title="重新扫描工作区"
+          title={i18nT('feat_assets.k_1640d198')}
           data-testid="workspace-media-refresh"
         >
           <RefreshCw className={busy ? 'h-3 w-3 animate-spin' : 'h-3 w-3'} />
@@ -151,8 +154,7 @@ export function WorkspaceMediaTree({ search = '' }: { search?: string }) {
         <div className="flex items-center gap-2 rounded-cw-xs border border-outline-variant/40 px-1.5 py-1"
           data-testid="legacy-assets-banner">
           <span className="text-caption text-on-surface-variant/80">
-            旧素材库里还有 {legacyPending} 个文件不在工作区
-          </span>
+            {i18nT('feat_assets.k_2f4d6bf6')} {legacyPending} {i18nT('feat_assets.k_7e6cb7e0')} </span>
           <button
             type="button"
             disabled={busy}
@@ -160,19 +162,17 @@ export function WorkspaceMediaTree({ search = '' }: { search?: string }) {
             className="ml-auto shrink-0 rounded-cw-xs border border-primary/50 px-1.5 py-0.5 text-caption text-primary hover:bg-primary/10 disabled:opacity-50"
             data-testid="legacy-import-button"
           >
-            导入到工作区
-          </button>
+            {i18nT('feat_assets.k_9c69de86')} </button>
         </div>
       )}
 
       {tree && tree.count === 0 && (
         <p className="text-caption text-on-surface-variant/70">
-          工作区里还没有媒体文件：上传或让 Agent 跑一轮后，这里会按目录结构列出来。
-        </p>
+          {i18nT('feat_assets.k_faa9a679')} </p>
       )}
 
       {dirs.map((d) => {
-        const key = d.dir || '(根目录)';
+        const key = d.dir || i18nT('feat_assets.k_2c607761');
         const isFolded = folded[key] === true;
         return (
           <section key={key} data-dir={d.dir}>
@@ -205,8 +205,7 @@ export function WorkspaceMediaTree({ search = '' }: { search?: string }) {
                 })}
                 {d.files.length > 200 && (
                   <li className="pl-1 text-caption text-on-surface-variant/50">
-                    还有 {d.files.length - 200} 个文件（用搜索缩小范围）
-                  </li>
+                    {i18nT('feat_assets.k_1cb39e38')} {d.files.length - 200} {i18nT('feat_assets.k_b822ebef')} </li>
                 )}
               </ul>
             )}

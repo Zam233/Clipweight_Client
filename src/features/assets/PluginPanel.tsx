@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { pluginApi } from '@/services/api';
 import { usePluginUI } from '@/features/plugins';
 import { PluginLayoutRenderer } from '@/features/plugins';
@@ -21,6 +23,7 @@ interface PluginInfo {
  * 从后端获取已加载的能力插件列表，每个插件的 UI 由其 ui.json 定义驱动。
  */
 export function PluginPanel() {
+  useTranslation();
   const [tabs, setTabs] = useState<PluginInfo[]>([]);
   const [activeTab, setActiveTab] = useState<string>('');
   const [checking, setChecking] = useState(true);
@@ -61,7 +64,7 @@ export function PluginPanel() {
     return (
       <div className="flex items-center justify-center py-10 text-on-surface-variant gap-2">
         <Loader2 className="w-4 h-4 animate-spin" />
-        <span className="text-caption">加载插件…</span>
+        <span className="text-caption">{i18nT('feat_assets.k_eb0db00d')}</span>
       </div>
     );
   }
@@ -70,7 +73,7 @@ export function PluginPanel() {
     return (
       <div className="flex flex-col items-center justify-center py-10 text-on-surface-variant gap-2">
         <Puzzle className="w-8 h-8 opacity-30" />
-        <span className="text-caption">暂无可用插件</span>
+        <span className="text-caption">{i18nT('feat_assets.k_c85c0912')}</span>
       </div>
     );
   }
@@ -115,6 +118,7 @@ export function PluginPanel() {
 }
 
 function PluginTabView({ pluginId }: { pluginId: string }) {
+  useTranslation();
   const { layout, loading, error } = usePluginUI(pluginId);
 
   if (loading) {
@@ -128,7 +132,7 @@ function PluginTabView({ pluginId }: { pluginId: string }) {
   if (error || !layout) {
     return (
       <div className="text-caption text-on-surface-variant/60 text-center py-6">
-        {error || '插件界面未定义'}
+        {error || i18nT('feat_assets.k_9fc442d9')}
       </div>
     );
   }

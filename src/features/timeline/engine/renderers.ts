@@ -3,6 +3,7 @@
  * Aesthetic: Premiere Pro density + Material You color science.
  */
 import type { Track, Clip, ClipKind } from '@/types/timeline';
+import { t as i18nT } from '@/i18n';
 import { TRACK_COLORS } from '@/types/timeline';
 import type { TimelineLayout, Marker } from './types';
 import type { MotionSpecMarker } from '@/features/textMotion/markers';
@@ -454,8 +455,8 @@ export function drawClip(
 }
 
 const TRANSITION_LABEL: Record<string, string> = {
-  fade: '淡入淡出', dissolve: '溶解', glitch: '故障', pixel_dissolve: '像素溶解',
-  slide: '滑动', wipe: '划像', hard_cut: '硬切',
+  get fade() { return i18nT('feat_properties.k_31f825ff'); }, get dissolve() { return i18nT('feat_properties.k_854e15b9'); }, get glitch() { return i18nT('feat_properties.k_5e3fe540'); }, get pixel_dissolve() { return i18nT('feat_properties.k_46386cd3'); },
+  get slide() { return i18nT('feat_properties.k_3723aab5'); }, get wipe() { return i18nT('feat_timeline.k_29d02eac'); }, get hard_cut() { return i18nT('admin_typeMaker.k_96180841'); },
 };
 
 /** M11: 在片段边缘绘制转场指示（进/出转场）。 */
@@ -759,10 +760,10 @@ export function drawEmptyState(ctx: CanvasRenderingContext2D, L: TimelineLayout)
   ctx.textBaseline = 'middle';
   const cx = L.headerW + (L.width - L.headerW) / 2;
   const cy = L.rulerH + (L.height - L.rulerH) / 2;
-  ctx.fillText('时间轴为空 — 从素材面板拖入素材，或让 Agent 生成初稿', cx, cy - 10);
+  ctx.fillText(i18nT('feat_timeline.k_bd7393a4'), cx, cy - 10);
   ctx.font = `400 10px ${SANS}`;
   ctx.fillStyle = '#46464F';
-  ctx.fillText('点击下方「添加轨道」开始编辑', cx, cy + 10);
+  ctx.fillText(i18nT('feat_timeline.k_26a5137b'), cx, cy + 10);
   ctx.textAlign = 'left';
 }
 

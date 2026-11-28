@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import {
   BEZIER_PRESETS, bezierToCss, cubicBezierEase, DEFAULT_BEZIER,
   normalizeBezier, sampleBezier, type BezierHandles,
@@ -29,6 +31,7 @@ const PAD = 14;
 export function BezierCurveEditor({
   value, onChange, onPreset, segmentLabel, size = SIZE,
 }: BezierCurveEditorProps) {
+  useTranslation();
   const handles = normalizeBezier(value) ?? DEFAULT_BEZIER;
   const svgRef = useRef<SVGSVGElement>(null);
   const [dragging, setDragging] = useState<'p1' | 'p2' | null>(null);
@@ -82,7 +85,7 @@ export function BezierCurveEditor({
     <div className="space-y-1.5" data-testid="bezier-editor">
       <div className="flex items-center justify-between">
         <span className="text-caption text-on-surface-variant">
-          缓动曲线{segmentLabel ? ` · ${segmentLabel}` : ''}
+          {i18nT('feat_properties.k_66b85680')}{segmentLabel ? ` · ${segmentLabel}` : ''}
         </span>
         <span className="text-caption font-mono text-on-surface-variant/70">
           {bezierToCss(handles)}
@@ -158,8 +161,7 @@ export function BezierCurveEditor({
         ))}
       </div>
       <p className="text-caption text-on-surface-variant/60">
-        中点进度 {Math.round(midEase * 100)}%（线性为 50%）；纵向可拖出 0-1 区间做过冲
-      </p>
+        {i18nT('feat_properties.k_2fe569d6')} {Math.round(midEase * 100)}{i18nT('feat_properties.k_310c20d9')} </p>
     </div>
   );
 }

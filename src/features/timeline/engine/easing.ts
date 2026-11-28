@@ -1,3 +1,4 @@
+import { t as i18nT } from '@/i18n';
 /**
  * Keyframe interpolation engine — Penner easing functions + property interpolation.
  * (Design Plan P4-6)
@@ -82,12 +83,12 @@ export interface BezierHandles {
 
 /** 常用预设（曲线编辑器的快捷按钮） */
 export const BEZIER_PRESETS: Array<{ name: string; label: string; handles: BezierHandles }> = [
-  { name: 'linear', label: '线性', handles: { x1: 0.33, y1: 0.33, x2: 0.67, y2: 0.67 } },
-  { name: 'ease-in-out', label: '缓入缓出', handles: { x1: 0.42, y1: 0, x2: 0.58, y2: 1 } },
-  { name: 'ease-out', label: '快出', handles: { x1: 0, y1: 0, x2: 0.58, y2: 1 } },
-  { name: 'ease-in', label: '缓入', handles: { x1: 0.42, y1: 0, x2: 1, y2: 1 } },
-  { name: 'snappy', label: '干脆', handles: { x1: 0.2, y1: 0, x2: 0.1, y2: 1 } },
-  { name: 'overshoot', label: '过冲', handles: { x1: 0.34, y1: 1.56, x2: 0.64, y2: 1 } },
+  { name: 'linear', get label() { return i18nT('feat_timeline.k_ef7eedf9'); }, handles: { x1: 0.33, y1: 0.33, x2: 0.67, y2: 0.67 } },
+  { name: 'ease-in-out', get label() { return i18nT('settingsPanels.k_aea3e77f'); }, handles: { x1: 0.42, y1: 0, x2: 0.58, y2: 1 } },
+  { name: 'ease-out', get label() { return i18nT('feat_timeline.k_0f377fe0'); }, handles: { x1: 0, y1: 0, x2: 0.58, y2: 1 } },
+  { name: 'ease-in', get label() { return i18nT('feat_timeline.k_4a3c9e13'); }, handles: { x1: 0.42, y1: 0, x2: 1, y2: 1 } },
+  { name: 'snappy', get label() { return i18nT('feat_timeline.k_04436c21'); }, handles: { x1: 0.2, y1: 0, x2: 0.1, y2: 1 } },
+  { name: 'overshoot', get label() { return i18nT('feat_timeline.k_8f1e2bcc'); }, handles: { x1: 0.34, y1: 1.56, x2: 0.64, y2: 1 } },
 ];
 
 export const DEFAULT_BEZIER: BezierHandles = { x1: 0.33, y1: 0.33, x2: 0.67, y2: 0.67 };

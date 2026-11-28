@@ -4,6 +4,7 @@
  * (scrub, select, marquee, move, trim, snap, pan).
  */
 import type { Track, Clip } from '@/types/timeline';
+import { t as i18nT } from '@/i18n';
 import type { MotionSpecMarker } from '@/features/textMotion/markers';
 import { useTimelineStore } from '@/stores/timelineStore';
 import { useSelectionStore } from '@/stores/selectionStore';
@@ -125,8 +126,8 @@ export class TimelineEngine {
     this.showDropFeedback('reject', '', trackId, time);
     toast(
       reason === 'locked'
-        ? '轨道已锁定，无法投放素材（请先解锁）'
-        : '隐藏轨不可作为投放目标',
+        ? i18nT('feat_timeline.k_c4f662a5')
+        : i18nT('feat_timeline.k_3360eefe'),
       'error',
     );
   }

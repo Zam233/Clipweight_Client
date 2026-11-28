@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { FolderOpen, RefreshCw, Upload, Loader2, Film, Image as ImageIcon, Music, AlertTriangle } from 'lucide-react';
 import { Button, Badge } from '@/components/ui';
 import { asText, textList } from '@/lib/render';
@@ -71,7 +73,7 @@ export function collectFailures(
   const out = new Map<string, ScanFailure>();
   for (const item of report?.items ?? []) {
     if (item.status === 'failed') {
-      out.set(item.rel, { rel: item.rel, reason: item.vision || '索引失败', sha256: item.sha256 });
+      out.set(item.rel, { rel: item.rel, reason: item.vision || i18nT('feat_workspace.k_4da4ce72'), sha256: item.sha256 });
     }
   }
   for (const ev of events) {
@@ -97,6 +99,7 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
   projectId: string;
   compact?: boolean;
 }) {
+  useTranslation();
   const [status, setStatus] = useState<WorkspaceStatus | null>(null);
   const [items, setItems] = useState<WorkspaceMaterial[]>([]);
   const [busy, setBusy] = useState(false);
@@ -191,7 +194,7 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
     }
     try {
       const rep = await workspaceApi.scan(projectId);
-      setNote(`扫描 ${rep.scanned} 个文件：新增 ${rep.new}，索引 ${rep.indexed}，去重 ${rep.deduped}，失败 ${rep.failed}`);
+      setNote(i18nT('feat_workspace.k_3afa6761', { v0: rep.scanned, v1: rep.new, v2: rep.indexed, v3: rep.deduped, v4: rep.failed }));
       const found = collectFailures(rep, []);
       if (found.length) {
         setFailures((prev) => {
@@ -214,7 +217,7 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
     setNote(null);
     try {
       const res = await workspaceApi.upload(projectId, file);
-      setNote(`已上传 ${file.name}（${res.kind}），索引 ${res.scan.indexed} 个`);
+      setNote(i18nT('feat_workspace.k_694adfc4', { v0: file.name, v1: res.kind, v2: res.scan.indexed }));
       setFailures(collectFailures(res.scan, []));
       await reload();
     } catch (e: unknown) {
@@ -226,7 +229,7 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
   };
 
   if (!projectId) {
-    return <p className="text-caption text-on-surface-variant/70">工作区会在启动制作时按项目创建。</p>;
+    return <p className="text-caption text-on-surface-variant/70">{i18nT('feat_workspace.k_8da803d2')}</p>;
   }
 
   const counts = status?.counts;
@@ -236,14 +239,13 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
       <div className="flex items-center gap-2 flex-wrap">
         <span className="inline-flex items-center gap-1.5 text-caption text-on-surface-variant">
           <FolderOpen className="w-3.5 h-3.5" />
-          <code className="font-mono text-caption break-all">{status?.root || '（未创建）'}</code>
+          <code className="font-mono text-caption break-all">{status?.root || i18nT('feat_workspace.k_86a909f5')}</code>
         </span>
-        {status?.health === 'degraded' && <Badge variant="warning">目录不可写</Badge>}
+        {status?.health === 'degraded' && <Badge variant="warning">{i18nT('feat_workspace.k_7e1364bc')}</Badge>}
         <span className="ml-auto flex items-center gap-1.5">
           <Button size="sm" variant="outline" onClick={scan} disabled={busy || !status?.exists}>
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-            立即扫描
-          </Button>
+            {i18nT('feat_workspace.k_d1f23093')} </Button>
           <label className="inline-flex">
             <input
               type="file"
@@ -254,18 +256,16 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
             <Button size="sm" variant="outline" disabled={uploading || !status?.exists}
               onClick={(e) => (e.currentTarget.previousElementSibling as HTMLInputElement)?.click()}>
               {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-              上传
-            </Button>
+              {i18nT('feat_workspace.k_a977650d')} </Button>
           </label>
         </span>
       </div>
 
       {counts && (
         <p className="text-caption text-on-surface-variant">
-          素材 {counts.total}（视频 {counts.video} / 图 {counts.image} / 音 {counts.audio}）·
-          已索引 {counts.indexed} · 待索引 {counts.pending}
-          {status?.scan?.last_scan_at ? ` · 最近扫描 ${status.scan.last_scan_at.replace('T', ' ').replace('Z', '')}` : ''}
-          {status?.index?.vision ? ` · 视觉解读 ${status.index.provider || 'clip'}` : ' · 视觉解读已关闭'}
+          {i18nT('feat_workspace.k_75e00c77')} {counts.total}{i18nT('feat_workspace.k_86291d10')} {counts.video} {i18nT('feat_workspace.k_8b491f5f')} {counts.image} {i18nT('feat_workspace.k_070466cd')} {counts.audio}{i18nT('feat_workspace.k_6dcd7a37')} {counts.indexed} {i18nT('feat_workspace.k_0608c50c')} {counts.pending}
+          {status?.scan?.last_scan_at ? i18nT('feat_workspace.k_032df1b4', { v0: status.scan.last_scan_at.replace('T', ' ').replace('Z', '') }) : ''}
+          {status?.index?.vision ? i18nT('feat_workspace.k_648e8dcd', { v0: status.index.provider || 'clip' }) : i18nT('feat_workspace.k_e34ffcc9')}
         </p>
       )}
 
@@ -276,8 +276,7 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
       {progress.length > 0 && (
         <div data-testid="workspace-progress" className="rounded-cw-sm bg-surface-container px-2.5 py-1.5">
           <p className="text-caption text-on-surface-variant/70">
-            索引进度（最近 {Math.min(progress.length, PROGRESS_SHOWN)} 条 · 共 {progress.length} 条）
-          </p>
+            {i18nT('feat_workspace.k_44ed8b9f')} {Math.min(progress.length, PROGRESS_SHOWN)} {i18nT('feat_workspace.k_b8aba490')} {progress.length} {i18nT('feat_workspace.k_372545bb')} </p>
           <ul className="mt-1 space-y-0.5">
             {progress.slice(-PROGRESS_SHOWN).map((ev) => (
               <li
@@ -303,8 +302,7 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
         <div data-testid="workspace-failures" className="rounded-cw-sm bg-error/8 px-2.5 py-1.5">
           <p className="flex items-center gap-1.5 text-caption text-error">
             <AlertTriangle className="w-3.5 h-3.5" />
-            {failures.length} 个文件索引失败（可整批重扫；单项重试需后端新端点）
-          </p>
+            {failures.length} {i18nT('feat_workspace.k_0b78e396')} </p>
           <ul className="mt-1 space-y-0.5">
             {failures.slice(0, 20).map((f) => (
               <li key={asText(f.rel) || asText(f.sha256)} className="font-mono text-caption text-on-surface-variant break-all">
@@ -321,11 +319,11 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
           <table className="w-full text-left text-caption">
             <thead className="sticky top-0 bg-surface-container-high">
               <tr className="text-on-surface-variant">
-                <th className="px-2 py-1 font-mono">素材</th>
-                <th className="px-2 py-1">类型</th>
-                <th className="px-2 py-1">状态</th>
-                <th className="px-2 py-1">标签</th>
-                <th className="px-2 py-1">画面（视觉解读）</th>
+                <th className="px-2 py-1 font-mono">{i18nT('feat_workspace.k_75e00c77')}</th>
+                <th className="px-2 py-1">{i18nT('admin_typeMaker.k_e4e46c72')}</th>
+                <th className="px-2 py-1">{i18nT('feat_workspace.k_62e951a6')}</th>
+                <th className="px-2 py-1">{i18nT('feat_workspace.k_ae0a7afe')}</th>
+                <th className="px-2 py-1">{i18nT('feat_workspace.k_8e7f636e')}</th>
               </tr>
             </thead>
             <tbody>
@@ -363,7 +361,7 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
                         <span className={degraded ? 'text-amber-600' : 'text-on-surface'}>
                           {vision?.source && (
                             <span className="text-caption text-on-surface-variant/70 mr-1">
-                              {vision.source === 'llm' ? '模型' : vision.source === 'filename' ? '未读画面' : asText(vision.source)}
+                              {vision.source === 'llm' ? i18nT('admin_subtitleTools.k_98fd0cbd') : vision.source === 'filename' ? i18nT('feat_workspace.k_1e2a0577') : asText(vision.source)}
                             </span>
                           )}
                           {visionText}
