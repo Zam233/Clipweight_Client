@@ -8,7 +8,7 @@ import { ArrowLeft, Pencil, Save, Trash2, X } from 'lucide-react';
 const SLOT_KEYS = ['genre','anti_patterns','lexicon','structure','material','edit','animation','audio','subtitle','quality'];
 
 export function TypeDetailPage() {
-  const { typeId } = useParams({ from: '/settings/type-maker/$typeId' });
+  const { typeId = '' } = useParams({ strict: false }) as { typeId?: string };
   const navigate = useNavigate();
   const [definition, setDefinition] = useState<TypeDefinition | null>(null);
   const [draft, setDraft] = useState<TypeDefinition | null>(null);

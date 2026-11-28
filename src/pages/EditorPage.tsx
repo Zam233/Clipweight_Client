@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams, useBlocker } from '@tanstack/react-router';
+import { useParams, useBlocker, useNavigate } from '@tanstack/react-router';
 import { reportCrash } from '@/lib/reportCrash';
 
 /** 给可选增强步骤加超时：卡住就放弃，绝不拖住编辑器 */
@@ -50,6 +50,7 @@ import {
  */
 export function EditorPage() {
   const { projectId } = useParams({ from: '/editor/$projectId' });
+  const navigate = useNavigate();
   // P2-38: 供 agentStore 草稿归属校验读取当前项目 id
   (globalThis as { __cw_getProjectId?: () => string }).__cw_getProjectId = () => projectId;
   const { cheatSheetOpen, setCheatSheetOpen } = useGlobalKeybindings();
@@ -804,7 +805,7 @@ export function EditorPage() {
                 重试
               </button>
               <button
-                onClick={() => window.location.href = '/'}
+                onClick={() => navigate({ to: '/' })}
                 className="px-3 py-1.5 rounded-cw-sm border border-outline-variant/50 text-caption text-on-surface hover:bg-surface-container cursor-pointer"
               >
                 返回首页
@@ -821,7 +822,7 @@ export function EditorPage() {
       <div className="flex flex-col items-center justify-center h-screen bg-surface-dim gap-4">
         <p className="text-error text-body">{loadError}</p>
         <button
-          onClick={() => window.location.href = '/'}
+          onClick={() => navigate({ to: '/' })}
           className="px-4 py-2 rounded-cw-md bg-primary text-on-primary text-body-sm hover:bg-primary/90 cursor-pointer"
         >
           返回首页

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { StandardLayout } from '@/layouts/StandardLayout';
+import { InsideAppShellContext } from '@/layouts/AppShellLayout';
 import {
   ArrowLeft, Keyboard, MousePointer2, Film, Bot, Layers,
   BookOpen, Zap, Search,
@@ -62,6 +63,7 @@ const CONCEPTS = [
  */
 export function HelpPage() {
   const navigate = useNavigate();
+  const insideAppShell = useContext(InsideAppShellContext);
   const [query, setQuery] = useState('');
 
   const filteredGroups = SHORTCUT_GROUPS.map((g) => ({
@@ -75,10 +77,12 @@ export function HelpPage() {
 
   return (
     <StandardLayout title="帮助与教程">
-      <button onClick={() => navigate({ to: '/' })}
-        className="flex items-center gap-1.5 text-label-sm text-on-surface-variant hover:text-primary transition-colors mb-6 cursor-pointer">
-        <ArrowLeft className="w-3.5 h-3.5" /> 返回工作台
-      </button>
+      {!insideAppShell && (
+        <button onClick={() => navigate({ to: '/' })}
+          className="flex items-center gap-1.5 text-label-sm text-on-surface-variant hover:text-primary transition-colors mb-6 cursor-pointer">
+          <ArrowLeft className="w-3.5 h-3.5" /> 返回工作台
+        </button>
+      )}
 
       <div className="max-w-[1000px] grid grid-cols-12 gap-8">
         {/* ── shortcuts ── */}

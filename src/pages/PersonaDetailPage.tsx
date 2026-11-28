@@ -28,7 +28,7 @@ const TABS: { id: Tab; label: string; icon: typeof SlidersHorizontal }[] = [
  * visual form bound to the YAML-backed parameter layer.
  */
 export function PersonaDetailPage() {
-  const { personaId } = useParams({ from: '/persona/$personaId' });
+  const { personaId = '' } = useParams({ strict: false }) as { personaId?: string };
   const navigate = useNavigate();
   const [persona, setPersona] = useState<Persona | null>(null);
   const [loadError, setLoadError] = useState('');

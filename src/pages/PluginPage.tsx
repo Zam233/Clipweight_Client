@@ -15,7 +15,7 @@ import { usePluginSlots } from '@/features/plugins/usePluginSlots';
 import { usableContributions } from '@/features/plugins/slots';
 
 export function PluginPage() {
-  const { pageId } = useParams({ from: '/plugin/$pageId' });
+  const { pageId = '' } = useParams({ strict: false }) as { pageId?: string };
   const navigate = useNavigate();
   const rawPages = usePluginSlots('page');
 

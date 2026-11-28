@@ -1,5 +1,6 @@
-import { memo, useEffect, useState, useRef, useCallback } from 'react';
+import { memo, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { InsideAppShellContext } from '@/layouts/AppShellLayout';
 import { useVoiceStore } from '@/stores/voiceStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { voiceApi } from '@/services/api';
@@ -69,6 +70,7 @@ const MAX_SIZE = 10 * 1024 * 1024;
 
 export function VoicePage({ embedded = false, onSelect }: { embedded?: boolean; onSelect?: (v: VoiceRecord) => void } = {}) {
   const navigate = useNavigate();
+  const insideAppShell = useContext(InsideAppShellContext);
   const voices = useVoiceStore((s) => s.voices);
   const loading = useVoiceStore((s) => s.loading);
   const error = useVoiceStore((s) => s.error);
@@ -113,15 +115,14 @@ export function VoicePage({ embedded = false, onSelect }: { embedded?: boolean; 
           </Button>
         </div>
       ) : (
-        <div className="relative border-b border-outline-variant/25 overflow-hidden">
-          <div className="absolute inset-0 opacity-[0.06]" style={{
-            backgroundImage: 'radial-gradient(circle at 20% 30%, #4F8CFF 0%, transparent 50%), radial-gradient(circle at 85% 70%, #A855F7 0%, transparent 50%)',
-          }} />
-          <div className="relative max-w-[1100px] mx-auto px-8 py-8">
-            <button onClick={() => navigate({ to: '/' })}
-              className="text-label-sm text-on-surface-variant hover:text-primary transition-colors mb-4 cursor-pointer">
-              ← 返回工作台
-            </button>
+        <div className="relative border-b border-outline-variant/20 overflow-hidden">
+          <div className="relative max-w-[1160px] mx-auto px-6 lg:px-8 py-7">
+            {!insideAppShell && (
+              <button onClick={() => navigate({ to: '/' })}
+                className="text-label-sm text-on-surface-variant hover:text-primary transition-colors mb-4 cursor-pointer">
+                ← 返回工作台
+              </button>
+            )}
             <div className="flex items-end justify-between flex-wrap gap-4">
               <div>
                 <p className="font-mono text-label-sm tracking-[0.3em] text-primary uppercase mb-1.5">Voice Clone</p>

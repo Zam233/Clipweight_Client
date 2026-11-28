@@ -15,6 +15,7 @@ vi.mock('@/features/keyboard/useGlobalKeybindings', () => ({
 vi.mock('@/features/keyboard/ShortcutCheatSheet', () => ({ ShortcutCheatSheet: () => null }));
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => ({ projectId: 'proj_test_1' }),
+  useNavigate: () => vi.fn(),
   // P0-02 导航守卫：测试环境不实际拦截路由
   useBlocker: () => ({ status: 'idle', proceed: vi.fn(), reset: vi.fn() }),
 }));

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { InsideAppShellContext } from '@/layouts/AppShellLayout';
 import { projectApi } from '@/services/api';
 import { ProjectCard, type ProjectCardData } from '@/components/shared/ProjectCard';
 import { Badge } from '@/components/ui';
@@ -19,6 +20,7 @@ const GRADIENTS: [string, string][] = [
 /* ── page ──────────────────────────────────────────────── */
 export function ProjectsPage() {
   const navigate = useNavigate();
+  const insideAppShell = useContext(InsideAppShellContext);
 
   const [projects, setProjects] = useState<ProjectCardData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -282,22 +284,24 @@ export function ProjectsPage() {
   return (
     <div className="min-h-full h-full overflow-y-auto bg-surface text-on-surface">
       {/* Header */}
-      <header className="flex items-center gap-3 px-8 py-4 max-w-[1200px] w-full mx-auto">
-        <button onClick={() => navigate({ to: '/' })}
-          className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer">
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-        <div className="w-9 h-9 rounded-cw-sm bg-primary-container flex items-center justify-center shadow-lg shadow-primary/20">
+      <header className="flex items-center gap-3 px-6 lg:px-8 py-5 max-w-[1200px] w-full mx-auto">
+        {!insideAppShell && (
+          <button onClick={() => navigate({ to: '/' })}
+            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer">
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+        )}
+        <div className="w-9 h-9 rounded-cw-sm bg-primary-container flex items-center justify-center shrink-0">
           <Film className="w-5 h-5 text-on-primary-container" />
         </div>
         <div className="leading-tight">
-          <p className="text-title-sm font-bold text-on-surface tracking-wide">我的项目</p>
-          <p className="font-mono text-caption text-on-surface-variant tracking-[0.2em]">MY PROJECTS</p>
+          <p className="text-title-sm font-bold text-on-surface tracking-tight">我的项目</p>
+          <p className="font-mono text-caption text-on-surface-variant tracking-[0.18em]">MY PROJECTS</p>
         </div>
         <Badge variant="default" className="ml-2">{filtered.length} 个项目</Badge>
         {/* A2: 回收站切换 */}
         <button onClick={handleToggleTrash}
-          className={`ml-3 flex items-center gap-1.5 px-3 py-1.5 rounded-cw-sm text-label-sm transition-colors cursor-pointer ${
+          className={`ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-cw-sm text-label-sm transition-colors cursor-pointer ${
             showTrash
               ? 'bg-primary/10 text-primary'
               : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
@@ -305,11 +309,13 @@ export function ProjectsPage() {
           {showTrash ? <ChevronLeft className="w-3.5 h-3.5" /> : <Trash2 className="w-3.5 h-3.5" />}
           {showTrash ? '返回项目' : '回收站'}
         </button>
-        <button onClick={() => navigate({ to: '/' })}
-          className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-cw-sm text-label-sm text-on-surface-variant
-            hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer">
-          返回主页
-        </button>
+        {!insideAppShell && (
+          <button onClick={() => navigate({ to: '/' })}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-cw-sm text-label-sm text-on-surface-variant
+              hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer">
+            返回主页
+          </button>
+        )}
       </header>
 
       <div className="max-w-[1200px] mx-auto px-8 pb-10 flex gap-6">

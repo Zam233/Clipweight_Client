@@ -152,28 +152,28 @@
    ═══════════════════════════════════════════════════════════ */
 
 .light {
-  --cw-surface: #FDFBFF;
-  --cw-surface-dim: #F0F1F5;
+  --cw-surface: #F7F8FC;
+  --cw-surface-dim: #EFF1F7;
   --cw-surface-bright: #FFFFFF;
-  --cw-surface-container: #EBECF0;
-  --cw-surface-container-low: #F5F6FA;
-  --cw-surface-container-high: #E0E2E8;
-  --cw-on-surface: #1B1B21;
-  --cw-on-surface-variant: #49454F;
+  --cw-surface-container: #FFFFFF;
+  --cw-surface-container-low: #F2F4F9;
+  --cw-surface-container-high: #E9ECF4;
+  --cw-on-surface: #171923;
+  --cw-on-surface-variant: #4E5366;
   --cw-primary: #34448D;
   --cw-on-primary: #FFFFFF;
-  --cw-primary-container: #DBE2FF;
-  --cw-on-primary-container: #001C55;
+  --cw-primary-container: #DFE5FF;
+  --cw-on-primary-container: #0A1D56;
   --cw-secondary: #535468;
-  --cw-secondary-container: #D7D8EC;
-  --cw-tertiary: #622B40;
+  --cw-secondary-container: #E1E3F0;
+  --cw-tertiary: #7A324D;
   --cw-error: #BA1A1A;
   --cw-on-error: #FFFFFF;
-  --cw-outline: #73737D;
-  --cw-outline-variant: #C4C4D0;
+  --cw-outline: #7C8194;
+  --cw-outline-variant: #D5D9E6;
   --cw-inverse-surface: #1B1B21;
   --cw-inverse-on-surface: #F0F1F5;
-  --cw-scrim: rgba(0, 0, 0, 0.4);
+  --cw-scrim: rgba(15, 23, 42, 0.35);
 
   color-scheme: light;
 }
@@ -276,6 +276,36 @@ body {
     transparent 3px);
 }
 
+
+/* 无缝路由切换微过渡（仅作用于内容区，不动侧栏/外壳） */
+@keyframes cwRouteEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cw-route-enter {
+  animation: cwRouteEnter 140ms var(--ease-emphasized-decelerate) both;
+}
+
+/* 设置项定位高亮脉冲 */
+@keyframes cwSettingHighlight {
+  0% {
+    box-shadow: 0 0 0 2px var(--cw-primary);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.cw-setting-highlight {
+  animation: cwSettingHighlight 1.6s var(--ease-standard) both;
+}
 
 /* P2-24: 尊重系统「减弱动效」偏好——全局压缩动画时长 */
 @media (prefers-reduced-motion: reduce) {

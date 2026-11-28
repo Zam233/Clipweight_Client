@@ -7,16 +7,22 @@ import {
   redirect,
 } from '@tanstack/react-router';
 import { lazy, Suspense } from 'react';
+import { useTranslation } from 'react-i18next';
 import { HomePage } from './pages/HomePage';
+import { AppShellLayout } from './layouts/AppShellLayout';
+import { SettingsLayout } from './layouts/SettingsLayout';
 import { RouteErrorFallback } from './components/RouteErrorFallback';
 
-// Route-level code splitting: every page (except the landing HomePage) is
-// lazy-loaded into its own chunk to keep the initial bundle small.
+// Route-level code splitting: every page (except the landing HomePage & persistent shells)
+// is lazy-loaded into its own chunk to keep the initial bundle small.
 const lazyPage = <T extends Record<string, React.ComponentType>>(
   factory: () => Promise<T>,
   exportName: keyof T,
 ) => lazy(() => factory().then((m) => ({ default: m[exportName] })));
 
+const CreatePage = lazyPage(() => import('./pages/CreatePage'), 'CreatePage');
+const TypesPage = lazyPage(() => import('./pages/TypesPage'), 'TypesPage');
+const PluginsPage = lazyPage(() => import('./pages/PluginsPage'), 'PluginsPage');
 const EditorPage = lazyPage(() => import('./pages/EditorPage'), 'EditorPage');
 const SettingsPage = lazyPage(() => import('./pages/SettingsPage'), 'SettingsPage');
 const ExportPage = lazyPage(() => import('./pages/ExportPage'), 'ExportPage');
@@ -28,9 +34,7 @@ const PluginPage = lazyPage(() => import('./pages/PluginPage'), 'PluginPage');
 const ModelsPage = lazyPage(() => import('./pages/admin/ModelsPage'), 'ModelsPage');
 const ProvidersPage = lazyPage(() => import('./pages/admin/ProvidersPage'), 'ProvidersPage');
 const ToolsPage = lazyPage(() => import('./pages/admin/ToolsPage'), 'ToolsPage');
-const PluginsPage = lazyPage(() => import('./pages/admin/PluginsPage'), 'PluginsPage');
 const TypeMakerPage = lazyPage(() => import('./pages/admin/TypeMakerPage'), 'TypeMakerPage');
-const TypeCatalogPage = lazyPage(() => import('./pages/admin/TypeCatalogPage'), 'TypeCatalogPage');
 const TypeForgePage = lazyPage(() => import('./pages/admin/TypeForgePage'), 'TypeForgePage');
 const TypeDetailPage = lazyPage(() => import('./pages/admin/TypeDetailPage'), 'TypeDetailPage');
 const TemplatesPage = lazyPage(() => import('./pages/admin/TemplatesPage'), 'TemplatesPage');
@@ -40,9 +44,7 @@ const WebhooksPage = lazyPage(() => import('./pages/admin/WebhooksPage'), 'Webho
 const FontsPage = lazyPage(() => import('./pages/admin/FontsPage'), 'FontsPage');
 const MgPreviewPage = lazyPage(() => import('./pages/admin/MgPreviewPage'), 'MgPreviewPage');
 const SubtitleToolsPage = lazyPage(() => import('./pages/admin/SubtitleToolsPage'), 'SubtitleToolsPage');
-// PRD B4：脚本工具页（后端 /api/pipeline/script-tools 早有，前端此前无入口）
 const ScriptToolsPage = lazyPage(() => import('./pages/admin/ScriptToolsPage'), 'ScriptToolsPage');
-// PRD B8：定时调度页（后端 /api/scheduler 早有，前端此前无入口）
 const SchedulerPage = lazyPage(() => import('./pages/admin/SchedulerPage'), 'SchedulerPage');
 const BackendConfigPage = lazyPage(() => import('./pages/admin/BackendConfigPage'), 'BackendConfigPage');
 const PreprocessPage = lazyPage(() => import('./pages/admin/PreprocessPage'), 'PreprocessPage');
@@ -51,319 +53,374 @@ const SupervisorAdminPage = lazyPage(() => import('./pages/admin/SupervisorAdmin
 const VoicePage = lazyPage(() => import('./pages/VoicePage'), 'VoicePage');
 const ProjectsPage = lazyPage(() => import('./pages/ProjectsPage'), 'ProjectsPage');
 
-/** E1: 404 页——此前未知 URL 显示 TanStack Router 默认英文界面 */
+/** E1: 404 页 */
 function NotFoundView() {
+  const { t } = useTranslation();
   return (
     <div className="h-full w-full flex flex-col items-center justify-center gap-4 bg-surface text-on-surface">
-      <span className="font-mono text-6xl font-bold text-on-surface-variant">404</span>
-      <span className="text-body">页面不存在或已被移动</span>
+      <span className="font-mono text-6xl font-bold text-on-surface-variant">{t('errors.notFoundCode')}</span>
+      <span className="text-body">{t('errors.notFoundMsg')}</span>
       <Link
         to="/"
+        preload="intent"
         className="px-4 py-2 rounded-lg bg-primary text-on-primary text-body cursor-pointer"
       >
-        返回首页
+        {t('common.backHome')}
       </Link>
     </div>
   );
 }
 
-function RouteFallback() {
+/** 仅用于全屏沉浸式路由（Editor / Export）的局部加载兜底 */
+function FullscreenFallback() {
+  const { t } = useTranslation();
   return (
     <div className="h-full w-full flex items-center justify-center bg-surface">
       <div className="flex flex-col items-center gap-3">
-        <span className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-        <span className="font-mono text-caption text-on-surface-variant tracking-widest">加载中…</span>
+        <span className="w-7 h-7 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+        <span className="font-mono text-caption text-on-surface-variant tracking-widest">{t('common.loading')}</span>
       </div>
     </div>
   );
 }
 
 const rootRoute = createRootRoute({
-  component: () => (
-    <Suspense fallback={<RouteFallback />}>
-      <Outlet />
-    </Suspense>
-  ),
-  // E1: 404 页面（未知 URL 不再显示库默认英文界面）
+  // 去掉顶层全屏 Suspense：外壳内路由由 AppShellLayout / SettingsLayout 局部 Suspense 承接，
+  // 切页不再把侧栏和顶栏一起闪白成居中转圈。
+  component: () => <Outlet />,
   notFoundComponent: NotFoundView,
 });
 
-const indexRoute = createRoute({
+// ── 持久主工作台外壳（Pathless Layout Route）──────────────────────────
+const appShellRoute = createRoute({
   getParentRoute: () => rootRoute,
+  id: '_app-shell',
+  component: AppShellLayout,
+});
+
+const indexRoute = createRoute({
+  getParentRoute: () => appShellRoute,
   path: '/',
   component: HomePage,
   errorComponent: RouteErrorFallback,
 });
 
-const editorRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/editor/$projectId',
-  beforeLoad: async ({ params }) => {
-    const { projectId } = params;
-    // Validate id format only; EditorPage handles loading + offline fallback
-    // (avoids a redundant double-fetch and allows offline/demo editor access)
-    if (!projectId || !/^proj_[A-Za-z0-9_-]{1,63}$/.test(projectId)) {
-      sessionStorage.setItem('cw_guard_notice', '项目链接无效');
-      throw redirect({ to: '/' });
-    }
-  },
-  component: EditorPage,
+const createRouteEntry = createRoute({
+  getParentRoute: () => appShellRoute,
+  path: '/create',
+  component: CreatePage,
   errorComponent: RouteErrorFallback,
 });
 
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings',
-  component: SettingsPage,
+const projectsRoute = createRoute({
+  getParentRoute: () => appShellRoute,
+  path: '/projects',
+  component: ProjectsPage,
   errorComponent: RouteErrorFallback,
 });
 
-const exportRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/export/$projectId',
-  component: ExportPage,
+// 裁定 D2：规范唯一独立直达入口 /types 与 /plugins
+const typesRoute = createRoute({
+  getParentRoute: () => appShellRoute,
+  path: '/types',
+  component: TypesPage,
+  errorComponent: RouteErrorFallback,
+});
+
+const pluginsStandaloneRoute = createRoute({
+  getParentRoute: () => appShellRoute,
+  path: '/plugins',
+  component: PluginsPage,
   errorComponent: RouteErrorFallback,
 });
 
 const personaRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appShellRoute,
   path: '/persona',
   component: PersonaPage,
   errorComponent: RouteErrorFallback,
 });
 
 const personaDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appShellRoute,
   path: '/persona/$personaId',
   component: PersonaDetailPage,
   errorComponent: RouteErrorFallback,
 });
 
 const personaForgeRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appShellRoute,
   path: '/persona/forge',
   component: PersonaForgePage,
   errorComponent: RouteErrorFallback,
 });
 
+const voiceRoute = createRoute({
+  getParentRoute: () => appShellRoute,
+  path: '/voice',
+  component: VoicePage,
+  errorComponent: RouteErrorFallback,
+});
+
 const helpRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appShellRoute,
   path: '/help',
   component: HelpPage,
   errorComponent: RouteErrorFallback,
 });
 
-// D-3b：插件页面统一壳（/plugin/$pageId；贡献未提供时壳内给出提示）
 const pluginPageRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appShellRoute,
   path: '/plugin/$pageId',
   component: PluginPage,
   errorComponent: RouteErrorFallback,
 });
 
+// ── 持久设置中心二级外壳（嵌套于 AppShellLayout 内）─────────────────────
+const settingsLayoutRoute = createRoute({
+  getParentRoute: () => appShellRoute,
+  id: '_settings-layout',
+  component: SettingsLayout,
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => settingsLayoutRoute,
+  path: '/settings',
+  component: SettingsPage,
+  errorComponent: RouteErrorFallback,
+});
+
+// 裁定 D2：历史 URL `/settings/types` 与 `/settings/plugins` 兼容重定向至规范页
+const legacyTypesRedirectRoute = createRoute({
+  getParentRoute: () => appShellRoute,
+  path: '/settings/types',
+  beforeLoad: () => {
+    throw redirect({ to: '/types', replace: true });
+  },
+});
+
+const legacyPluginsRedirectRoute = createRoute({
+  getParentRoute: () => appShellRoute,
+  path: '/settings/plugins',
+  beforeLoad: () => {
+    throw redirect({ to: '/plugins', replace: true });
+  },
+});
+
 const modelsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/models',
   component: ModelsPage,
   errorComponent: RouteErrorFallback,
 });
 
 const providersRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/providers',
   component: ProvidersPage,
   errorComponent: RouteErrorFallback,
 });
 
 const backendConfigRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/backend-config',
   component: BackendConfigPage,
   errorComponent: RouteErrorFallback,
 });
 
 const toolsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/tools',
   component: ToolsPage,
   errorComponent: RouteErrorFallback,
 });
 
-/** PRD B4：脚本工具页（改写/扩写/缩写，只读预览） */
 const scriptToolsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/script-tools',
   component: ScriptToolsPage,
   errorComponent: RouteErrorFallback,
 });
 
-/** PRD B8：定时调度页 */
 const schedulerRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/scheduler',
   component: SchedulerPage,
   errorComponent: RouteErrorFallback,
 });
 
-const pluginsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings/plugins',
-  component: PluginsPage,
-  errorComponent: RouteErrorFallback,
-});
-
 const typeMakerRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/type-maker',
   component: TypeMakerPage,
   errorComponent: RouteErrorFallback,
 });
 
-// 类型总览（只读）：与「类型制作器」分工——这里只看有哪些类型，增删改在各制作器
-const typeCatalogRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings/types',
-  component: TypeCatalogPage,
-  errorComponent: RouteErrorFallback,
-});
-
 const typeForgeRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/type-maker/forge',
   component: TypeForgePage,
   errorComponent: RouteErrorFallback,
 });
 
 const typeDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/type-maker/$typeId',
   component: TypeDetailPage,
   errorComponent: RouteErrorFallback,
 });
 
 const templatesRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/templates',
   component: TemplatesPage,
   errorComponent: RouteErrorFallback,
 });
 
 const webhooksRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/webhooks',
   component: WebhooksPage,
   errorComponent: RouteErrorFallback,
 });
 
 const learningRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/learning',
   component: LearningPage,
   errorComponent: RouteErrorFallback,
 });
 
 const videoEditorRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/video-editor',
   component: VideoEditorPage,
   errorComponent: RouteErrorFallback,
 });
 
 const fontsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/fonts',
   component: FontsPage,
   errorComponent: RouteErrorFallback,
 });
 
 const mgPreviewRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/mg-preview',
   component: MgPreviewPage,
   errorComponent: RouteErrorFallback,
 });
 
 const subtitleToolsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/subtitle-tools',
   component: SubtitleToolsPage,
   errorComponent: RouteErrorFallback,
 });
 
 const preprocessRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/preprocess',
   component: PreprocessPage,
   errorComponent: RouteErrorFallback,
 });
 
 const pipelineAdminRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/pipeline-admin',
   component: PipelineAdminPage,
   errorComponent: RouteErrorFallback,
 });
 
 const supervisorAdminRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => settingsLayoutRoute,
   path: '/settings/supervisor',
   component: SupervisorAdminPage,
   errorComponent: RouteErrorFallback,
 });
 
-const voiceRoute = createRoute({
+// ── 全屏沉浸域：编辑器与导出控制台 ───────────────────────────────────
+const editorRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/voice',
-  component: VoicePage,
+  path: '/editor/$projectId',
+  beforeLoad: async ({ params }) => {
+    const { projectId } = params;
+    if (!projectId || !/^proj_[A-Za-z0-9_-]{1,63}$/.test(projectId)) {
+      sessionStorage.setItem('cw_guard_notice', '项目链接无效');
+      throw redirect({ to: '/' });
+    }
+  },
+  component: () => (
+    <Suspense fallback={<FullscreenFallback />}>
+      <EditorPage />
+    </Suspense>
+  ),
   errorComponent: RouteErrorFallback,
 });
 
-const projectsRoute = createRoute({
+const exportRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/projects',
-  component: ProjectsPage,
+  path: '/export/$projectId',
+  component: () => (
+    <Suspense fallback={<FullscreenFallback />}>
+      <ExportPage />
+    </Suspense>
+  ),
   errorComponent: RouteErrorFallback,
 });
-
-// ── 路线 C：任务工作台（C4）────────────────────────────
-// 启动页（/task）已按产品决定下线：主 Agent 入口改由「新建制作 → 主 Agent」承载。
 
 const routeTree = rootRoute.addChildren([
-  indexRoute,
+  appShellRoute.addChildren([
+    indexRoute,
+    createRouteEntry,
+    projectsRoute,
+    typesRoute,
+    pluginsStandaloneRoute,
+    personaRoute,
+    personaDetailRoute,
+    personaForgeRoute,
+    voiceRoute,
+    helpRoute,
+    pluginPageRoute,
+    legacyTypesRedirectRoute,
+    legacyPluginsRedirectRoute,
+    settingsLayoutRoute.addChildren([
+      settingsRoute,
+      modelsRoute,
+      providersRoute,
+      backendConfigRoute,
+      toolsRoute,
+      scriptToolsRoute,
+      schedulerRoute,
+      typeMakerRoute,
+      typeForgeRoute,
+      typeDetailRoute,
+      templatesRoute,
+      webhooksRoute,
+      learningRoute,
+      videoEditorRoute,
+      fontsRoute,
+      mgPreviewRoute,
+      subtitleToolsRoute,
+      preprocessRoute,
+      pipelineAdminRoute,
+      supervisorAdminRoute,
+    ]),
+  ]),
   editorRoute,
-  settingsRoute,
   exportRoute,
-  personaRoute,
-  personaDetailRoute,
-  personaForgeRoute,
-  helpRoute,
-  pluginPageRoute,
-  modelsRoute,
-  providersRoute,
-  backendConfigRoute,
-  toolsRoute,
-  scriptToolsRoute,
-  schedulerRoute,
-  pluginsRoute,
-  typeMakerRoute,
-  typeCatalogRoute,
-  typeForgeRoute,
-  typeDetailRoute,
-  templatesRoute,
-  webhooksRoute,
-  learningRoute,
-  videoEditorRoute,
-  fontsRoute,
-  mgPreviewRoute,
-  subtitleToolsRoute,
-  preprocessRoute,
-  pipelineAdminRoute,
-  supervisorAdminRoute,
-  voiceRoute,
-  projectsRoute,
 ]);
 
-export const router = createRouter({ routeTree });
+export const router = createRouter({
+  routeTree,
+  // 悬停/聚焦即预加载懒加载 chunk，消除切页延迟
+  defaultPreload: 'intent',
+  defaultPreloadDelay: 50,
+  // 180ms 内完成加载不闪骨架屏，超过后平滑维持至少 250ms 防抖动
+  defaultPendingMs: 180,
+  defaultPendingMinMs: 250,
+});
 
 declare module '@tanstack/react-router' {
   interface Register {
