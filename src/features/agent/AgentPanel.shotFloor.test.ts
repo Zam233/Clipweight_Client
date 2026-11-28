@@ -2,17 +2,16 @@
 /**
  * D23 前端接线：镜头节奏策略要从创作页一路传到管线的 extra_params。
  *
- * 这里做源码级约束断言（和 creativePrompt 的既有做法一致）：这类"参数放错层/
- * 忘了下发"的 bug 用行为测试很难抓，但源码断言能立刻发现。
- *
- * D23 拍板后语义变了：默认档是 `default`（**不显式下发**，跟随后端的
- * merge/split 保总时长策略），不再默认 `off`。
+ * M2 后创作向导已拆分为 `CreatePage.tsx` + `AdvancedOptionsAccordion.tsx` +
+ * `creationDraftStore.ts`，此处持续守住完整下发链路与默认 `default` 档位。
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const home = readFileSync(resolve(__dirname, '../../pages/HomePage.tsx'), 'utf-8');
+const createPage = readFileSync(resolve(__dirname, '../../pages/CreatePage.tsx'), 'utf-8');
+const advanced = readFileSync(resolve(__dirname, '../creation/AdvancedOptionsAccordion.tsx'), 'utf-8');
+const draftStore = readFileSync(resolve(__dirname, '../../stores/creationDraftStore.ts'), 'utf-8');
 const agent = readFileSync(resolve(__dirname, 'AgentPanel.tsx'), 'utf-8');
 const store = readFileSync(resolve(__dirname, '../../stores/projectStore.ts'), 'utf-8');
 
@@ -24,15 +23,15 @@ describe('D23 镜头节奏策略下发链路', () => {
   });
 
   it('创作页把选择写进 store', () => {
-    expect(home).toContain('st.setShotFloorPolicy(shotFloorPolicy)');
-    expect(home).toContain("data-testid=\"shot-floor-policy\"");
+    expect(createPage).toContain('st.setShotFloorPolicy(draft.shotFloorPolicy)');
+    expect(advanced).toContain('data-testid="shot-floor-policy"');
   });
 
   it('五档选项齐全（default 是默认档）', () => {
     for (const value of ['default', 'record', 'extend', 'loop', 'off']) {
-      expect(home).toContain(`value="${value}"`);
+      expect(advanced).toContain(`value="${value}"`);
     }
-    expect(home).toContain("useState('default')");
+    expect(draftStore).toContain("shotFloorPolicy: 'default',");
   });
 
   it('只有非 default 才下发（default 交给后端 merge/split）', () => {
@@ -44,8 +43,8 @@ describe('D23 镜头节奏策略下发链路', () => {
     expect(store).toContain('shotCapPolicy: string;');
     expect(store).toContain("shotCapPolicy: 'default',");
     expect(store).toContain('setShotCapPolicy: (v) => set({ shotCapPolicy: v })');
-    expect(home).toContain('st.setShotCapPolicy(shotCapPolicy)');
-    expect(home).toContain('data-testid="shot-cap-policy"');
+    expect(createPage).toContain('st.setShotCapPolicy(draft.shotCapPolicy)');
+    expect(advanced).toContain('data-testid="shot-cap-policy"');
     expect(agent).toContain("st.shotCapPolicy !== 'default'");
     expect(agent).toContain('shot_cap_policy: st.shotCapPolicy');
   });

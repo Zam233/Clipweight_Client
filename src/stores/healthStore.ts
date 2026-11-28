@@ -36,7 +36,7 @@ let refCount = 0;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let unsubSettings: (() => void) | null = null;
 let lastApiBaseUrl: string | null = null;
-let inFlightCheck: Promise<BackendStatus> | null = null;
+let checkGen = 0;
 
 function stopPollingIfUnused() {
   if (refCount > 0) return;
@@ -59,11 +59,12 @@ export const useHealthStore = create<HealthStoreState>((set, get) => ({
   latencyMs: null,
 
   refreshHealth: async () => {
-    if (inFlightCheck) return inFlightCheck;
+    const gen = ++checkGen;
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const run = healthApi
+    return healthApi
       .check()
       .then((data) => {
+        if (gen !== checkGen) return 'online' as const;
         const elapsed = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
         const version = data?.contract_version;
         set({
@@ -76,6 +77,7 @@ export const useHealthStore = create<HealthStoreState>((set, get) => ({
         return 'online' as const;
       })
       .catch(() => {
+        if (gen !== checkGen) return 'offline' as const;
         set({
           status: 'offline',
           detail: null,
@@ -84,12 +86,7 @@ export const useHealthStore = create<HealthStoreState>((set, get) => ({
           latencyMs: null,
         });
         return 'offline' as const;
-      })
-      .finally(() => {
-        inFlightCheck = null;
       });
-    inFlightCheck = run;
-    return run;
   },
 
   diagnoseConnection: async () => {
