@@ -5,6 +5,8 @@
  * 两套数据源刻意分离，避免工具操作污染项目时间线。
  */
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading, StatusPill } from './ConsoleShell';
 import { videoEditorApi, proxyApi, waveformApi } from '@/services/api';
 import type { EditorProject, EditorProjectSummary } from '@/services/api/videoEditor';
@@ -29,12 +31,12 @@ const EMPTY_TIMELINE = (): Record<string, unknown> => ({
     {
       id: 'track-1',
       kind: 'video',
-      name: '视频轨道',
+      name: i18nT('admin_videoEditor.k_1c7a2484'),
       clips: [
         {
           id: 'clip-1',
           kind: 'video',
-          label: '片段 1',
+          label: i18nT('admin_videoEditor.k_2db87778'),
           start_sec: 0,
           duration_sec: 5,
           source: '',
@@ -50,6 +52,7 @@ const EMPTY_TIMELINE = (): Record<string, unknown> => ({
  * proxy (generate/switch) and waveform generation controls.
  */
 export function VideoEditorPage() {
+  useTranslation();
   const [status, setStatus] = useState<BackendStatus | null>(null);
   const [projects, setProjects] = useState<EditorProjectSummary[]>([]);
   const [current, setCurrent] = useState<EditorProject | null>(null);
@@ -58,13 +61,13 @@ export function VideoEditorPage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
 
-  const [createName, setCreateName] = useState('新项目');
+  const [createName, setCreateName] = useState(i18nT('admin_videoEditor.k_16cafafd'));
   const [trackIndex, setTrackIndex] = useState('0');
   const [clipIndex, setClipIndex] = useState('0');
   const [positionSec, setPositionSec] = useState('0');
   const [splitAtSec, setSplitAtSec] = useState('1');
   const [clipData, setClipData] = useState(
-    '{\n  "id": "clip-2",\n  "kind": "video",\n  "label": "片段 2",\n  "start_sec": 5,\n  "duration_sec": 4,\n  "source": ""\n}',
+    i18nT('admin_videoEditor.k_07dd33ed'),
   );
 
   const [proxyPath, setProxyPath] = useState('');
@@ -81,7 +84,7 @@ export function VideoEditorPage() {
       const res = await fn();
       setResult(`${label} → ${JSON.stringify(res, null, 2)}`);
     } catch (e: unknown) {
-      setError(`${label} 失败（后端可能离线）：${e instanceof Error ? e.message : String(e)}`);
+      setError(i18nT('admin_videoEditor.k_02155137', { v0: label, v1: e instanceof Error ? e.message : String(e) }));
     } finally {
       setBusy(false);
     }
@@ -95,7 +98,7 @@ export function VideoEditorPage() {
       setStatus(st);
       setProjects(list);
     } catch (e: unknown) {
-      setError(`连接 video-editor 服务失败（后端可能离线）：${e instanceof Error ? e.message : String(e)}`);
+      setError(i18nT('admin_videoEditor.k_59bfea45', { v0: e instanceof Error ? e.message : String(e) }));
     } finally {
       setLoading(false);
     }
@@ -106,7 +109,7 @@ export function VideoEditorPage() {
   }, []);
 
   const loadProject = async (id: string) => {
-    await run('加载项目', async () => {
+    await run(i18nT('admin_videoEditor.k_7e8f2fe8'), async () => {
       const p = await videoEditorApi.getProject(id);
       setCurrent(p);
       return { project_id: p.project_id, name: p.name, version: p.version };
@@ -114,9 +117,9 @@ export function VideoEditorPage() {
   };
 
   const createProject = async () => {
-    await run('创建项目', async () => {
+    await run(i18nT('admin_videoEditor.k_80f5dfd1'), async () => {
       const p = await videoEditorApi.createProject({
-        name: createName.trim() || '新项目',
+        name: createName.trim() || i18nT('admin_videoEditor.k_16cafafd'),
         timeline: EMPTY_TIMELINE(),
         metadata: {},
       });
@@ -128,7 +131,7 @@ export function VideoEditorPage() {
 
   const saveProject = async () => {
     if (!current) return;
-    await run('保存项目', async () => {
+    await run(i18nT('shortcuts.save'), async () => {
       const p = await videoEditorApi.saveProject(current.project_id, {
         name: current.name,
         timeline: current.timeline,
@@ -141,8 +144,8 @@ export function VideoEditorPage() {
   };
 
   const deleteProject = async (id: string, name: string) => {
-    if (!window.confirm(`确定删除项目「${name}」？此操作不可撤销。`)) return;
-    await run('删除项目', async () => {
+    if (!window.confirm(i18nT('admin_videoEditor.k_56cde5e3', { v0: name }))) return;
+    await run(i18nT('home.deleteProject'), async () => {
       const res = await videoEditorApi.deleteProject(id);
       if (current?.project_id === id) setCurrent(null);
       setProjects(await videoEditorApi.listProjects());
@@ -152,7 +155,7 @@ export function VideoEditorPage() {
 
   const undo = async () => {
     if (!current) return;
-    await run('撤销', async () => {
+    await run(i18nT('shortcuts.undo'), async () => {
       const res = await videoEditorApi.undo(current.project_id);
       if (res.timeline) setCurrent({ ...current, timeline: res.timeline });
       return res;
@@ -161,7 +164,7 @@ export function VideoEditorPage() {
 
   const redo = async () => {
     if (!current) return;
-    await run('重做', async () => {
+    await run(i18nT('shortcuts.redo'), async () => {
       const res = await videoEditorApi.redo(current.project_id);
       if (res.timeline) setCurrent({ ...current, timeline: res.timeline });
       return res;
@@ -179,7 +182,7 @@ export function VideoEditorPage() {
 
   const addClip = async () => {
     if (!current) return;
-    await run('添加片段', async () => {
+    await run(i18nT('admin_videoEditor.k_1f1a7fad'), async () => {
       const res = await videoEditorApi.addClip(current.project_id, {
         track_index: toInt(trackIndex),
         position_sec: toFloat(positionSec),
@@ -192,7 +195,7 @@ export function VideoEditorPage() {
 
   const removeClip = async () => {
     if (!current) return;
-    await run('删除片段', async () => {
+    await run(i18nT('admin_videoEditor.k_f19e1fca'), async () => {
       const res = await videoEditorApi.removeClip(current.project_id, {
         track_index: toInt(trackIndex),
         clip_index: toInt(clipIndex),
@@ -204,7 +207,7 @@ export function VideoEditorPage() {
 
   const moveClip = async () => {
     if (!current) return;
-    await run('移动片段', async () => {
+    await run(i18nT('admin_videoEditor.k_60fe8382'), async () => {
       const res = await videoEditorApi.moveClip(current.project_id, {
         track_index: toInt(trackIndex),
         clip_index: toInt(clipIndex),
@@ -217,7 +220,7 @@ export function VideoEditorPage() {
 
   const splitClip = async () => {
     if (!current) return;
-    await run('分割片段', async () => {
+    await run(i18nT('admin_videoEditor.k_ff736b24'), async () => {
       const res = await videoEditorApi.splitClip(current.project_id, {
         track_index: toInt(trackIndex),
         clip_index: toInt(clipIndex),
@@ -239,18 +242,18 @@ export function VideoEditorPage() {
 
   const exportProject = async () => {
     if (!current) return;
-    await run(`导出（${exportFormat}）`, () =>
+    await run(i18nT('admin_videoEditor.k_2b99b759', { v0: exportFormat }), () =>
       videoEditorApi.export(current.project_id, { format: exportFormat, fps: toFloat(exportFps) || 30 }),
     );
   };
 
   const generateProxy = async () => {
-    await run('生成代理', () => proxyApi.generate(proxyPath, toInt(proxyHeight) || 720));
+    await run(i18nT('admin_videoEditor.k_0189e4ae'), () => proxyApi.generate(proxyPath, toInt(proxyHeight) || 720));
   };
 
   const switchProxy = async (mode: 'proxy' | 'full') => {
     if (!current) return;
-    await run(mode === 'proxy' ? '切换为代理' : '切回原片', async () => {
+    await run(mode === 'proxy' ? i18nT('admin_videoEditor.k_7f4a464b') : i18nT('admin_videoEditor.k_dcaa6567'), async () => {
       const tl = mode === 'proxy'
         ? await proxyApi.switchToProxy(current.timeline)
         : await proxyApi.switchToFull(current.timeline);
@@ -260,7 +263,7 @@ export function VideoEditorPage() {
   };
 
   const generateWaveform = async () => {
-    await run('生成波形', () => waveformApi.generate(waveformPath, 200));
+    await run(i18nT('admin_videoEditor.k_e9c10e49'), () => waveformApi.generate(waveformPath, 200));
   };
 
   const stats = timelineStats(current?.timeline);
@@ -268,8 +271,8 @@ export function VideoEditorPage() {
 
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Operations / Video Editor" title="视频编辑器控制台"
-        desc="工具页（非项目时间线编辑器）：直连后端 video-editor 服务的项目/会话 CRUD、undo/redo、clips 增删移分与时间线导出，并集成 proxy（生成/切换）与波形生成。日常剪辑请用「编辑器」页，两者工程与撤销栈不互通。" />
+      <ConsoleHeading kicker="Operations / Video Editor" title={i18nT('admin_videoEditor.k_1773a148')}
+        desc={i18nT('admin_videoEditor.k_8a419850')} />
 
       {/* status strip */}
       <div className="flex flex-wrap items-center gap-3 mb-5">
@@ -279,8 +282,7 @@ export function VideoEditorPage() {
         <div className="ml-auto">
           <Button size="sm" variant="outline" onClick={refresh} disabled={busy}>
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-            刷新
-          </Button>
+            {i18nT('common.refresh')} </Button>
         </div>
       </div>
 
@@ -298,14 +300,13 @@ export function VideoEditorPage() {
               <input
                 value={createName}
                 onChange={(e) => setCreateName(e.target.value)}
-                placeholder="项目名称"
+                placeholder={i18nT('admin_videoEditor.k_3e725552')}
                 className="w-full bg-surface rounded-cw-sm px-3 py-2 text-body-sm text-on-surface
                   outline-none border border-outline-variant/30 focus:border-primary"
               />
               <Button size="sm" onClick={createProject} disabled={busy} className="w-full">
                 {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-                创建新项目
-              </Button>
+                {i18nT('admin_videoEditor.k_6fd6941b')} </Button>
             </div>
 
             {/* list */}
@@ -315,7 +316,7 @@ export function VideoEditorPage() {
                   <div key={i} className="h-11 bg-surface rounded-cw-xs animate-pulse" />
                 ))
               ) : projects.length === 0 ? (
-                <p className="text-caption text-on-surface-variant px-3 py-4">暂无项目，点击上方创建。</p>
+                <p className="text-caption text-on-surface-variant px-3 py-4">{i18nT('admin_videoEditor.k_04c602db')}</p>
               ) : (
                 projects.map((p) => {
                   const active = current?.project_id === p.project_id;
@@ -333,7 +334,7 @@ export function VideoEditorPage() {
                         </span>
                       </button>
                       <button onClick={() => deleteProject(p.project_id, p.name)} disabled={busy}
-                        title="删除项目"
+                        title={i18nT('home.deleteProject')}
                         className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors cursor-pointer shrink-0">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -363,20 +364,17 @@ export function VideoEditorPage() {
             </header>
             <div className="p-4">
               {!current ? (
-                <p className="text-body-sm text-on-surface-variant">从左侧选择一个项目，或创建新项目开始操作。</p>
+                <p className="text-body-sm text-on-surface-variant">{i18nT('admin_videoEditor.k_b6d37c2a')}</p>
               ) : (
                 <div className="space-y-4">
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" onClick={saveProject} disabled={busy}>
                       {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                      保存
-                    </Button>
+                      {i18nT('common.save')} </Button>
                     <Button size="sm" variant="outline" onClick={undo} disabled={busy}>
-                      <Undo2 className="w-3.5 h-3.5" /> 撤销
-                    </Button>
+                      <Undo2 className="w-3.5 h-3.5" /> {i18nT('shortcuts.undo')} </Button>
                     <Button size="sm" variant="outline" onClick={redo} disabled={busy}>
-                      <Redo2 className="w-3.5 h-3.5" /> 重做
-                    </Button>
+                      <Redo2 className="w-3.5 h-3.5" /> {i18nT('shortcuts.redo')} </Button>
                     <div className="flex items-center gap-1.5 ml-auto">
                       <select value={exportFormat} onChange={(e) => setExportFormat(e.target.value as typeof exportFormat)}
                         className="bg-surface rounded-cw-xs px-2 py-1.5 text-label-sm font-mono text-on-surface
@@ -389,8 +387,7 @@ export function VideoEditorPage() {
                         title="fps" className="w-14 bg-surface rounded-cw-xs px-2 py-1.5 text-label-sm font-mono text-on-surface
                           outline-none border border-outline-variant/30 focus:border-primary" />
                       <Button size="sm" variant="outline" onClick={exportProject} disabled={busy}>
-                        <Download className="w-3.5 h-3.5" /> 导出
-                      </Button>
+                        <Download className="w-3.5 h-3.5" /> {i18nT('admin_videoEditor.k_18889679')} </Button>
                     </div>
                   </div>
 
@@ -421,26 +418,22 @@ export function VideoEditorPage() {
                 <NumberField label="split_at_sec" value={splitAtSec} onChange={setSplitAtSec} />
               </div>
               <div className="mb-3">
-                <label className="block text-label text-on-surface-variant mb-1.5">clip_data (JSON, 用于 add)</label>
+                <label className="block text-label text-on-surface-variant mb-1.5">{i18nT('admin_videoEditor.k_a0bb9c9b')}</label>
                 <textarea value={clipData} onChange={(e) => setClipData(e.target.value)} rows={4}
                   className="w-full bg-surface rounded-cw-sm px-3 py-2 font-mono text-body-sm text-on-surface
                     outline-none border border-outline-variant/30 focus:border-primary resize-y" />
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                 <Button size="sm" onClick={addClip} disabled={!canEdit}>
-                  <Plus className="w-3.5 h-3.5" /> 添加
-                </Button>
+                  <Plus className="w-3.5 h-3.5" /> {i18nT('admin_videoEditor.k_94191ce2')} </Button>
                 <Button size="sm" variant="outline" onClick={removeClip} disabled={!canEdit}>
-                  <Trash2 className="w-3.5 h-3.5" /> 删除
-                </Button>
+                  <Trash2 className="w-3.5 h-3.5" /> {i18nT('common.delete')} </Button>
                 <Button size="sm" variant="outline" onClick={moveClip} disabled={!canEdit}>
-                  <Move className="w-3.5 h-3.5" /> 移动
-                </Button>
+                  <Move className="w-3.5 h-3.5" /> {i18nT('admin_videoEditor.k_591f3aa5')} </Button>
                 <Button size="sm" variant="outline" onClick={splitClip} disabled={!canEdit}>
-                  <Scissors className="w-3.5 h-3.5" /> 分割
-                </Button>
+                  <Scissors className="w-3.5 h-3.5" /> {i18nT('admin_videoEditor.k_8c7deaff')} </Button>
               </div>
-              {!current && <p className="mt-3 text-caption text-on-surface-variant">需先选择项目。</p>}
+              {!current && <p className="mt-3 text-caption text-on-surface-variant">{i18nT('admin_videoEditor.k_c244f5e8')}</p>}
             </div>
           </div>
 
@@ -453,10 +446,10 @@ export function VideoEditorPage() {
             <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* proxy */}
               <div className="space-y-3">
-                <label className="block text-label text-on-surface-variant mb-1.5">Proxy 生成（低清代理）</label>
+                <label className="block text-label text-on-surface-variant mb-1.5">{i18nT('admin_videoEditor.k_77995b12')}</label>
                 <div className="flex gap-2">
                   <input value={proxyPath} onChange={(e) => setProxyPath(e.target.value)}
-                    placeholder="input_path 高清单条路径"
+                    placeholder={i18nT('admin_videoEditor.k_e730166f')}
                     className="flex-1 min-w-0 bg-surface rounded-cw-sm px-3 py-2 text-body-sm font-mono text-on-surface
                       outline-none border border-outline-variant/30 focus:border-primary" />
                   <input value={proxyHeight} onChange={(e) => setProxyHeight(e.target.value)}
@@ -464,31 +457,27 @@ export function VideoEditorPage() {
                       outline-none border border-outline-variant/30 focus:border-primary" />
                 </div>
                 <Button size="sm" onClick={generateProxy} disabled={busy || !proxyPath.trim()}>
-                  <Boxes className="w-3.5 h-3.5" /> 生成代理
-                </Button>
+                  <Boxes className="w-3.5 h-3.5" /> {i18nT('admin_videoEditor.k_0189e4ae')} </Button>
 
                 <div className="flex gap-2 pt-1">
                   <Button size="sm" variant="outline" onClick={() => switchProxy('proxy')} disabled={!canEdit}>
-                    <Film className="w-3.5 h-3.5" /> 切换为代理
-                  </Button>
+                    <Film className="w-3.5 h-3.5" /> {i18nT('admin_videoEditor.k_7f4a464b')} </Button>
                   <Button size="sm" variant="outline" onClick={() => switchProxy('full')} disabled={!canEdit}>
-                    <RefreshCw className="w-3.5 h-3.5" /> 切回原片
-                  </Button>
+                    <RefreshCw className="w-3.5 h-3.5" /> {i18nT('admin_videoEditor.k_dcaa6567')} </Button>
                 </div>
-                <p className="text-caption text-on-surface-variant">switch 控件会改写当前已加载项目的时间线素材路径。</p>
+                <p className="text-caption text-on-surface-variant">{i18nT('admin_videoEditor.k_e210efe0')}</p>
               </div>
 
               {/* waveform */}
               <div className="space-y-3">
-                <label className="block text-label text-on-surface-variant mb-1.5">Waveform 生成</label>
+                <label className="block text-label text-on-surface-variant mb-1.5">{i18nT('admin_videoEditor.k_a88568a3')}</label>
                 <input value={waveformPath} onChange={(e) => setWaveformPath(e.target.value)}
-                  placeholder="audio_path 音频路径"
+                  placeholder={i18nT('admin_videoEditor.k_bdf21aff')}
                   className="w-full bg-surface rounded-cw-sm px-3 py-2 text-body-sm font-mono text-on-surface
                     outline-none border border-outline-variant/30 focus:border-primary" />
                 <Button size="sm" onClick={generateWaveform} disabled={busy || !waveformPath.trim()}>
-                  <Waves className="w-3.5 h-3.5" /> 生成波形
-                </Button>
-                <p className="text-caption text-on-surface-variant">返回 200 个采样峰值的波形数据。</p>
+                  <Waves className="w-3.5 h-3.5" /> {i18nT('admin_videoEditor.k_e9c10e49')} </Button>
+                <p className="text-caption text-on-surface-variant">{i18nT('admin_videoEditor.k_a95d7a6a')}</p>
               </div>
             </div>
           </div>
@@ -511,6 +500,7 @@ export function VideoEditorPage() {
 }
 
 function NumberField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  useTranslation();
   return (
     <div>
       <label className="block text-label text-on-surface-variant mb-1.5">{label}</label>

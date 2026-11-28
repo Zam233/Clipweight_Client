@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading, StatusPill } from './ConsoleShell';
 import { webhookApi } from '@/services/api';
 import { Button } from '@/components/ui';
@@ -20,6 +22,7 @@ const FALLBACK_EVENT_TYPES = ['pipeline.completed', 'pipeline.failed', 'render.c
  * Backed by /api/webhook/* (list/register/delete/toggle/test/events).
  */
 export function WebhooksPage() {
+  useTranslation();
   const [subs, setSubs] = useState<Subscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
@@ -35,7 +38,7 @@ export function WebhooksPage() {
       setSubs(normalize(list));
       setNotice('');
     } catch {
-      setNotice('无法连接后端 Webhook 服务');
+      setNotice(i18nT('admin_webhooks.k_0f991777'));
     }
   };
 
@@ -67,7 +70,7 @@ export function WebhooksPage() {
       await reload();
     } catch (err) {
       const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setNotice(detail || '订阅失败（后端不可达或 URL 被安全策略拒绝）');
+      setNotice(detail || i18nT('admin_webhooks.k_17596a18'));
     }
   };
 
@@ -76,7 +79,7 @@ export function WebhooksPage() {
       await webhookApi.remove(id);
       setSubs((s) => s.filter((x) => x.id !== id));
     } catch {
-      setNotice('删除失败：后端不可达');
+      setNotice(i18nT('persona.k_099503b7'));
     }
   };
 
@@ -85,7 +88,7 @@ export function WebhooksPage() {
       await webhookApi.toggle(s.id);
       setSubs((subs2) => subs2.map((x) => (x.id === s.id ? { ...x, active: !x.active } : x)));
     } catch {
-      setNotice('切换状态失败：后端不可达');
+      setNotice(i18nT('admin_webhooks.k_f00ea948'));
     }
   };
 
@@ -97,31 +100,30 @@ export function WebhooksPage() {
       if (result.success) {
         setLastFire(`webhook.test → ${s.url} (HTTP ${result.status_code})`);
       } else {
-        setLastFire(`发送失败：${result.body || '未知错误'}`);
+        setLastFire(`发送失败：${result.body || i18nT('export.k_5f76edc5')}`);
       }
       setSubs((subs2) => subs2.map((x) => (x.id === s.id ? { ...x, lastDelivery: new Date().toLocaleTimeString() } : x)));
     } catch {
-      setLastFire(`发送失败：后端不可达 (${s.url})`);
+      setLastFire(i18nT('admin_webhooks.k_6e5917e0', { v0: s.url }));
     }
     setFiringId(null);
   };
 
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Integration / Webhooks" title="Webhook 设置"
-        desc="订阅管线与渲染事件，推送到你的外部系统。支持测试触发以验证端点。" />
+      <ConsoleHeading kicker="Integration / Webhooks" title={i18nT('admin_webhooks.k_490788b3')}
+        desc={i18nT('admin_webhooks.k_416b75c5')} />
 
       {/* new subscription form */}
       <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-4 mb-6 max-w-[760px]">
         <p className="flex items-center gap-2 text-label font-medium text-on-surface-variant uppercase tracking-wide mb-3">
-          <Plus className="w-3.5 h-3.5" /> 新增订阅
-        </p>
+          <Plus className="w-3.5 h-3.5" /> {i18nT('admin_webhooks.k_e66c1cf2')} </p>
         <div className="flex gap-2 mb-3">
           <input value={newUrl} onChange={(e) => setNewUrl(e.target.value)}
             placeholder="https://your-endpoint.com/hook"
             className="flex-1 bg-surface rounded-cw-sm px-3 py-2 font-mono text-body-sm text-on-surface
               outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/40" />
-          <Button size="sm" onClick={subscribe} disabled={!newUrl.trim() || newEvents.length === 0}>订阅</Button>
+          <Button size="sm" onClick={subscribe} disabled={!newUrl.trim() || newEvents.length === 0}>{i18nT('admin_webhooks.k_5319af76')}</Button>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {eventTypes.map((ev) => (
@@ -158,7 +160,7 @@ export function WebhooksPage() {
         ) : subs.length === 0 ? (
           <div className="bg-surface-container border border-dashed border-outline-variant/40 rounded-cw-md p-10 text-center">
             <Webhook className="w-7 h-7 text-on-surface-variant/40 mx-auto mb-2" />
-            <p className="text-body-sm text-on-surface-variant">暂无订阅</p>
+            <p className="text-body-sm text-on-surface-variant">{i18nT('admin_webhooks.k_8321fd06')}</p>
           </div>
         ) : (
           subs.map((s) => (
@@ -174,14 +176,14 @@ export function WebhooksPage() {
                   {s.events.map((ev) => (
                     <span key={ev} className="font-mono text-caption px-1.5 py-px rounded-cw-xs bg-surface-container-high text-on-surface-variant border border-outline-variant/30">{ev}</span>
                   ))}
-                  {s.lastDelivery && <span className="text-caption text-on-surface-variant/60 ml-1">上次 {s.lastDelivery}</span>}
+                  {s.lastDelivery && <span className="text-caption text-on-surface-variant/60 ml-1">{i18nT('admin_webhooks.k_20275ef2')} {s.lastDelivery}</span>}
                 </div>
               </div>
-              <button onClick={() => toggleActive(s)} title="启用/禁用" className="cursor-pointer">
+              <button onClick={() => toggleActive(s)} title={i18nT('admin_webhooks.k_2fd70fcf')} className="cursor-pointer">
                 <StatusPill ok={s.active} label={s.active ? 'LIVE' : 'OFF'} />
               </button>
               <Button size="sm" variant="outline" onClick={() => fireTest(s)} disabled={firingId === s.id}>
-                <Send className="w-3.5 h-3.5" /> {firingId === s.id ? '发送中' : '测试'}
+                <Send className="w-3.5 h-3.5" /> {firingId === s.id ? i18nT('admin_webhooks.k_d948e6a3') : i18nT('admin_models.k_0b5d7ed5')}
               </Button>
               <button onClick={() => unsubscribe(s.id)}
                 className="p-2 rounded-cw-xs text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors cursor-pointer">

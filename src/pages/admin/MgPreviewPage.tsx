@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import {
   animationApi,
@@ -29,6 +31,7 @@ import {
  * M6: 另列出最近 LLM 生成记录（generation_id），可一键回看。
  */
 export function MgPreviewPage() {
+  useTranslation();
   const [templates, setTemplates] = useState<MgTemplateInfo[]>([]);
   const [generations, setGenerations] = useState<MgGenerationInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -56,7 +59,7 @@ export function MgPreviewPage() {
         const res = await animationApi.mgList();
         if (alive) setTemplates(res ?? []);
       } catch {
-        if (alive) setError('无法连接后端（/api/animation/mg/list 失败）');
+        if (alive) setError(i18nT('admin_mgPreview.k_2c1e6bf2'));
       } finally {
         if (alive) setLoading(false);
       }
@@ -98,7 +101,7 @@ export function MgPreviewPage() {
       setHtmlState({ duration: res.duration_sec || 3, time: 0, playing: false });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setPreviewError(`HTML 预览失败：${msg}`);
+      setPreviewError(i18nT('admin_mgPreview.k_16dc0ed2', { v0: msg }));
     } finally {
       setHtmlLoading(false);
     }
@@ -139,7 +142,7 @@ export function MgPreviewPage() {
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setPreviewError(msg.includes('503') ? 'Hyperframes 渲染器不可用（预览需要本机 Chromium/headless-shell）' : `回看失败：${msg}`);
+      setPreviewError(msg.includes('503') ? i18nT('admin_mgPreview.k_c70f47a6') : i18nT('admin_mgPreview.k_6daa7853', { v0: msg }));
     } finally {
       setPreviewing(false);
     }
@@ -165,7 +168,7 @@ export function MgPreviewPage() {
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setPreviewError(msg.includes('503') ? 'Hyperframes 渲染器不可用（预览需要本机 Chromium/headless-shell）' : `预览失败：${msg}`);
+      setPreviewError(msg.includes('503') ? i18nT('admin_mgPreview.k_c70f47a6') : i18nT('admin_mgPreview.k_60574982', { v0: msg }));
     } finally {
       setPreviewing(false);
     }
@@ -191,7 +194,7 @@ export function MgPreviewPage() {
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setPreviewError(msg.includes('503') ? 'Hyperframes 渲染器不可用（预览需要本机 Chromium/headless-shell）' : `回看失败：${msg}`);
+      setPreviewError(msg.includes('503') ? i18nT('admin_mgPreview.k_c70f47a6') : i18nT('admin_mgPreview.k_6daa7853', { v0: msg }));
     } finally {
       setPreviewing(false);
     }
@@ -207,10 +210,10 @@ export function MgPreviewPage() {
 
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Animation / MG Preview" title="MG 动画预览工坊"
-        desc="选中内置 MG 模板 → 填写参数 → HTML 即时预览（秒级，可拖时间轴）或 Hyperframes 直出 MP4，不进入主渲染队列。" />
+      <ConsoleHeading kicker="Animation / MG Preview" title={i18nT('admin_mgPreview.k_a89ce4bf')}
+        desc={i18nT('admin_mgPreview.k_037683c6')} />
 
-      {loading && <p className="text-caption text-on-surface-variant">加载模板中…</p>}
+      {loading && <p className="text-caption text-on-surface-variant">{i18nT('admin_mgPreview.k_a2f37101')}</p>}
       {error && <p className="text-caption text-error">{error}</p>}
 
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -223,20 +226,19 @@ export function MgPreviewPage() {
             </span>
             {t.shot_type && <span className="text-caption text-on-surface-variant/70">{t.shot_type}</span>}
             <span className="text-caption text-on-surface-variant/60 line-clamp-2">{t.description || t.animation_id}</span>
-            <span className="text-caption text-primary/80 mt-auto pt-1">{t.duration_sec}s · {Object.keys(t.params ?? {}).length} 参数</span>
+            <span className="text-caption text-primary/80 mt-auto pt-1">{t.duration_sec}s · {Object.keys(t.params ?? {}).length} {i18nT('export.k_749d7652')}</span>
           </button>
         ))}
       </div>
       {!loading && templates.length === 0 && !error && (
-        <p className="text-caption text-on-surface-variant">暂无可用 MG 模板</p>
+        <p className="text-caption text-on-surface-variant">{i18nT('admin_mgPreview.k_e25ef5d4')}</p>
       )}
 
       {/* M6: 最近生成记录（管线产出的 LLM MG，按 generation_id 回看） */}
       {generations.length > 0 && (
         <section className="mt-6">
           <h3 className="flex items-center gap-1.5 text-body-sm font-medium text-on-surface mb-2">
-            <History className="w-3.5 h-3.5 text-primary" /> 最近生成
-          </h3>
+            <History className="w-3.5 h-3.5 text-primary" /> {i18nT('admin_mgPreview.k_f115c5b7')} </h3>
           <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {generations.map((g) => (
               <button key={g.generation_id} onClick={() => openGeneration(g)}
@@ -244,7 +246,7 @@ export function MgPreviewPage() {
                   hover:border-primary/50 hover:bg-primary/10 transition-all duration-short3 cursor-pointer text-left">
                 <span className="text-body-sm font-medium text-on-surface truncate w-full">{g.animation_id || g.generation_id}</span>
                 <span className="text-caption text-on-surface-variant/60">{new Date(g.created_at).toLocaleString()}</span>
-                <span className="text-caption text-primary/80 mt-auto">{g.element_count} 元素 · {g.duration_sec}s</span>
+                <span className="text-caption text-primary/80 mt-auto">{g.element_count} {i18nT('admin_mgPreview.k_0df053c4')} {g.duration_sec}s</span>
               </button>
             ))}
           </div>
@@ -271,7 +273,7 @@ export function MgPreviewPage() {
                 <div className="flex flex-col gap-2">
                   <iframe
                     ref={iframeRef}
-                    title="MG HTML 即时预览"
+                    title={i18nT('admin_mgPreview.k_ad596cd1')}
                     srcDoc={htmlDoc}
                     sandbox="allow-scripts"
                     className="w-full aspect-video rounded-cw-md bg-black border-0"
@@ -280,7 +282,7 @@ export function MgPreviewPage() {
                     <button
                       onClick={() => sendToIframe(htmlState.playing ? 'pause' : 'play')}
                       className="p-1.5 rounded-cw-xs hover:bg-surface-container-high cursor-pointer"
-                      aria-label={htmlState.playing ? '暂停' : '播放'}>
+                      aria-label={htmlState.playing ? i18nT('admin_mgPreview.k_130448bc') : i18nT('admin_mgPreview.k_21925350')}>
                       {htmlState.playing
                         ? <Pause className="w-3.5 h-3.5" />
                         : <Play className="w-3.5 h-3.5" />}
@@ -290,21 +292,20 @@ export function MgPreviewPage() {
                       value={htmlState.time}
                       onChange={(e) => { sendToIframe('pause'); sendToIframe('seek', Number(e.target.value)); }}
                       className="flex-1 accent-primary"
-                      aria-label="预览时间轴" />
+                      aria-label={i18nT('admin_mgPreview.k_e16cc2b8')} />
                     <span className="text-caption text-on-surface-variant tabular-nums">
                       {formatPreviewTime(htmlState.time)} / {formatPreviewTime(htmlState.duration)}
                     </span>
                   </div>
                   <p className="text-caption text-on-surface-variant/60">
-                    HTML 即时预览：不渲染、不起 Chromium，拖动时间轴即时查看任意时刻画面。
-                  </p>
+                    {i18nT('admin_mgPreview.k_b8d39a06')} </p>
                 </div>
               ) : preview ? (
                 <video ref={videoRef} src={preview.url} controls autoPlay muted loop
                   className="w-full rounded-cw-md bg-black aspect-video" />
               ) : (
                 <div className="w-full aspect-video bg-black rounded-cw-md flex items-center justify-center text-caption text-on-surface-variant/60">
-                  {htmlLoading ? '生成 HTML 预览…' : previewing ? '渲染中…' : '点击下方按钮生成预览'}
+                  {htmlLoading ? i18nT('admin_mgPreview.k_2052bdc9') : previewing ? i18nT('admin_mgPreview.k_e13b6b53') : i18nT('admin_mgPreview.k_10a0effd')}
                 </div>
               )}
               {previewError && <p className="text-caption text-error mt-2">{previewError}</p>}
@@ -313,7 +314,7 @@ export function MgPreviewPage() {
               {hasParams && (
                 <div className="grid grid-cols-2 gap-2 mt-3">
                   {Object.keys(active!.params ?? {}).length === 0 && (
-                    <p className="col-span-2 text-caption text-on-surface-variant/70">该模板无参数占位符</p>
+                    <p className="col-span-2 text-caption text-on-surface-variant/70">{i18nT('admin_mgPreview.k_81eab9af')}</p>
                   )}
                   {Object.entries(active!.params ?? {}).map(([k, v]) => (
                     <label key={k} className="flex flex-col gap-1">
@@ -336,13 +337,12 @@ export function MgPreviewPage() {
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-cw-sm bg-surface-container-high text-on-surface text-label-sm
                     hover:bg-surface-container-highest disabled:opacity-50 cursor-pointer">
                   {htmlLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
-                  HTML 即时预览
-                </button>
+                  {i18nT('admin_mgPreview.k_5609a850')} </button>
                 <button onClick={hasParams ? runPreview : rerunGeneration} disabled={previewing}
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-cw-sm bg-primary text-on-primary text-label-sm hover:bg-primary/90
                     disabled:opacity-50 cursor-pointer">
                   {previewing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-                  {previewing ? '渲染中…' : '生成 MP4 预览'}
+                  {previewing ? i18nT('admin_mgPreview.k_e13b6b53') : i18nT('admin_mgPreview.k_57e6e6d7')}
                 </button>
               </div>
             </div>

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { ConsoleShell, ConsoleHeading, StatusPill } from './ConsoleShell';
 import { pipelineApi } from '@/services/api';
@@ -49,6 +51,7 @@ const AGENT_COLORS: Record<string, string> = {
  * 属于假入口，已移除；顶部改为「历史只读」标记 + 新任务入口指引。
  */
 export function PipelineAdminPage() {
+  useTranslation();
   const navigate = useNavigate();
   const [runs, setRuns] = useState<PipelineRun[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,7 +73,7 @@ export function PipelineAdminPage() {
       setRuns(normalize(records));
     } catch {
       setRuns([]);
-      setError('后端离线：无法获取实时运行记录。启动后端后点击「刷新」重试。');
+      setError(i18nT('admin_pipelineAdmin.k_feed9f4e'));
     } finally {
       setLoading(false);
     }
@@ -96,7 +99,7 @@ export function PipelineAdminPage() {
         setTrace({ loading: false, events: Array.isArray(events) ? events : [] });
       } catch {
         if (expandedRef.current !== next) return;
-        setTrace({ loading: false, events: null, error: '追踪不可用（后端离线或该记录的 trace 已清除）。' });
+        setTrace({ loading: false, events: null, error: i18nT('admin_pipelineAdmin.k_3e50a59e') });
       }
     }
   };
@@ -118,14 +121,13 @@ export function PipelineAdminPage() {
   return (
     <ConsoleShell>
       <div className="flex items-start justify-between gap-4">
-        <ConsoleHeading kicker="Observability / Execution" title="执行诊断"
-          desc="主 Agent 任务与历史管线的执行诊断：Agent 耗时分布、阶段成败、LLM 成本。老管线已下线（只读保留历史记录）。" />
+        <ConsoleHeading kicker="Observability / Execution" title={i18nT('admin_pipelineAdmin.k_7cc1f7d1')}
+          desc={i18nT('admin_pipelineAdmin.k_2d7e460f')} />
         <button onClick={loadRuns} disabled={loading}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-cw-sm border border-outline-variant/30 bg-surface-container
             text-label-sm text-on-surface-variant hover:text-on-surface hover:border-outline/60 transition-colors disabled:opacity-50 cursor-pointer shrink-0">
           {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-          刷新
-        </button>
+          {i18nT('common.refresh')} </button>
       </div>
 
       {/* PRD B1：老管线已退役——这里的记录只读回看，新任务走 Task */}
@@ -135,14 +137,12 @@ export function PipelineAdminPage() {
       >
         <p className="flex items-center gap-2 text-label-sm text-on-surface">
           <span className="rounded-cw-xs bg-outline-variant/20 px-1.5 py-0.5 font-mono text-caption text-on-surface-variant">
-            历史只读
-          </span>
-          老 6 阶段管线已下线：这里只展示切换前的运行记录，<b className="font-medium">不能启动或重试</b>。
+            {i18nT('admin_pipelineAdmin.k_e767c756')} </span>
+          {i18nT('admin_pipelineAdmin.k_1f0ae516')}<b className="font-medium">{i18nT('admin_pipelineAdmin.k_a09ce334')}</b>。
         </p>
         <p className="mt-1 text-caption text-on-surface-variant">
-          新任务请走「新建制作」→ 需求确认 → 主 Agent 任务（
-          <code className="font-mono">POST /api/requirements/proceed</code>
-          {' '}或{' '}
+          {i18nT('admin_pipelineAdmin.k_ee879f92')} <code className="font-mono">POST /api/requirements/proceed</code>
+          {' '}{i18nT('admin_pipelineAdmin.k_30f4d7cf')}{' '}
           <code className="font-mono">POST /api/task</code>
           ）。
         </p>
@@ -152,8 +152,7 @@ export function PipelineAdminPage() {
           onClick={() => navigate({ to: '/' })}
           className="mt-2 rounded-cw-sm bg-primary/15 px-2.5 py-1 text-label-sm text-primary hover:bg-primary/25 cursor-pointer"
         >
-          去「新建制作」开始新任务
-        </button>
+          {i18nT('admin_pipelineAdmin.k_5fd10351')} </button>
       </div>
 
       {/* 路线 C：任务列表（老 runs 视图仍保留，直到 C7 退役） */}
@@ -172,7 +171,7 @@ export function PipelineAdminPage() {
                 : 'text-on-surface-variant hover:text-on-surface',
             )}
           >
-            {key === 'runs' ? '运行记录' : '评估'}
+            {key === 'runs' ? i18nT('admin_pipelineAdmin.k_24fb424d') : i18nT('admin_pipelineAdmin.k_41e872df')}
           </button>
         ))}
       </div>
@@ -184,26 +183,25 @@ export function PipelineAdminPage() {
           <span className="text-label-sm text-error flex items-center gap-2">
             <Activity className="w-3.5 h-3.5" />{error}
           </span>
-          <button onClick={loadRuns} className="text-label-sm text-error hover:text-error/80 cursor-pointer">重试</button>
+          <button onClick={loadRuns} className="text-label-sm text-error hover:text-error/80 cursor-pointer">{i18nT('common.retry')}</button>
         </div>
       )}
 
       {queueInfo && (
         <div className="flex items-center gap-4 mb-5 max-w-[900px] bg-surface-container border border-outline-variant/30 rounded-cw-md px-4 py-2.5">
           <span className="flex items-center gap-1.5 text-label-sm text-on-surface-variant">
-            <Layers className="w-3.5 h-3.5 text-primary" /> 执行队列
-          </span>
+            <Layers className="w-3.5 h-3.5 text-primary" /> {i18nT('admin_pipelineAdmin.k_69c31ee0')} </span>
           <span className="flex items-center gap-1.5 text-label-sm">
             <span className="w-2 h-2 rounded-full bg-track-audio animate-pulse" />
-            运行中 <b className="font-mono">{queueInfo.running}</b>
+            {i18nT('admin_pipelineAdmin.k_59424970')} <b className="font-mono">{queueInfo.running}</b>
           </span>
           <span className="flex items-center gap-1.5 text-label-sm text-on-surface-variant">
-            排队 <b className="font-mono">{queueInfo.pending}</b>
+            {i18nT('admin_pipelineAdmin.k_cfb281f6')} <b className="font-mono">{queueInfo.pending}</b>
           </span>
           {queueInfo.recovered > 0 && (
             <span className="flex items-center gap-1.5 text-label-sm text-warning">
               <AlertTriangle className="w-3.5 h-3.5" />
-              重启中断 {queueInfo.recovered} 项（<span className="font-mono">recovered</span>）
+              {i18nT('admin_pipelineAdmin.k_359453be')} {queueInfo.recovered} {i18nT('admin_pipelineAdmin.k_d855be7e')}<span className="font-mono">recovered</span>）
             </span>
           )}
         </div>
@@ -211,15 +209,15 @@ export function PipelineAdminPage() {
 
       {/* stat cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mb-7 max-w-[900px]">
-        <StatCard icon={Activity} label="总执行" value={String(stats.total)} sub="runs" color="#4F8CFF" />
-        <StatCard icon={Gauge} label="成功率" value={`${stats.successRate}%`} sub="pass rate" color="#34D399" />
-        <StatCard icon={Timer} label="平均耗时" value={stats.avgSec} sub="seconds" color="#FBBF24" />
-        <StatCard icon={Coins} label="LLM 成本" value={stats.llmCost ? `¥${stats.llmCost}` : '—'} sub="actual" color="#A855F7" />
+        <StatCard icon={Activity} label={i18nT('admin_pipelineAdmin.k_3abfdf13')} value={String(stats.total)} sub="runs" color="#4F8CFF" />
+        <StatCard icon={Gauge} label={i18nT('admin_pipelineAdmin.k_df9dc72f')} value={`${stats.successRate}%`} sub="pass rate" color="#34D399" />
+        <StatCard icon={Timer} label={i18nT('admin_pipelineAdmin.k_397236ac')} value={stats.avgSec} sub="seconds" color="#FBBF24" />
+        <StatCard icon={Coins} label={i18nT('admin_pipelineAdmin.k_77da3d88')} value={stats.llmCost ? `¥${stats.llmCost}` : '—'} sub="actual" color="#A855F7" />
         <StatCard
           icon={Cpu}
-          label="LLM 用量"
+          label={i18nT('admin_pipelineAdmin.k_bd1d7cc2')}
           value={stats.totalTokens ? `${stats.totalTokens}` : '—'}
-          sub={stats.totalTokens ? 'tokens（V38 入账）' : '暂无用量记录'}
+          sub={stats.totalTokens ? i18nT('admin_pipelineAdmin.k_a81ba317') : i18nT('admin_pipelineAdmin.k_a8905c64')}
           color="#00E5FF"
         />
       </div>
@@ -230,11 +228,9 @@ export function PipelineAdminPage() {
           Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-20 bg-surface-container rounded-cw-md animate-pulse" />)
         ) : runs.length === 0 ? (
           <div className="bg-surface-container border border-dashed border-outline-variant/40 rounded-cw-md px-5 py-10 text-center">
-            <p className="text-body-sm text-on-surface-variant">暂无老管线运行记录</p>
+            <p className="text-body-sm text-on-surface-variant">{i18nT('admin_pipelineAdmin.k_66578750')}</p>
             <p className="text-caption text-on-surface-variant/60 mt-1 font-mono">
-              老 6 阶段管线已下线：新创作都在上方「任务」列表里（GET /api/task）。
-              这里只保留切换前历史记录的只读回看。
-            </p>
+              {i18nT('admin_pipelineAdmin.k_ed5d3e43')} </p>
           </div>
         ) : (
           runs.map((run) => {
@@ -254,8 +250,8 @@ export function PipelineAdminPage() {
                     {run.usage?.total_tokens ? (
                       <p className="font-mono text-caption text-primary/80 mt-0.5" data-testid="run-usage">
                         {run.usage.total_tokens.toLocaleString()} tokens
-                        {run.usage.calls ? ` · ${run.usage.calls} 次调用` : ''}
-                        {run.usage.render_sec ? ` · 渲染 ${run.usage.render_sec}s` : ''}
+                        {run.usage.calls ? i18nT('admin_pipelineAdmin.k_451dac19', { v0: run.usage.calls }) : ''}
+                        {run.usage.render_sec ? i18nT('admin_pipelineAdmin.k_a6e9288d', { v0: run.usage.render_sec }) : ''}
                       </p>
                     ) : null}
                   </div>
@@ -307,13 +303,12 @@ export function PipelineAdminPage() {
                     <div className="mt-3 pt-2.5 border-t border-outline-variant/15">
                       <div className="flex items-center gap-2 mb-2">
                         <FileJson className="w-3.5 h-3.5 text-primary" />
-                        <span className="text-label text-on-surface-variant">事件追踪 (JSON)</span>
+                        <span className="text-label text-on-surface-variant">{i18nT('admin_pipelineAdmin.k_72431efe')}</span>
                         {trace?.loading && <Loader2 className="w-3 h-3 animate-spin text-on-surface-variant" />}
                       </div>
                       {trace?.loading ? (
                         <div className="flex items-center gap-2 text-caption text-on-surface-variant py-3 font-mono">
-                          <Loader2 className="w-3 h-3 animate-spin" /> 读取 trace…
-                        </div>
+                          <Loader2 className="w-3 h-3 animate-spin" /> {i18nT('admin_pipelineAdmin.k_9bfc423a')} </div>
                       ) : trace?.error ? (
                         <p className="text-caption text-warning font-mono">{trace.error}</p>
                       ) : (
@@ -341,6 +336,7 @@ export function PipelineAdminPage() {
 function StatCard({ icon: Icon, label, value, sub, color }: {
   icon: typeof Activity; label: string; value: string; sub: string; color: string;
 }) {
+  useTranslation();
   return (
     <div className="relative bg-surface-container border border-outline-variant/30 rounded-cw-md p-4 overflow-hidden
       hover:border-outline/60 hover:-translate-y-0.5 transition-all duration-short3 group">
@@ -366,7 +362,7 @@ function normalize(data: unknown): PipelineRun[] {
         : typeof costRaw === 'string' && costRaw !== '' ? Number(costRaw) : undefined;
       return {
         id: String(o.id ?? `pl_${i}`),
-        topic: String(o.topic ?? '未命名'),
+        topic: String(o.topic ?? i18nT('admin_pipelineAdmin.k_35563060')),
         status: (o.status as PipelineRun['status']) ?? 'completed',
         durationMs: Number(o.duration_ms ?? 0),
         startedAt: String(o.started_at ?? ''),

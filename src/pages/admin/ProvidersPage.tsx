@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -15,11 +17,11 @@ import {
 } from 'lucide-react';
 
 const TABS: { kind: ProviderKind; label: string; hint: string }[] = [
-  { kind: 'llm', label: 'LLM', hint: '主 / Flash / 视觉 LLM 都在此配置，角色在工程文件中分配' },
-  { kind: 'embedding', label: '嵌入 Embedding', hint: '知识库向量化（RAG 检索）' },
-  { kind: 'rerank', label: '重排序 Rerank', hint: '检索结果精排' },
-  { kind: 'tts', label: '语音 TTS', hint: '音色克隆与语音合成' },
-  { kind: 'image', label: 'AI 生图', hint: '文生图 / 图生图；模型与网关在此配置（生成工具第二期接入）' },
+  { kind: 'llm', label: 'LLM', get hint() { return i18nT('admin_providers.k_28ae5448'); } },
+  { kind: 'embedding', get label() { return i18nT('admin_providers.k_d1e30103'); }, get hint() { return i18nT('admin_providers.k_b1ba9d29'); } },
+  { kind: 'rerank', get label() { return i18nT('admin_providers.k_d676727c'); }, get hint() { return i18nT('admin_providers.k_62a7ea85'); } },
+  { kind: 'tts', get label() { return i18nT('admin_providers.k_38340c27'); }, get hint() { return i18nT('admin_providers.k_7c4af14f'); } },
+  { kind: 'image', get label() { return i18nT('admin_providers.k_fe8e0abd'); }, get hint() { return i18nT('admin_providers.k_1d1508d0'); } },
 ];
 
 interface HeaderRow { key: string; value: string }
@@ -75,6 +77,7 @@ function toForm(src: ProviderSource): FormState {
  * provider 下拉选项来自 `/api/providers/available`（门面驱动，含插件贡献）。
  */
 export function ProvidersPage() {
+  useTranslation();
   const [kind, setKind] = useState<ProviderKind>('llm');
   const [sources, setSources] = useState<ProviderSource[]>([]);
   const [roles, setRoles] = useState<RoleBindings>({});
@@ -112,7 +115,7 @@ export function ProvidersPage() {
       setAvailable(avail);
       setSchemas(schemaMap);
     } catch (e) {
-      setError(e instanceof Error ? e.message : '加载失败');
+      setError(e instanceof Error ? e.message : i18nT('admin_providers.k_f6b7a41e'));
     } finally {
       setBusy('');
     }
@@ -149,14 +152,14 @@ export function ProvidersPage() {
   const startNew = () => {
     setSelectedId('');
     setForm({ ...EMPTY_FORM, provider: providerOptions[0] ?? '', keys: [''] });
-    setNotice('新源：填写后点「保存」创建');
+    setNotice(i18nT('admin_providers.k_a85f983c'));
     setError('');
   };
 
   const save = async () => {
-    if (!form.name.trim()) { setError('请填写源 ID / 名称'); return; }
+    if (!form.name.trim()) { setError(i18nT('admin_providers.k_a6824fa7')); return; }
     if (!form.provider.trim()) {
-      setError(`请选择 provider（${kind} 类型没有可用实现：先确认对应插件已安装并启用）`);
+      setError(i18nT('admin_providers.k_beaab51e', { v0: kind }));
       return;
     }
     setBusy('save');
@@ -171,11 +174,11 @@ export function ProvidersPage() {
         ? await providersApi.update(selectedId, payload)
         : await providersApi.create(payload);
       if (form.models.length) await providersApi.setModels(saved.id, form.models);
-      setNotice(`已保存：${saved.name}`);
+      setNotice(i18nT('admin_providers.k_d77262b3', { v0: saved.name }));
       setSelectedId(saved.id);
       await reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '保存失败');
+      setError(e instanceof Error ? e.message : i18nT('settingsPanels.k_40525a73'));
     } finally {
       setBusy('');
     }
@@ -186,24 +189,24 @@ export function ProvidersPage() {
     // PL-06（审计 PRD §5D P2）：删除源是不可逆操作且会解绑角色，旧实现直接 DELETE。
     const who = form.name || selectedId;
     if (!window.confirm(
-      `确定删除数据源「${who}」？\n\n引用它的角色会被解绑，相关功能将不可用。此操作不可撤销。`,
+      i18nT('admin_providers.k_5f88589c', { v0: who }),
     )) return;
     setBusy('remove');
     try {
       await providersApi.remove(selectedId);
       setSelectedId('');
       setForm(EMPTY_FORM);
-      setNotice('源已删除（引用它的角色已解绑）');
+      setNotice(i18nT('admin_providers.k_68ac5619'));
       await reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '删除失败');
+      setError(e instanceof Error ? e.message : i18nT('persona.k_72250c59'));
     } finally {
       setBusy('');
     }
   };
 
   const fetchModels = async () => {
-    if (!selectedId) { setError('请先保存源，再获取模型列表'); return; }
+    if (!selectedId) { setError(i18nT('admin_providers.k_780bbeb6')); return; }
     setBusy('fetch');
     setError('');
     setFetchState('loading');
@@ -214,19 +217,19 @@ export function ProvidersPage() {
       if (status === 'ok' && models.length) {
         setFetchState('ok');
         setForm((f) => ({ ...f, models }));
-        setNotice(`已获取 ${models.length} 个模型`);
+        setNotice(i18nT('admin_providers.k_505e1d8b', { v0: models.length }));
         await reload();
       } else {
         setFetchState(status === 'error' ? 'error' : 'empty');
         const hint = note || (status === 'unsupported'
-          ? 'provider 不支持自动获取模型列表，请用「自定义模型」手动添加'
-          : 'provider 未返回模型列表，可添加自定义模型');
+          ? i18nT('admin_providers.k_fc077bc4')
+          : i18nT('admin_providers.k_a611fab2'));
         setNotice(errorCode ? `${hint}（${errorCode}）` : hint);
         // 不清空 form.models / 不 reload：保留用户已存的模型与手动配置
       }
     } catch (e) {
       setFetchState('error');
-      setError(e instanceof Error ? e.message : '获取模型列表失败');
+      setError(e instanceof Error ? e.message : i18nT('admin_providers.k_ec8760e5'));
     } finally {
       setBusy('');
     }
@@ -235,16 +238,16 @@ export function ProvidersPage() {
   const addCustomModel = async () => {
     const id = newModel.trim();
     if (!id) return;
-    if (!selectedId) { setError('请先保存源，再添加模型'); return; }
+    if (!selectedId) { setError(i18nT('admin_providers.k_8d4e678b')); return; }
     setBusy('model');
     try {
       const updated = await providersApi.upsertModel(selectedId, { id, name: id, enabled: true });
       setForm((f) => ({ ...f, models: updated.models ?? f.models }));
       setNewModel('');
-      setNotice(`已添加模型：${id}`);
+      setNotice(i18nT('admin_providers.k_98fe1029', { v0: id }));
       await reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '添加模型失败');
+      setError(e instanceof Error ? e.message : i18nT('admin_providers.k_9ad94239'));
     } finally {
       setBusy('');
     }
@@ -262,7 +265,7 @@ export function ProvidersPage() {
       setForm((f) => ({ ...f, models: updated.models ?? f.models }));
       await reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '更新模型失败');
+      setError(e instanceof Error ? e.message : i18nT('admin_providers.k_d45f6098'));
     }
   };
 
@@ -274,7 +277,7 @@ export function ProvidersPage() {
       setForm((f) => ({ ...f, models: updated.models ?? f.models }));
       await reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '重命名失败');
+      setError(e instanceof Error ? e.message : i18nT('projects.k_1664ff60'));
     }
   };
 
@@ -306,7 +309,7 @@ export function ProvidersPage() {
     } catch (e) {
       setGenErrors((prev) => ({
         ...prev,
-        [model.id]: e instanceof Error ? e.message : '保存生成参数失败',
+        [model.id]: e instanceof Error ? e.message : i18nT('admin_providers.k_db94d49c'),
       }));
     } finally {
       setBusy('');
@@ -317,15 +320,15 @@ export function ProvidersPage() {
     if (!selectedId) return;
     // PL-06：删模型同样不可逆（该模型若正被角色绑定，会立刻不可用）。
     if (!window.confirm(
-      `确定删除模型「${modelId}」？\n\n如果某个角色正绑定该模型，删除后需要重新绑定。`,
+      i18nT('admin_providers.k_efb69b39', { v0: modelId }),
     )) return;
     try {
       const updated = await providersApi.deleteModel(selectedId, modelId);
       setForm((f) => ({ ...f, models: updated.models ?? f.models }));
-      setNotice(`已删除模型：${modelId}`);
+      setNotice(i18nT('admin_providers.k_b8b8f35d', { v0: modelId }));
       await reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '删除模型失败');
+      setError(e instanceof Error ? e.message : i18nT('admin_providers.k_238c0cc1'));
     }
   };
 
@@ -339,27 +342,27 @@ export function ProvidersPage() {
       const chosen = model ?? enabled[0]?.id ?? '';
       await providersApi.setRole(role, sourceId, chosen);
       setNotice(sourceId
-        ? `${ROLE_LABELS[role]} → ${src?.name ?? sourceId}（模型 ${chosen || '未指定'}）`
-        : `${ROLE_LABELS[role]} 已解绑`);
+        ? `${ROLE_LABELS[role]} → ${src?.name ?? sourceId}（模型 ${chosen || i18nT('admin_providers.k_8c577dc7')}）`
+        : i18nT('admin_providers.k_626181d4', { v0: ROLE_LABELS[role] }));
       await reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '角色绑定失败');
+      setError(e instanceof Error ? e.message : i18nT('admin_providers.k_eb648169'));
     } finally {
       setBusy('');
     }
   };
 
   const testSource = async () => {
-    if (!selectedId) { setError('请先保存源，再测试'); return; }
+    if (!selectedId) { setError(i18nT('admin_providers.k_860b46c9')); return; }
     setBusy('test');
     setError('');
     try {
       const result = await providersApi.testSource(selectedId);
       setNotice(result.ok
-        ? `测试通过（${result.latencyMs ?? '-'}ms）：${result.detail}`
-        : `测试未通过：${result.detail}`);
+        ? i18nT('admin_providers.k_b921aab1', { v0: result.latencyMs ?? '-', v1: result.detail })
+        : i18nT('admin_providers.k_fb4eb3d9', { v0: result.detail }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : '测试失败');
+      setError(e instanceof Error ? e.message : i18nT('admin_providers.k_4184cd88'));
     } finally {
       setBusy('');
     }
@@ -371,8 +374,8 @@ export function ProvidersPage() {
 
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Settings / Providers" title="模型提供商"
-        desc="按源管理凭据与模型清单，再把源绑定到角色。工程文件按角色引用模型，源里改密钥无需改工程。" />
+      <ConsoleHeading kicker="Settings / Providers" title={i18nT('nav.consoleProviders')}
+        desc={i18nT('admin_providers.k_ff6231cd')} />
 
       {/* 顶部 tab：源类型 */}
       <div className="flex items-center gap-1 mb-4 border-b border-outline-variant/25">
@@ -390,11 +393,9 @@ export function ProvidersPage() {
         <span className="ml-auto flex items-center gap-2">
           <Button size="sm" variant="ghost" onClick={() => void reload()} disabled={busy === 'load'}>
             {busy === 'load' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-            刷新
-          </Button>
+            {i18nT('common.refresh')} </Button>
           <Button size="sm" variant="outline" onClick={startNew}>
-            <Plus className="w-3.5 h-3.5" /> 新建源
-          </Button>
+            <Plus className="w-3.5 h-3.5" /> {i18nT('admin_providers.k_1287610c')} </Button>
         </span>
       </div>
 
@@ -415,11 +416,11 @@ export function ProvidersPage() {
         {/* 左侧：提供商源列表 */}
         <aside className="bg-surface-container border border-outline-variant/30 rounded-cw-md overflow-hidden">
           <div className="px-3 py-2 border-b border-outline-variant/25 font-mono text-label-sm text-on-surface-variant tracking-wider">
-            提供商源 ({kindSources.length})
+            {i18nT('admin_providers.k_374a54c1')}{kindSources.length})
           </div>
           <ul data-testid="source-list">
             {kindSources.length === 0 && (
-              <li className="px-3 py-4 text-caption text-on-surface-variant/70">该类型暂无源</li>
+              <li className="px-3 py-4 text-caption text-on-surface-variant/70">{i18nT('admin_providers.k_81e5c7f1')}</li>
             )}
             {kindSources.map((src) => {
               const boundRoles = kindRoles.filter((r) => roles[r]?.source_id === src.id);
@@ -432,14 +433,14 @@ export function ProvidersPage() {
                     )}>
                     <span className="flex items-center gap-2">
                       <span className="text-body-sm text-on-surface truncate">{src.name}</span>
-                      {src.has_keys && <KeyRound className="w-3 h-3 text-track-audio shrink-0" aria-label="已配置密钥" />}
+                      {src.has_keys && <KeyRound className="w-3 h-3 text-track-audio shrink-0" aria-label={i18nT('admin_providers.k_a1fd4bfa')} />}
                     </span>
                     <span className="block font-mono text-caption text-on-surface-variant/70 mt-0.5">
                       {src.provider} · {src.key_count ?? 0} key(s) · {(src.models ?? []).length} model(s)
                     </span>
                     {/* H-036：这条源的实现由谁提供（插件 id）——没装/内置时后端给空串 */}
                     <span className="block text-caption text-on-surface-variant/60 mt-0.5">
-                      {src.plugin_id ? `插件：${src.plugin_id}` : '内置实现'}
+                      {src.plugin_id ? i18nT('settingsPanels.k_4d2dc3e9', { v0: src.plugin_id }) : i18nT('admin_providers.k_8d2ef1b2')}
                     </span>
                     {boundRoles.length > 0 && (
                       <span className="block text-caption text-primary mt-0.5">
@@ -456,36 +457,36 @@ export function ProvidersPage() {
         {/* 右侧：源设置 + 模型清单 + 角色 */}
         <div className="space-y-4">
           <section className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-4">
-            <h3 className="text-body-sm font-semibold text-on-surface mb-3">源设置</h3>
+            <h3 className="text-body-sm font-semibold text-on-surface mb-3">{i18nT('admin_providers.k_32720890')}</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <Field label="ID（源名称）">
+              <Field label={i18nT('admin_providers.k_41e69736')}>
                 <input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                   placeholder="deepseek" data-testid="f-name" className={INPUT} />
               </Field>
-              <Field label="提供商">
+              <Field label={i18nT('admin_providers.k_219c099b')}>
                 <select value={form.provider} data-testid="f-provider"
                   onChange={(e) => setForm((f) => ({ ...f, provider: e.target.value }))}
                   className={INPUT}>
-                  {providerOptions.length === 0 && <option value="">（无可选提供商）</option>}
+                  {providerOptions.length === 0 && <option value="">{i18nT('admin_providers.k_eebc4849')}</option>}
                   {providerOptions.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
               </Field>
               {/* H-066：能力协商徽标——按实现真实返回，不按 provider 名字猜 */}
               {caps && (
                 <div className="md:col-span-2 flex flex-wrap items-center gap-1.5" data-testid="f-capabilities">
-                  <span className="text-label-sm text-on-surface-variant">能力：</span>
+                  <span className="text-label-sm text-on-surface-variant">{i18nT('admin_providers.k_c4e69cee')}</span>
                   {caps.error ? (
                     <span className="text-caption text-error">{asText(caps.error)}</span>
                   ) : !caps.capabilities ? (
-                    <span className="text-caption text-on-surface-variant/60">未知</span>
+                    <span className="text-caption text-on-surface-variant/60">{i18nT('common.unknown')}</span>
                   ) : (
                     [
-                      ['streaming', '流式'],
-                      ['tool_calls', '工具调用'],
-                      ['vision', '视觉'],
-                      ['json_mode', 'JSON 模式'],
-                      ['reasoning_effort', '思考强度'],
-                      ['reasoning_content', '思考内容'],
+                      ['streaming', i18nT('admin_providers.k_e4d8c16c')],
+                      ['tool_calls', i18nT('admin_providers.k_3d4d1075')],
+                      ['vision', i18nT('persona.k_6e81cc46')],
+                      ['json_mode', i18nT('admin_providers.k_8b733552')],
+                      ['reasoning_effort', i18nT('admin_providers.k_6164ce65')],
+                      ['reasoning_content', i18nT('admin_providers.k_02b5966d')],
                     ]
                       .filter(([key]) => Boolean(caps.capabilities?.[key as keyof NonNullable<ProviderCapabilities['capabilities']>]))
                       .map(([key, label]) => (
@@ -496,7 +497,7 @@ export function ProvidersPage() {
                   )}
                   {caps.plugin_id && (
                     <span className="px-1.5 py-0.5 rounded-cw-xs bg-primary/10 text-caption text-primary">
-                      插件：{caps.plugin_id}
+                      {i18nT('admin_providers.k_9986b2b4')}{caps.plugin_id}
                     </span>
                   )}
                 </div>
@@ -505,16 +506,16 @@ export function ProvidersPage() {
                 <input value={form.baseUrl} onChange={(e) => setForm((f) => ({ ...f, baseUrl: e.target.value }))}
                   placeholder="https://api.deepseek.com" data-testid="f-base-url" className={INPUT} />
               </Field>
-              <Field label="超时时间（秒）">
+              <Field label={i18nT('admin_providers.k_66c29fba')}>
                 <input value={form.timeoutSec} onChange={(e) => setForm((f) => ({ ...f, timeoutSec: e.target.value }))}
                   placeholder="120" data-testid="f-timeout" className={INPUT} />
               </Field>
-              <Field label="代理地址">
+              <Field label={i18nT('admin_providers.k_903f8d36')}>
                 <input value={form.proxy} onChange={(e) => setForm((f) => ({ ...f, proxy: e.target.value }))}
                   placeholder="http://127.0.0.1:7890" data-testid="f-proxy" className={INPUT} />
               </Field>
-              <Field label="源 ID（只读）">
-                <input value={selectedId || '（未保存）'} readOnly data-testid="f-id" className={cn(INPUT, 'opacity-70')} />
+              <Field label={i18nT('admin_providers.k_6dba9164')}>
+                <input value={selectedId || i18nT('admin_providers.k_90c16639')} readOnly data-testid="f-id" className={cn(INPUT, 'opacity-70')} />
               </Field>
             </div>
 
@@ -522,12 +523,10 @@ export function ProvidersPage() {
             <div className="mt-3">
               <div className="flex items-center justify-between mb-1.5">
                 <span className="font-mono text-label-sm text-on-surface-variant">
-                API Key（第一条为当前使用；其余作为备用保存，便于手动切换）
-              </span>
+                {i18nT('admin_providers.k_4dea4fbc')} </span>
                 <Button size="sm" variant="ghost"
                   onClick={() => setForm((f) => ({ ...f, keys: [...f.keys, ''] }))}>
-                  <Plus className="w-3.5 h-3.5" /> 添加密钥
-                </Button>
+                  <Plus className="w-3.5 h-3.5" /> {i18nT('admin_providers.k_0f17b63b')} </Button>
               </div>
               <div className="space-y-2" data-testid="key-list">
                 {form.keys.map((k, i) => (
@@ -537,7 +536,7 @@ export function ProvidersPage() {
                         ...f, keys: f.keys.map((x, idx) => (idx === i ? e.target.value : x)),
                       }))}
                       placeholder={k.includes('****') ? k : 'sk-...'} className={INPUT} />
-                    <Button size="icon-sm" variant="ghost" aria-label={`删除密钥 ${i + 1}`}
+                    <Button size="icon-sm" variant="ghost" aria-label={i18nT('admin_providers.k_35953fce', { v0: i + 1 })}
                       onClick={() => setForm((f) => ({ ...f, keys: f.keys.filter((_, idx) => idx !== i) }))}>
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>
@@ -551,8 +550,7 @@ export function ProvidersPage() {
               <div className="mt-3" data-testid="plugin-config-fields">
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="font-mono text-label-sm text-on-surface-variant">
-                    插件配置（由 {declared?.plugin_id ?? 'plugin'} 声明）
-                  </span>
+                    {i18nT('admin_providers.k_61a140f9')} {declared?.plugin_id ?? 'plugin'} {i18nT('admin_providers.k_e2004c49')} </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {declaredFields.map(([name, spec]) => {
@@ -567,7 +565,7 @@ export function ProvidersPage() {
                           <select value={value} className={INPUT}
                             data-testid={`f-plugin-${name}`}
                             onChange={(e) => setValue(e.target.value)}>
-                            <option value="">（未设置）</option>
+                            <option value="">{i18nT('admin_providers.k_be1cfaf8')}</option>
                             {spec.options.map((opt) => {
                               const optValue = typeof opt === 'string' ? opt : opt.value;
                               const optLabel = typeof opt === 'string' ? opt : (opt.label || opt.value);
@@ -594,8 +592,7 @@ export function ProvidersPage() {
                 </div>
                 {declared?.unknown_capability_keys?.length ? (
                   <p className="mt-2 text-label-sm text-on-surface-variant/70">
-                    该插件声明了未知能力键：{declared.unknown_capability_keys.join('、')}（本版本忽略）
-                  </p>
+                    {i18nT('admin_providers.k_f7c26bbd')}{declared.unknown_capability_keys.join('、')}{i18nT('admin_providers.k_559c6a0b')} </p>
                 ) : null}
               </div>
             )}
@@ -603,11 +600,10 @@ export function ProvidersPage() {
             {/* 自定义请求头 */}
             <div className="mt-3">
               <div className="flex items-center justify-between mb-1.5">
-                <span className="font-mono text-label-sm text-on-surface-variant">自定义请求头</span>
+                <span className="font-mono text-label-sm text-on-surface-variant">{i18nT('admin_providers.k_3d135198')}</span>
                 <Button size="sm" variant="ghost"
                   onClick={() => setForm((f) => ({ ...f, headers: [...f.headers, { key: '', value: '' }] }))}>
-                  <Plus className="w-3.5 h-3.5" /> 添加请求头
-                </Button>
+                  <Plus className="w-3.5 h-3.5" /> {i18nT('admin_providers.k_c6aa505f')} </Button>
               </div>
               <div className="space-y-2" data-testid="header-list">
                 {form.headers.map((h, i) => (
@@ -616,7 +612,7 @@ export function ProvidersPage() {
                       onChange={(e) => setHeader(i, { key: e.target.value })} />
                     <input value={h.value} placeholder="value" className={INPUT}
                       onChange={(e) => setHeader(i, { value: e.target.value })} />
-                    <Button size="icon-sm" variant="ghost" aria-label={`删除请求头 ${i + 1}`}
+                    <Button size="icon-sm" variant="ghost" aria-label={i18nT('admin_providers.k_ea382e21', { v0: i + 1 })}
                       onClick={() => setForm((f) => ({ ...f, headers: f.headers.filter((_, idx) => idx !== i) }))}>
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>
@@ -628,18 +624,15 @@ export function ProvidersPage() {
             <div className="flex items-center gap-2 mt-4">
               <Button size="sm" onClick={() => void save()} disabled={busy === 'save'}>
                 {busy === 'save' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                保存
-              </Button>
+                {i18nT('common.save')} </Button>
               {selectedId && (
                 <>
                   <Button size="sm" variant="outline" onClick={() => void testSource()}
                     disabled={busy === 'test'} data-testid="test-source">
                     {busy === 'test' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Activity className="w-3.5 h-3.5" />}
-                    测试连接
-                  </Button>
+                    {i18nT('settings.testConnection')} </Button>
                   <Button size="sm" variant="destructive" onClick={() => void removeSource()} disabled={busy === 'remove'}>
-                    <Trash2 className="w-3.5 h-3.5" /> 删除源
-                  </Button>
+                    <Trash2 className="w-3.5 h-3.5" /> {i18nT('admin_providers.k_56e36be8')} </Button>
                 </>
               )}
             </div>
@@ -648,39 +641,37 @@ export function ProvidersPage() {
           {/* 模型清单 */}
           <section className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-4">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-body-sm font-semibold text-on-surface">模型清单</h3>
+              <h3 className="text-body-sm font-semibold text-on-surface">{i18nT('admin_providers.k_c775700f')}</h3>
               <span className="flex items-center gap-2">
                 <span
                   className="text-caption text-on-surface-variant/70"
                   data-testid="fetch-state"
                   data-state={fetchState}
                 >
-                  {fetchState === 'loading' && '正在获取…'}
-                  {fetchState === 'ok' && '已获取'}
-                  {fetchState === 'empty' && '未获取到模型（保留现有清单）'}
-                  {fetchState === 'error' && '获取失败（保留现有清单）'}
+                  {fetchState === 'loading' && i18nT('admin_providers.k_6f4d0cc7')}
+                  {fetchState === 'ok' && i18nT('admin_providers.k_4a35775b')}
+                  {fetchState === 'empty' && i18nT('admin_providers.k_cfd4b522')}
+                  {fetchState === 'error' && i18nT('admin_providers.k_729ca90d')}
                 </span>
                 <Button size="sm" variant="outline" onClick={() => void fetchModels()} disabled={busy === 'fetch'}>
                   {busy === 'fetch' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                  获取模型列表
-                </Button>
+                  {i18nT('admin_providers.k_941d9a6e')} </Button>
               </span>
             </div>
             <div className="flex items-center gap-2 mb-3">
               <input value={newModel} onChange={(e) => setNewModel(e.target.value)}
-                placeholder="自定义模型 ID，例如 deepseek-chat" data-testid="new-model" className={INPUT} />
+                placeholder={i18nT('admin_providers.k_80eb488a')} data-testid="new-model" className={INPUT} />
               <Button size="sm" variant="outline" onClick={() => void addCustomModel()} disabled={busy === 'model'}>
-                <Plus className="w-3.5 h-3.5" /> 自定义模型
-              </Button>
+                <Plus className="w-3.5 h-3.5" /> {i18nT('admin_providers.k_25be0fa2')} </Button>
             </div>
             <ul className="divide-y divide-outline-variant/15" data-testid="model-list">
               {form.models.length === 0 && (
-                <li className="py-3 text-caption text-on-surface-variant/70">暂无模型（先获取或自定义添加）</li>
+                <li className="py-3 text-caption text-on-surface-variant/70">{i18nT('admin_providers.k_bc6d7cec')}</li>
               )}
               {form.models.map((m) => (
                 <li key={m.id} className="py-2">
                   <div className="flex items-center gap-2">
-                  <button type="button" aria-label={`启用 ${m.id}`} onClick={() => void toggleModel(m)}
+                  <button type="button" aria-label={i18nT('admin_providers.k_295b13b9', { v0: m.id })} onClick={() => void toggleModel(m)}
                     className="text-on-surface-variant hover:text-primary">
                     {(m.enabled ?? true)
                       ? <Star className="w-3.5 h-3.5 text-track-audio" />
@@ -694,11 +685,11 @@ export function ProvidersPage() {
                           if (e.key === 'Enter') void renameModel(m, (e.target as HTMLInputElement).value);
                           if (e.key === 'Escape') setEditingModel('');
                         }} />
-                      <Button size="icon-sm" variant="ghost" aria-label={`确认重命名 ${m.id}`}
+                      <Button size="icon-sm" variant="ghost" aria-label={i18nT('admin_providers.k_c3458f36', { v0: m.id })}
                         onClick={() => void renameModel(m, m.name || m.id)}>
                         <Check className="w-3.5 h-3.5" />
                       </Button>
-                      <Button size="icon-sm" variant="ghost" aria-label={`取消重命名 ${m.id}`}
+                      <Button size="icon-sm" variant="ghost" aria-label={i18nT('admin_providers.k_f07cacb9', { v0: m.id })}
                         onClick={() => setEditingModel('')}>
                         <X className="w-3.5 h-3.5" />
                       </Button>
@@ -710,7 +701,7 @@ export function ProvidersPage() {
                         {m.id}{m.name && m.name !== m.id ? ` (${m.name})` : ''}
                       </span>
                       {/* B4：逐模型生成参数（temperature/top_p/max_tokens） */}
-                      <Button size="icon-sm" variant="ghost" aria-label={`生成参数 ${m.id}`}
+                      <Button size="icon-sm" variant="ghost" aria-label={i18nT('admin_providers.k_d1d437b3', { v0: m.id })}
                         onClick={() => {
                           setEditingGeneration((cur) => (cur === m.id ? '' : m.id));
                           setGenDraft((d) => ({
@@ -724,11 +715,11 @@ export function ProvidersPage() {
                         }}>
                         <SlidersHorizontal className="w-3.5 h-3.5" />
                       </Button>
-                      <Button size="icon-sm" variant="ghost" aria-label={`编辑 ${m.id}`}
+                      <Button size="icon-sm" variant="ghost" aria-label={i18nT('persona.k_a6aff3c0', { v0: m.id })}
                         onClick={() => { setEditingModel(m.id); setRenameDraft(m.name || m.id); }}>
                         <Pencil className="w-3.5 h-3.5" />
                       </Button>
-                      <Button size="icon-sm" variant="ghost" aria-label={`删除模型 ${m.id}`}
+                      <Button size="icon-sm" variant="ghost" aria-label={i18nT('admin_providers.k_66ea6c90', { v0: m.id })}
                         onClick={() => void removeModel(m.id)}>
                         <Trash2 className="w-3.5 h-3.5" />
                       </Button>
@@ -738,9 +729,7 @@ export function ProvidersPage() {
                   {editingGeneration === m.id && (
                     <div className="mt-2 pl-6" data-testid={`generation-${m.id}`}>
                       <p className="mb-1 text-caption text-warning" data-testid={`generation-caveat-${m.id}`}>
-                        保存值 ≠ 一定生效：provider 若声明不支持该参数，请求时会被忽略，
-                        并在任务事件流里记一条 degradation（可在「任务运行 → 降级」里看到）。
-                      </p>
+                        {i18nT('admin_providers.k_48e61c05')} </p>
                       <div className="flex flex-wrap items-center gap-2">
                         {(Object.keys(GENERATION_LIMITS) as Array<keyof ModelGeneration>).map((key) => (
                           <label key={key} className="flex items-center gap-1 text-caption text-on-surface-variant">
@@ -760,15 +749,13 @@ export function ProvidersPage() {
                         ))}
                         <Button size="sm" variant="outline" disabled={busy === `gen-${m.id}`}
                           onClick={() => void saveGeneration(m)}>
-                          <Check className="w-3.5 h-3.5" /> 保存参数
-                        </Button>
+                          <Check className="w-3.5 h-3.5" /> {i18nT('admin_providers.k_3fab71cb')} </Button>
                         <Button size="sm" variant="ghost"
                           onClick={() => {
                             setEditingGeneration('');
                             setGenErrors((e) => { const next = { ...e }; delete next[m.id]; return next; });
                           }}>
-                          取消
-                        </Button>
+                          {i18nT('common.cancel')} </Button>
                       </div>
                       {genErrors[m.id] && (
                         <p className="mt-1 text-caption text-error" data-testid={`generation-error-${m.id}`}>
@@ -777,9 +764,9 @@ export function ProvidersPage() {
                       )}
                       {m.generation && !genErrors[m.id] && (
                         <p className="mt-1 text-caption text-on-surface-variant/70">
-                          已配置：{Object.entries(m.generation)
+                          {i18nT('admin_providers.k_be6ec1c1')}{Object.entries(m.generation)
                             .map(([k, v]) => `${k}=${v}`).join(' · ')}
-                          <span className="ml-1 text-on-surface-variant/50">（配置值；是否真正下发见任务事件流的降级记录）</span>
+                          <span className="ml-1 text-on-surface-variant/50">{i18nT('admin_providers.k_57c1a340')}</span>
                         </p>
                       )}
                     </div>
@@ -791,12 +778,10 @@ export function ProvidersPage() {
 
           {/* 角色分配 */}
           <section className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-4">
-            <h3 className="text-body-sm font-semibold text-on-surface mb-1">角色分配</h3>
+            <h3 className="text-body-sm font-semibold text-on-surface mb-1">{i18nT('admin_providers.k_77afe1b0')}</h3>
             <p className="text-caption text-on-surface-variant mb-3">
-              角色由工程文件引用；这里把「角色 → 源 + 模型」绑定好即可（源换密钥不影响工程）。
-              <span className="text-on-surface-variant/70">
-                {' '}绑定后的角色会**覆盖**「后端配置」页里同名的 provider / 密钥 / 模型字段。
-              </span>
+              {i18nT('admin_providers.k_1c1c7cdf')} <span className="text-on-surface-variant/70">
+                {' '}{i18nT('admin_providers.k_5a1fcb02')} </span>
             </p>
             <div className="space-y-2" data-testid="role-bindings">
               {kindRoles.map((role) => {
@@ -811,7 +796,7 @@ export function ProvidersPage() {
                       onChange={(e) => void bindRole(role, e.target.value, '')}
                       disabled={busy === `role-${role}`}
                       className={cn(INPUT, 'max-w-[240px]')}>
-                      <option value="">（未绑定）</option>
+                      <option value="">{i18nT('persona.k_4141a513')}</option>
                       {kindSources.map((s) => (
                         <option key={s.id} value={s.id}>{s.name}</option>
                       ))}
@@ -823,15 +808,15 @@ export function ProvidersPage() {
                       disabled={!roles[role]?.source_id || busy === `role-${role}`}
                       onChange={(e) => void bindRole(role, roles[role]?.source_id ?? '', e.target.value)}
                       className={cn(INPUT, 'max-w-[220px]')}
-                      title="该角色使用的模型（取源内已启用的模型）"
+                      title={i18nT('admin_providers.k_02fb8a9e')}
                     >
-                      <option value="">（用第一个启用模型）</option>
+                      <option value="">{i18nT('admin_providers.k_db0b7da9')}</option>
                       {modelOptions.map((m) => (
                         <option key={m.id} value={m.id}>{m.id}</option>
                       ))}
                     </select>
                     {boundSource && modelOptions.length === 0 && (
-                      <span className="text-caption text-error shrink-0">该源没有启用中的模型</span>
+                      <span className="text-caption text-error shrink-0">{i18nT('admin_providers.k_2bad4aac')}</span>
                     )}
                   </div>
                 );
@@ -848,6 +833,7 @@ const INPUT = 'w-full bg-surface rounded-cw-xs px-2.5 py-1.5 text-body-sm text-o
   + 'border border-outline-variant/30 focus:border-primary';
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  useTranslation();
   return (
     <label className="block">
       <span className="block font-mono text-label-sm text-on-surface-variant mb-1">{label}</span>

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import { toolApi, skillApi } from '@/services/api';
@@ -25,6 +27,7 @@ type ToolsTab = 'tool' | 'skill' | 'surface';
  * 执行仍走左侧既有执行器（`/api/tool/execute`），两者状态不共享。
  */
 export function ToolsPage() {
+  useTranslation();
   const [tab, setTab] = useState<ToolsTab>('tool');
   const [tools, setTools] = useState<ToolItem[]>([]);
   const [skills, setSkills] = useState<ToolItem[]>([]);
@@ -60,7 +63,7 @@ export function ToolsPage() {
         setSurfaceTiers(catalog.tiers);
         setRecords(recs.items.slice(0, 20));
       } catch (e) {
-        if (alive) setSurfaceError(e instanceof Error ? e.message : '工具面加载失败');
+        if (alive) setSurfaceError(e instanceof Error ? e.message : i18nT('admin_tools.k_91a2cdc7'));
       } finally {
         if (alive) setSurfaceLoading(false);
       }
@@ -104,17 +107,17 @@ export function ToolsPage() {
       setOutput(null);
       try {
         const parsed = JSON.parse(batchCalls || '[]');
-        if (!Array.isArray(parsed)) throw new Error('批处理必须是 JSON 数组');
+        if (!Array.isArray(parsed)) throw new Error(i18nT('admin_tools.k_67742ac2'));
         const calls = parsed.map((c, i) => {
           const name = typeof c === 'string' ? c : String((c as Record<string, unknown> | null)?.name ?? '');
-          if (!name) throw new Error(`第 ${i + 1} 项缺少 "name"`);
+          if (!name) throw new Error(i18nT('admin_tools.k_025bd71a', { v0: i + 1 }));
           const params = (c as Record<string, unknown> | null)?.params;
           return { name, params: (params && typeof params === 'object' ? params as Record<string, unknown> : {}) };
         });
         const res = await toolApi.batch(calls);
         setOutput(JSON.stringify(res, null, 2));
       } catch (e: unknown) {
-        setOutput(`// 批处理失败（后端可能离线）\n${e instanceof Error ? e.message : String(e)}`);
+        setOutput(i18nT('admin_tools.k_8fcd18b6', { v0: e instanceof Error ? e.message : String(e) }));
       } finally {
         setRunning(false);
       }
@@ -131,7 +134,7 @@ export function ToolsPage() {
         : await skillApi.execute(selected, parsed);
       setOutput(JSON.stringify(res, null, 2));
     } catch (e: unknown) {
-      setOutput(`// 执行失败（后端可能离线）\n${e instanceof Error ? e.message : String(e)}`);
+      setOutput(i18nT('admin_tools.k_1def2268', { v0: e instanceof Error ? e.message : String(e) }));
     } finally {
       setRunning(false);
     }
@@ -141,11 +144,10 @@ export function ToolsPage() {
     <ConsoleShell>
       {demoFallback && (
         <div className="mb-3 px-3 py-2 rounded-cw-sm bg-warning/10 border border-warning/40 text-label-sm text-on-surface-variant">
-          后端不可达——当前显示的是演示数据（非真实工具/技能列表），执行不可用。
-        </div>
+          {i18nT('admin_tools.k_6886b223')} </div>
       )}
-      <ConsoleHeading kicker="Capabilities / Tools & Skills" title="工具与技能"
-        desc="工具是原子能力（FFmpeg/OpenCV 封装），技能是多工具组合。选择一项并传入 JSON 参数即可执行。" />
+      <ConsoleHeading kicker="Capabilities / Tools & Skills" title={i18nT('nav.consoleTools')}
+        desc={i18nT('admin_tools.k_e59ed7ac')} />
 
       {/* tab switch */}
       <div className="flex gap-1 mb-5 bg-surface-container rounded-cw-sm p-1 w-fit border border-outline-variant/30">
@@ -156,9 +158,9 @@ export function ToolsPage() {
             {t === 'tool' ? <Wrench className="w-3.5 h-3.5" />
               : t === 'skill' ? <Sparkles className="w-3.5 h-3.5" />
                 : <Bot className="w-3.5 h-3.5" />}
-            {t === 'tool' ? `工具 (${tools.length})`
-              : t === 'skill' ? `技能 (${skills.length})`
-                : `Agent 工具面 (${surface.length})`}
+            {t === 'tool' ? i18nT('admin_tools.k_6166c77f', { v0: tools.length })
+              : t === 'skill' ? i18nT('admin_tools.k_f69c6845', { v0: skills.length })
+                : i18nT('admin_tools.k_352a3476', { v0: surface.length })}
           </button>
         ))}
       </div>
@@ -205,7 +207,7 @@ export function ToolsPage() {
           <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md overflow-hidden">
             <div className="flex items-center gap-2 px-4 py-2.5 bg-surface-container-high border-b border-outline-variant/20">
               <Terminal className="w-4 h-4 text-primary" />
-              <span className="font-mono text-label-sm text-on-surface">{selected ? `${tab}.execute("${selected}")` : '执行器'}</span>
+              <span className="font-mono text-label-sm text-on-surface">{selected ? `${tab}.execute("${selected}")` : i18nT('admin_tools.k_8263f1ae')}</span>
             </div>
             <div className="p-4 space-y-3">
               {/* mode toggle: single vs batch */}
@@ -213,27 +215,25 @@ export function ToolsPage() {
                 <button onClick={() => setBatchMode(false)}
                   className={cn('flex items-center gap-1 px-3 py-1 rounded-cw-xs text-label-sm font-medium transition-colors cursor-pointer',
                     !batchMode ? 'bg-primary-container text-on-primary-container' : 'text-on-surface-variant hover:text-on-surface')}>
-                  <Terminal className="w-3 h-3" />单个
-                </button>
+                  <Terminal className="w-3 h-3" />{i18nT('admin_tools.k_a1fb8e7c')} </button>
                 <button onClick={() => setBatchMode(true)}
                   className={cn('flex items-center gap-1 px-3 py-1 rounded-cw-xs text-label-sm font-medium transition-colors cursor-pointer',
                     batchMode ? 'bg-primary-container text-on-primary-container' : 'text-on-surface-variant hover:text-on-surface')}>
-                  <ListOrdered className="w-3 h-3" />批量
-                </button>
+                  <ListOrdered className="w-3 h-3" />{i18nT('admin_tools.k_1ba909c4')} </button>
               </div>
 
               {batchMode ? (
                 <div>
-                  <label className="block text-label text-on-surface-variant mb-1.5">批量调用 (JSON 数组)</label>
+                  <label className="block text-label text-on-surface-variant mb-1.5">{i18nT('admin_tools.k_a8d1e0ec')}</label>
                   <textarea value={batchCalls} onChange={(e) => setBatchCalls(e.target.value)} rows={5}
                     className="w-full bg-surface rounded-cw-sm px-3 py-2 font-mono text-body-sm text-on-surface
                       outline-none border border-outline-variant/30 focus:border-primary resize-y"
                     placeholder='[{"name":"video_trim","params":{}},{"name":"scene_detect","params":{}}]' />
-                  <p className="text-caption text-on-surface-variant/60 mt-1">顺序批量执行、互不影响。每项需含 "name"，"params" 可选。</p>
+                  <p className="text-caption text-on-surface-variant/60 mt-1">{i18nT('admin_tools.k_95fcdd52')}</p>
                 </div>
               ) : (
                 <div>
-                  <label className="block text-label text-on-surface-variant mb-1.5">参数 (JSON)</label>
+                  <label className="block text-label text-on-surface-variant mb-1.5">{i18nT('admin_tools.k_1c6b7d50')}</label>
                   <textarea value={params} onChange={(e) => setParams(e.target.value)} rows={4}
                     className="w-full bg-surface rounded-cw-sm px-3 py-2 font-mono text-body-sm text-on-surface
                       outline-none border border-outline-variant/30 focus:border-primary resize-y" />
@@ -241,7 +241,7 @@ export function ToolsPage() {
               )}
               <Button onClick={execute} disabled={(batchMode ? false : !selected) || running} className="w-full">
                 {running ? <Loader2 className="w-4 h-4 animate-spin" /> : batchMode ? <ListOrdered className="w-4 h-4" /> : <Terminal className="w-4 h-4" />}
-                {running ? '执行中…' : batchMode ? '批量执行' : '执行'}
+                {running ? i18nT('admin_tools.k_666b4aff') : batchMode ? i18nT('admin_tools.k_6c5a289b') : i18nT('admin_tools.k_28febba2')}
               </Button>
               {output && (
                 <pre className="bg-surface rounded-cw-sm border border-outline-variant/30 px-3 py-2.5 font-mono text-caption
@@ -272,6 +272,7 @@ function AgentSurfaceTab({ entries, tiers, records, loading, error }: {
   loading: boolean;
   error: string | null;
 }) {
+  useTranslation();
   if (loading) {
     return (
       <div className="space-y-2" data-testid="surface-loading">
@@ -284,33 +285,30 @@ function AgentSurfaceTab({ entries, tiers, records, loading, error }: {
   if (error) {
     return (
       <p className="text-label-sm text-error" data-testid="surface-error">
-        工具面加载失败：{error}
+        {i18nT('admin_tools.k_962503f1')}{error}
       </p>
     );
   }
   const isAgent = (n: string) => AGENT_TOOL_NAMES.includes(n);
   const isDomain = (n: string) => DOMAIN_TOOL_NAMES.includes(n);
   const groups: Array<{ key: string; title: string; hint: string; items: ToolSurfaceEntry[] }> = [
-    { key: 'agent', title: '主 Agent 一等工具', hint: '主 agent 直接调用的派发/查询能力（子 agent 就是工具）',
+    { key: 'agent', title: i18nT('admin_tools.k_4eb764dd'), hint: i18nT('admin_tools.k_4fb4137c'),
       items: entries.filter((e) => isAgent(e.name)) },
-    { key: 'domain', title: '领域工具', hint: '阶段内由模型调用（不是 HTTP 执行入口）',
+    { key: 'domain', title: i18nT('admin_tools.k_6553b517'), hint: i18nT('admin_tools.k_dce4f2b2'),
       items: entries.filter((e) => isDomain(e.name)) },
-    { key: 'other', title: '其余工具', hint: `档位：${tiers.join(' / ') || '—'}`,
+    { key: 'other', title: i18nT('admin_tools.k_0279a379'), hint: i18nT('admin_tools.k_9daa0a9a', { v0: tiers.join(' / ') || '—' }),
       items: entries.filter((e) => !isAgent(e.name) && !isDomain(e.name)) },
   ];
   return (
     <div className="space-y-4" data-testid="agent-surface">
       <p className="text-caption text-on-surface-variant">
-        这是 Kernel 真正暴露给主 agent 的工具面（只读快照）。此处
-        <strong className="text-on-surface">不提供执行按钮</strong>——
-        执行需要任务上下文，请走左侧执行器或由主 agent 调用。
-      </p>
+        {i18nT('admin_tools.k_c97ae38b')} <strong className="text-on-surface">{i18nT('admin_tools.k_43062bc7')}</strong>{i18nT('admin_tools.k_df4796d5')} </p>
       {groups.map((g) => (
         <section key={g.key} data-testid={`surface-group-${g.key}`} data-count={g.items.length}>
           <h4 className="mb-1 text-label-sm text-on-surface">{g.title}（{g.items.length}）</h4>
           <p className="mb-1.5 text-caption text-on-surface-variant/70">{g.hint}</p>
           {g.items.length === 0 ? (
-            <p className="text-caption text-on-surface-variant/60">（无）</p>
+            <p className="text-caption text-on-surface-variant/60">{i18nT('settingsPanels.k_6238bf9a')}</p>
           ) : (
             <ul className="space-y-1">
               {g.items.map((e) => (
@@ -328,7 +326,7 @@ function AgentSurfaceTab({ entries, tiers, records, loading, error }: {
                 >
                   <span className="font-mono text-on-surface">{e.name}</span>
                   <span className="font-mono text-on-surface-variant/70">tier={e.tier}</span>
-                  {!e.available && <span className="text-warning">不可用（依赖未就绪）</span>}
+                  {!e.available && <span className="text-warning">{i18nT('admin_tools.k_44cde02d')}</span>}
                   {e.cost_hint && <span className="text-on-surface-variant/60">{e.cost_hint}</span>}
                   {e.description && (
                     <span className="w-full text-on-surface-variant/70">{e.description}</span>
@@ -340,9 +338,9 @@ function AgentSurfaceTab({ entries, tiers, records, loading, error }: {
         </section>
       ))}
       <section data-testid="surface-records">
-        <h4 className="mb-1 text-label-sm text-on-surface">最近调用记录（{records.length}）</h4>
+        <h4 className="mb-1 text-label-sm text-on-surface">{i18nT('admin_tools.k_3d7dd2d7')}{records.length}）</h4>
         {records.length === 0 ? (
-          <p className="text-caption text-on-surface-variant/60">还没有调用记录。</p>
+          <p className="text-caption text-on-surface-variant/60">{i18nT('admin_tools.k_5b9d41f1')}</p>
         ) : (
           <ul className="space-y-0.5">
             {records.map((r, i) => (
@@ -376,15 +374,15 @@ function normalize(data: unknown): ToolItem[] {
 }
 
 const DEMO_TOOLS: ToolItem[] = [
-  { name: 'video_trim', description: '视频裁剪' }, { name: 'video_concat', description: '视频拼接' },
-  { name: 'video_speed', description: '变速播放' }, { name: 'audio_mix', description: '多轨混音' },
-  { name: 'scene_detect', description: '场景检测' }, { name: 'subtitle_burn', description: '字幕烧录' },
-  { name: 'whisper_transcribe', description: '语音转文字' }, { name: 'text_to_speech', description: '文字转语音' },
+  { name: 'video_trim', get description() { return i18nT('admin_tools.k_9b2a6720'); } }, { name: 'video_concat', get description() { return i18nT('admin_tools.k_8702a699'); } },
+  { name: 'video_speed', get description() { return i18nT('admin_tools.k_62a27cb9'); } }, { name: 'audio_mix', get description() { return i18nT('admin_tools.k_0658e276'); } },
+  { name: 'scene_detect', get description() { return i18nT('admin_tools.k_87989a2e'); } }, { name: 'subtitle_burn', get description() { return i18nT('admin_tools.k_8053df2a'); } },
+  { name: 'whisper_transcribe', get description() { return i18nT('admin_tools.k_9bee353f'); } }, { name: 'text_to_speech', get description() { return i18nT('admin_tools.k_c4383c67'); } },
 ];
 const DEMO_SKILLS: ToolItem[] = [
-  { name: 'auto_caption', description: '自动字幕（转写→拆分→同步）' },
-  { name: 'broll_matcher', description: 'B-roll 匹配' },
-  { name: 'voiceover_sync', description: '配音同步+闪避' },
-  { name: 'background_music', description: 'BGM 匹配' },
-  { name: 'silence_cut', description: '静音切除' },
+  { name: 'auto_caption', get description() { return i18nT('admin_tools.k_b0fc0d5a'); } },
+  { name: 'broll_matcher', get description() { return i18nT('admin_tools.k_2007a5c6'); } },
+  { name: 'voiceover_sync', get description() { return i18nT('admin_tools.k_84451478'); } },
+  { name: 'background_music', get description() { return i18nT('admin_tools.k_20ee8820'); } },
+  { name: 'silence_cut', get description() { return i18nT('admin_tools.k_929f4c5f'); } },
 ];

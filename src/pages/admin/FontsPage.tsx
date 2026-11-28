@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import { fontApi } from '@/services/api';
 import { Badge } from '@/components/ui';
@@ -20,6 +22,7 @@ const SAMPLES = ['帧艺 ClipWright 让创作更自由', 'The quick brown fox ju
  * can judge CJK/Latin coverage before assigning it as the editor default.
  */
 export function FontsPage() {
+  useTranslation();
   const [fonts, setFonts] = useState<FontItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [sample, setSample] = useState(SAMPLES[0]);
@@ -43,7 +46,7 @@ export function FontsPage() {
           setDemo(true);
         } else {
           setFonts([]);
-          setLoadError('字体列表加载失败（后端不可达）；可在设置里开启演示回退。');
+          setLoadError(i18nT('admin_fonts.k_8720a991'));
         }
       } finally {
         if (alive) setLoading(false);
@@ -54,8 +57,8 @@ export function FontsPage() {
 
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Appearance / Fonts" title="字体配置"
-        desc="预览引擎渲染视频内文字时使用的字体。选择默认字体前，可实时预览样张。" />
+      <ConsoleHeading kicker="Appearance / Fonts" title={i18nT('nav.consoleFonts')}
+        desc={i18nT('admin_fonts.k_a0e88fe8')} />
 
       {/* type tester controls */}
       <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-4 mb-6 max-w-[820px]">
@@ -64,7 +67,7 @@ export function FontsPage() {
             className="flex-1 min-w-[240px] bg-surface rounded-cw-sm px-3 py-2 text-body-sm text-on-surface
               outline-none border border-outline-variant/30 focus:border-primary" />
           <div className="flex items-center gap-2">
-            <span className="text-label text-on-surface-variant">字号</span>
+            <span className="text-label text-on-surface-variant">{i18nT('admin_fonts.k_576ccdb1')}</span>
             <input type="range" min={14} max={56} value={size} onChange={(e) => setSize(Number(e.target.value))}
               className="accent-primary cursor-pointer w-32" />
             <span className="font-mono text-caption text-primary w-10">{size}px</span>
@@ -75,8 +78,7 @@ export function FontsPage() {
       {/* specimen list */}
       {demo && (
         <div className="mb-3 max-w-[820px] bg-warning/10 border border-warning/30 rounded-cw-sm px-3.5 py-2 text-label-sm text-warning">
-          以下是演示字体清单（后端不可达），可在设置中关闭演示回退。
-        </div>
+          {i18nT('admin_fonts.k_41bcd57b')} </div>
       )}
       {loadError && (
         <div className="mb-3 max-w-[820px] bg-error/10 border border-error/30 rounded-cw-sm px-3.5 py-2 text-label-sm text-error">
@@ -98,19 +100,18 @@ export function FontsPage() {
                   <span className="font-mono text-body-sm font-semibold text-on-surface">{f.family}</span>
                   <span className="font-mono text-caption text-on-surface-variant">{f.style}</span>
                   <Badge variant={f.source === 'system' ? 'default' : f.source === 'backend' ? 'info' : 'warning'}>
-                    {f.source === 'system' ? '系统' : f.source === 'backend' ? '后端' : 'Web'}
+                    {f.source === 'system' ? i18nT('nav.groupSystem') : f.source === 'backend' ? i18nT('admin_fonts.k_6638008e') : 'Web'}
                   </Badge>
                   {f.supportsCjk && <Badge variant="success">CJK</Badge>}
                   {isDefault && (
                     <span className="ml-auto flex items-center gap-1 text-label-sm text-primary">
-                      <Check className="w-3.5 h-3.5" /> 默认
-                    </span>
+                      <Check className="w-3.5 h-3.5" /> {i18nT('admin_fonts.k_c8d09cf9')} </span>
                   )}
                 </div>
                 {/* live specimen */}
                 <p className="text-on-surface leading-snug truncate transition-all duration-short3"
                   style={{ fontFamily: `'${f.family}', 'Noto Sans SC', sans-serif`, fontSize: `${size}px`, fontWeight: f.style === 'Bold' ? 700 : 400 }}>
-                  {sample || '输入预览文字…'}
+                  {sample || i18nT('admin_fonts.k_cf53da1d')}
                 </p>
               </button>
             );

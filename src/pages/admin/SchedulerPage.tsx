@@ -8,6 +8,8 @@
  * 3. 时区/触发时间以后端 `next_run_at` 为准，前端不推断（只做 HH:MM 与间隔的格式校验）。
  */
 import { useCallback, useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import { Button } from '@/components/ui';
 import { schedulerApi, type ScheduleRecord } from '@/services/api/scheduler';
@@ -28,6 +30,7 @@ function isValidHhmm(v: string): boolean {
 }
 
 export function SchedulerPage() {
+  useTranslation();
   const [items, setItems] = useState<ScheduleRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +49,7 @@ export function SchedulerPage() {
     try {
       setItems(await schedulerApi.list());
     } catch (e) {
-      setError((e as Error)?.message || '加载定时任务失败');
+      setError((e as Error)?.message || i18nT('admin_scheduler.k_cb7afccd'));
       setItems([]);
     } finally {
       setLoading(false);
@@ -58,20 +61,20 @@ export function SchedulerPage() {
   const create = async () => {
     setFormErr(null);
     if (!name.trim()) {
-      setFormErr('请填写任务名');
+      setFormErr(i18nT('admin_scheduler.k_cc676854'));
       return;
     }
     const interval = Number(intervalSec || 0);
     if (intervalSec && (!Number.isFinite(interval) || interval < 0)) {
-      setFormErr('间隔秒必须是非负数字');
+      setFormErr(i18nT('admin_scheduler.k_382022b4'));
       return;
     }
     if (dailyHhmm && !isValidHhmm(dailyHhmm)) {
-      setFormErr('每日时刻格式应为 HH:MM（00:00–23:59）');
+      setFormErr(i18nT('admin_scheduler.k_5fc6051b'));
       return;
     }
     if (!interval && !dailyHhmm) {
-      setFormErr('间隔秒与每日时刻至少填一个');
+      setFormErr(i18nT('admin_scheduler.k_56010a63'));
       return;
     }
     setCreating(true);
@@ -84,11 +87,11 @@ export function SchedulerPage() {
       setName('');
       setIntervalSec('');
       setDailyHhmm('');
-      setNote('已创建定时任务');
+      setNote(i18nT('admin_scheduler.k_e240f67a'));
       await load();
     } catch (e) {
       const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-        ?? (e as Error)?.message ?? '创建失败';
+        ?? (e as Error)?.message ?? i18nT('admin_scheduler.k_deb39901');
       setFormErr(String(detail));
     } finally {
       setCreating(false);
@@ -101,35 +104,35 @@ export function SchedulerPage() {
       await schedulerApi.toggle(s.schedule_id, !s.active);
       await load();
     } catch (e) {
-      setError((e as Error)?.message || '切换失败');
+      setError((e as Error)?.message || i18nT('admin_scheduler.k_9e2fdc4f'));
     } finally {
       setBusyId('');
     }
   };
 
   const remove = async (s: ScheduleRecord) => {
-    if (!window.confirm(`删除定时任务「${s.name}」？此操作不可撤销。`)) return;
+    if (!window.confirm(i18nT('admin_scheduler.k_31ae7927', { v0: s.name }))) return;
     setBusyId(s.schedule_id);
     try {
       await schedulerApi.remove(s.schedule_id);
-      setNote(`已删除「${s.name}」`);
+      setNote(i18nT('admin_scheduler.k_45b52a71', { v0: s.name }));
       await load();
     } catch (e) {
-      setError((e as Error)?.message || '删除失败');
+      setError((e as Error)?.message || i18nT('persona.k_72250c59'));
     } finally {
       setBusyId('');
     }
   };
 
   const tick = async () => {
-    if (!window.confirm('立即扫描一次到期任务？到期的任务会被真的派发（可能产生费用）。')) return;
+    if (!window.confirm(i18nT('admin_scheduler.k_563d6ee6'))) return;
     setBusyId('tick');
     try {
       const res = await schedulerApi.tick();
-      setNote(`已触发：${res.fired} 个任务${res.schedules.length ? `（${res.schedules.join('、')}）` : ''}`);
+      setNote(i18nT('admin_scheduler.k_f7eab585', { v0: res.fired, v1: res.schedules.length ? `（${res.schedules.join('、')}）` : '' }));
       await load();
     } catch (e) {
-      setError((e as Error)?.message || '触发失败');
+      setError((e as Error)?.message || i18nT('admin_scheduler.k_231bf4de'));
     } finally {
       setBusyId('');
     }
@@ -140,18 +143,16 @@ export function SchedulerPage() {
       <div className="flex items-start justify-between gap-4">
         <ConsoleHeading
           kicker="Ops / Scheduler"
-          title="定时调度"
-          desc="按间隔或每日时刻自动派发任务。触发与删除都是不可撤销动作，均需二次确认；触发时间以后端返回的「下次触发」为准。"
+          title={i18nT('nav.consoleScheduler')}
+          desc={i18nT('admin_scheduler.k_1c59aac3')}
         />
         <div className="flex items-center gap-2 shrink-0">
           <Button size="sm" variant="outline" onClick={() => void tick()} disabled={busyId === 'tick'}>
             {busyId === 'tick' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlayCircle className="w-3.5 h-3.5" />}
-            立即触发一次
-          </Button>
+            {i18nT('admin_scheduler.k_e3505a52')} </Button>
           <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}>
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-            刷新
-          </Button>
+            {i18nT('common.refresh')} </Button>
         </div>
       </div>
 
@@ -160,37 +161,34 @@ export function SchedulerPage() {
         <div className="mb-3 flex items-center justify-between rounded-cw-md border border-error/30 bg-error/10 px-3 py-2">
           <span className="text-label-sm text-error" data-testid="scheduler-error">{error}</span>
           <button type="button" className="text-label-sm text-error hover:opacity-80 cursor-pointer" onClick={() => void load()}>
-            重试
-          </button>
+            {i18nT('common.retry')} </button>
         </div>
       )}
 
       <section className="mb-5 max-w-[900px] rounded-cw-md border border-outline-variant/30 bg-surface-container p-4">
-        <h3 className="mb-2 text-label-sm text-on-surface">新建定时任务</h3>
+        <h3 className="mb-2 text-label-sm text-on-surface">{i18nT('admin_scheduler.k_07ba3da7')}</h3>
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex-1 min-w-[180px]">
-            <span className="mb-1 block text-caption text-on-surface-variant">任务名</span>
+            <span className="mb-1 block text-caption text-on-surface-variant">{i18nT('admin_scheduler.k_c8d6eeaa')}</span>
             <input className={INPUT} data-testid="schedule-name" value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label className="w-32">
-            <span className="mb-1 block text-caption text-on-surface-variant">间隔秒</span>
+            <span className="mb-1 block text-caption text-on-surface-variant">{i18nT('admin_scheduler.k_25af36bb')}</span>
             <input className={INPUT} data-testid="schedule-interval" value={intervalSec}
-              inputMode="numeric" onChange={(e) => setIntervalSec(e.target.value)} placeholder="如 3600" />
+              inputMode="numeric" onChange={(e) => setIntervalSec(e.target.value)} placeholder={i18nT('admin_scheduler.k_cd08c44e')} />
           </label>
           <label className="w-32">
-            <span className="mb-1 block text-caption text-on-surface-variant">每日时刻</span>
+            <span className="mb-1 block text-caption text-on-surface-variant">{i18nT('admin_scheduler.k_dff912bb')}</span>
             <input className={INPUT} data-testid="schedule-hhmm" value={dailyHhmm}
               onChange={(e) => setDailyHhmm(e.target.value)} placeholder="HH:MM" />
           </label>
           <Button size="sm" onClick={() => void create()} disabled={creating}>
             {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-            创建
-          </Button>
+            {i18nT('admin_learning.k_fcbd0932')} </Button>
         </div>
         {formErr && <p className="mt-2 text-caption text-error" data-testid="schedule-form-err">{formErr}</p>}
         <p className="mt-2 text-caption text-on-surface-variant/60">
-          间隔秒与每日时刻至少填一个；两个都填时以后端调度规则为准。
-        </p>
+          {i18nT('admin_scheduler.k_29352a56')} </p>
       </section>
 
       <section className="max-w-[900px]">
@@ -202,8 +200,7 @@ export function SchedulerPage() {
           </div>
         ) : items.length === 0 ? (
           <p className="text-caption text-on-surface-variant" data-testid="scheduler-empty">
-            还没有定时任务。填好上面表单点「创建」即可。
-          </p>
+            {i18nT('admin_scheduler.k_9f9388fb')} </p>
         ) : (
           <ul className="space-y-1.5" data-testid="scheduler-list">
             {items.map((s) => (
@@ -218,24 +215,24 @@ export function SchedulerPage() {
               >
                 <span className="font-mono text-on-surface">{s.name}</span>
                 <span className="text-on-surface-variant/70">
-                  {s.interval_sec > 0 ? `每 ${s.interval_sec}s` : ''}
+                  {s.interval_sec > 0 ? i18nT('admin_scheduler.k_83edd068', { v0: s.interval_sec }) : ''}
                   {s.interval_sec > 0 && s.daily_hhmm ? ' · ' : ''}
-                  {s.daily_hhmm ? `每日 ${s.daily_hhmm}` : ''}
+                  {s.daily_hhmm ? i18nT('admin_scheduler.k_dfe167e3', { v0: s.daily_hhmm }) : ''}
                 </span>
                 <span className="flex items-center gap-1 text-on-surface-variant/70">
                   <Clock className="w-3 h-3" />
-                  {s.next_run_at ? `下次 ${s.next_run_at.replace('T', ' ').slice(0, 16)}` : '未排期'}
-                  {s.last_run_at ? ` · 上次 ${s.last_run_at.replace('T', ' ').slice(0, 16)}` : ''}
+                  {s.next_run_at ? i18nT('admin_scheduler.k_1767b89b', { v0: s.next_run_at.replace('T', ' ').slice(0, 16) }) : i18nT('admin_scheduler.k_74489cc2')}
+                  {s.last_run_at ? i18nT('admin_scheduler.k_feebdcb3', { v0: s.last_run_at.replace('T', ' ').slice(0, 16) }) : ''}
                 </span>
                 <span className={s.active ? 'text-primary' : 'text-on-surface-variant/60'}>
-                  {s.active ? '运行中' : '已停用'}
+                  {s.active ? i18nT('admin_pipelineAdmin.k_59424970') : i18nT('admin_scheduler.k_6c7dcbb7')}
                 </span>
                 <span className="ml-auto flex items-center gap-1">
                   <Button size="sm" variant="outline" disabled={busyId === s.schedule_id}
                     onClick={() => void toggle(s)}>
-                    {s.active ? '停用' : '启用'}
+                    {s.active ? i18nT('admin_scheduler.k_d989e551') : i18nT('admin_scheduler.k_d4e9ca3d')}
                   </Button>
-                  <Button size="sm" variant="ghost" aria-label={`删除定时任务 ${s.name}`}
+                  <Button size="sm" variant="ghost" aria-label={i18nT('admin_scheduler.k_9ed77ad8', { v0: s.name })}
                     disabled={busyId === s.schedule_id} onClick={() => void remove(s)}>
                     <Trash2 className="w-3.5 h-3.5" />
                   </Button>

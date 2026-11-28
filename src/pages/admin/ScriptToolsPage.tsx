@@ -9,6 +9,8 @@
  * - 明确标注这是"旧 pipeline 侧的兼容能力"，新创作主路径仍是「新建制作 → 需求确认 → 主 Agent」。
  */
 import { useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import { Button } from '@/components/ui';
 import { pipelineApi } from '@/services/api';
@@ -18,15 +20,16 @@ import { Loader2, Wand2, Copy } from 'lucide-react';
 type Mode = 'rewrite' | 'expand' | 'summarize';
 
 const MODES: Array<{ key: Mode; label: string; hint: string }> = [
-  { key: 'rewrite', label: '改写', hint: '换个说法，意思不变' },
-  { key: 'expand', label: '扩写', hint: '把要点展开成完整口播' },
-  { key: 'summarize', label: '缩写', hint: '压成更短的版本' },
+  { key: 'rewrite', get label() { return i18nT('admin_scriptTools.k_3e0b21d3'); }, get hint() { return i18nT('admin_scriptTools.k_b2d24e20'); } },
+  { key: 'expand', get label() { return i18nT('admin_scriptTools.k_e5911d2a'); }, get hint() { return i18nT('admin_scriptTools.k_a8a115ad'); } },
+  { key: 'summarize', get label() { return i18nT('admin_scriptTools.k_5c94b71e'); }, get hint() { return i18nT('admin_scriptTools.k_a7ba871a'); } },
 ];
 
 const INPUT = 'w-full bg-surface rounded-cw-sm px-3 py-2 font-mono text-body-sm text-on-surface '
   + 'outline-none border border-outline-variant/30 focus:border-primary';
 
 export function ScriptToolsPage() {
+  useTranslation();
   const [mode, setMode] = useState<Mode>('rewrite');
   const [text, setText] = useState('');
   const [style, setStyle] = useState('');
@@ -38,7 +41,7 @@ export function ScriptToolsPage() {
 
   const run = async () => {
     if (!text.trim()) {
-      setError('请先粘贴原文稿');
+      setError(i18nT('admin_scriptTools.k_7ad856fa'));
       return;
     }
     setRunning(true);
@@ -55,11 +58,11 @@ export function ScriptToolsPage() {
       });
       setResult(res.result);
       if (res.fallback) {
-        setFallbackNote(res.note || 'LLM 不可用：后端原样返回了原文，未做任何处理');
+        setFallbackNote(res.note || i18nT('admin_scriptTools.k_eca870d7'));
       }
     } catch (e) {
       const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-        ?? (e instanceof Error ? e.message : '处理失败');
+        ?? (e instanceof Error ? e.message : i18nT('admin_scriptTools.k_763284f0'));
       setError(detail);
     } finally {
       setRunning(false);
@@ -70,14 +73,12 @@ export function ScriptToolsPage() {
     <ConsoleShell>
       <ConsoleHeading
         kicker="Tools / Script"
-        title="脚本工具"
-        desc="改写 / 扩写 / 缩写现有文稿。结果只在这里预览，不会自动写入时间线或启动任务。"
+        title={i18nT('nav.consoleScriptTools')}
+        desc={i18nT('admin_scriptTools.k_320366ad')}
       />
 
       <p className="mb-4 text-caption text-on-surface-variant">
-        这是旧 pipeline 侧的兼容能力（<code className="font-mono">POST /api/pipeline/script-tools</code>）。
-        新创作仍走「新建制作 → 需求确认 → 主 Agent 任务」。
-      </p>
+        {i18nT('admin_scriptTools.k_a89739b0')}<code className="font-mono">POST /api/pipeline/script-tools</code>{i18nT('admin_scriptTools.k_f5200e71')} </p>
 
       <div className="grid grid-cols-12 gap-5">
         <div className="col-span-12 lg:col-span-6 space-y-3">
@@ -101,13 +102,13 @@ export function ScriptToolsPage() {
             ))}
           </div>
           <label className="block">
-            <span className="mb-1 block text-label text-on-surface-variant">原文稿</span>
+            <span className="mb-1 block text-label text-on-surface-variant">{i18nT('admin_scriptTools.k_74308549')}</span>
             <textarea
               data-testid="script-input"
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={12}
-              placeholder="粘贴要处理的口播稿…"
+              placeholder={i18nT('admin_scriptTools.k_c2472926')}
               className={INPUT}
             />
           </label>
@@ -115,19 +116,19 @@ export function ScriptToolsPage() {
             <input
               value={style}
               onChange={(e) => setStyle(e.target.value)}
-              placeholder="风格要求（可选），如：更口语、更专业"
+              placeholder={i18nT('admin_scriptTools.k_de8283bc')}
               className={cn(INPUT, 'w-64')}
             />
             <input
               value={maxLength}
               onChange={(e) => setMaxLength(e.target.value)}
-              placeholder="目标字数（可选）"
+              placeholder={i18nT('admin_scriptTools.k_8f3e0863')}
               inputMode="numeric"
               className={cn(INPUT, 'w-40')}
             />
             <Button size="sm" onClick={() => void run()} disabled={running}>
               {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
-              {running ? '处理中…' : '开始处理'}
+              {running ? i18nT('admin_scriptTools.k_1cac8ac7') : i18nT('admin_scriptTools.k_ab2f669c')}
             </Button>
           </div>
           {error && <p className="text-caption text-error" data-testid="script-error">{error}</p>}
@@ -136,15 +137,14 @@ export function ScriptToolsPage() {
         <div className="col-span-12 lg:col-span-6">
           <div className="rounded-cw-md border border-outline-variant/30 bg-surface-container overflow-hidden">
             <div className="flex items-center gap-2 border-b border-outline-variant/20 bg-surface-container-high px-4 py-2.5">
-              <span className="text-label-sm text-on-surface">结果（只读预览）</span>
+              <span className="text-label-sm text-on-surface">{i18nT('admin_scriptTools.k_3bab646b')}</span>
               {result && (
                 <button
                   type="button"
                   className="ml-auto inline-flex items-center gap-1 text-caption text-on-surface-variant hover:text-on-surface cursor-pointer"
                   onClick={() => { void navigator.clipboard?.writeText(result); }}
                 >
-                  <Copy className="w-3 h-3" /> 复制
-                </button>
+                  <Copy className="w-3 h-3" /> {i18nT('admin_scriptTools.k_4edd1d00')} </button>
               )}
             </div>
             <div className="p-4">
@@ -159,7 +159,7 @@ export function ScriptToolsPage() {
                   {result}
                 </pre>
               ) : (
-                <p className="text-caption text-on-surface-variant/60">还没有结果。</p>
+                <p className="text-caption text-on-surface-variant/60">{i18nT('admin_scriptTools.k_7338d7ac')}</p>
               )}
             </div>
           </div>

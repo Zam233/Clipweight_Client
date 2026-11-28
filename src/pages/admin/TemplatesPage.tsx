@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import { templateApi, projectApi } from '@/services/api';
@@ -24,6 +26,7 @@ interface Template {
  * new project from the template timeline and opens it in the editor.
  */
 export function TemplatesPage() {
+  useTranslation();
   const navigate = useNavigate();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,7 +39,7 @@ export function TemplatesPage() {
       setTemplates(normalize(list));
       setNotice('');
     } catch {
-      setNotice('无法连接后端模板服务');
+      setNotice(i18nT('admin_templates.k_eee7a801'));
     }
   };
 
@@ -52,12 +55,12 @@ export function TemplatesPage() {
   const addNew = async () => {
     try {
       await templateApi.create({
-        name: '新模板',
+        name: i18nT('admin_templates.k_ce2141d7'),
         description: '',
       });
       await reload();
     } catch {
-      setNotice('新建失败：后端不可达');
+      setNotice(i18nT('admin_templates.k_a3a5ac12'));
     }
   };
 
@@ -66,7 +69,7 @@ export function TemplatesPage() {
       await templateApi.remove(id);
       setTemplates((ts) => ts.filter((t) => t.id !== id));
     } catch {
-      setNotice('删除失败：后端不可达');
+      setNotice(i18nT('persona.k_099503b7'));
     }
   };
 
@@ -76,12 +79,12 @@ export function TemplatesPage() {
     try {
       const result = await templateApi.apply(t.id);
       const project = await projectApi.create({
-        name: `${t.name} · 副本`,
+        name: i18nT('admin_templates.k_a2a285c3', { v0: t.name }),
         timeline: result.timeline as unknown as Timeline,
       });
       navigate({ to: '/editor/$projectId', params: { projectId: project.id } });
     } catch {
-      setNotice('应用模板失败：后端不可达');
+      setNotice(i18nT('admin_templates.k_6fa67b19'));
     } finally {
       setApplyingId(null);
     }
@@ -89,8 +92,8 @@ export function TemplatesPage() {
 
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Authoring / Templates" title="模板管理"
-        desc="时间线模板封装了可复用的轨道结构与节奏。应用模板会基于它创建一个新项目并进入编辑器。" />
+      <ConsoleHeading kicker="Authoring / Templates" title={i18nT('nav.consoleTemplates')}
+        desc={i18nT('admin_templates.k_b227f2dc')} />
 
       {notice && (
         <div className="bg-error/10 border border-error/30 rounded-cw-sm px-3.5 py-2 mb-4 max-w-[900px]">
@@ -100,7 +103,7 @@ export function TemplatesPage() {
 
       <div className="flex items-center justify-between mb-5 max-w-[900px]">
         <p className="font-mono text-caption text-on-surface-variant">{templates.length} TEMPLATES</p>
-        <Button size="sm" onClick={addNew}><Plus className="w-3.5 h-3.5" /> 新建模板</Button>
+        <Button size="sm" onClick={addNew}><Plus className="w-3.5 h-3.5" /> {i18nT('admin_templates.k_a38a511b')}</Button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-[900px]">
@@ -109,7 +112,7 @@ export function TemplatesPage() {
         ) : templates.length === 0 ? (
           <div className="col-span-2 bg-surface-container border border-dashed border-outline-variant/40 rounded-cw-md p-10 text-center">
             <LayoutTemplate className="w-7 h-7 text-on-surface-variant/40 mx-auto mb-2" />
-            <p className="text-body-sm text-on-surface-variant">暂无模板</p>
+            <p className="text-body-sm text-on-surface-variant">{i18nT('admin_templates.k_71fdd5ff')}</p>
           </div>
         ) : (
           templates.map((t) => (
@@ -140,7 +143,7 @@ export function TemplatesPage() {
                   <p className="text-caption text-on-surface-variant leading-relaxed mb-2">{t.description}</p>
                 )}
                 <div className="flex items-center gap-4 font-mono text-caption text-on-surface-variant">
-                  <span className="flex items-center gap-1"><Layers className="w-3 h-3" /> {t.trackCount} 轨</span>
+                  <span className="flex items-center gap-1"><Layers className="w-3 h-3" /> {t.trackCount} {i18nT('projects.k_b036ea49')}</span>
                   <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {t.durationSec.toFixed(1)}s</span>
                 </div>
                 {t.tags.length > 0 && (
@@ -156,7 +159,7 @@ export function TemplatesPage() {
 
               <div className="px-4 pb-4">
                 <Button size="sm" variant="outline" className="w-full" onClick={() => apply(t)} disabled={applyingId === t.id}>
-                  <Play className="w-3.5 h-3.5" /> {applyingId === t.id ? '应用中…' : '应用为新项目'}
+                  <Play className="w-3.5 h-3.5" /> {applyingId === t.id ? i18nT('admin_templates.k_d443ceb5') : i18nT('admin_templates.k_e709b160')}
                 </Button>
               </div>
             </div>
@@ -173,7 +176,7 @@ function normalize(data: unknown): Template[] {
       const o = d as Record<string, unknown>;
       return {
         id: String(o.template_id ?? o.id ?? `tpl_${i}`),
-        name: String(o.name ?? '模板'),
+        name: String(o.name ?? i18nT('admin_templates.k_06d0f38d')),
         description: String(o.description ?? ''),
         category: String(o.category ?? ''),
         tags: Array.isArray(o.tags) ? (o.tags as unknown[]).map(String) : [],
