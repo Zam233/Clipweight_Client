@@ -110,3 +110,12 @@ describe('KeybindingEngine browser-reserved combos', () => {
     expect(evt.defaultPrevented).toBe(true);
   });
 });
+
+describe('M3 defaultBindings 冷启动可见性', () => {
+  it('未注册编辑器 handler 时 listAllWithDefaults 仍返回完整默认快捷键表', () => {
+    const engine = new KeybindingEngine();
+    const list = engine.listAllWithDefaults();
+    expect(list.length).toBeGreaterThan(20);
+    expect(list.some((b) => b.id === 'play' && b.combo === 'space')).toBe(true);
+  });
+});

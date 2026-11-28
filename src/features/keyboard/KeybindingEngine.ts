@@ -9,6 +9,7 @@
  * （用户覆盖优先，否则用注册时的默认 combo）。
  */
 import { useKeybindingStore } from './keybindingStore';
+import { DEFAULT_KEYBINDINGS, type KeybindingMeta } from './defaultBindings';
 
 export interface KeyBinding {
   id: string;
@@ -87,13 +88,33 @@ export class KeybindingEngine {
   }
 
   /** 生效 combo：用户覆盖（C4）优先，否则注册默认值。 */
-  effectiveCombo(binding: KeyBinding): string {
+  effectiveCombo(binding: Pick<KeyBinding, 'id' | 'combo'>): string {
     return useKeybindingStore.getState().getCombo(binding.id, binding.combo);
   }
 
   /** All registered bindings (for the cheat sheet). */
   list(): KeyBinding[] {
     return [...this.bindings];
+  }
+
+  /**
+   * 合并默认快捷键元数据表与当前运行时动态注册项（含插件快捷键）：
+   * 设置页冷启动未打开编辑器时也能浏览、搜索与自定义全部快捷键。
+   */
+  listAllWithDefaults(): KeybindingMeta[] {
+    const map = new Map<string, KeybindingMeta>();
+    for (const item of DEFAULT_KEYBINDINGS) {
+      map.set(item.id, item);
+    }
+    for (const active of this.bindings) {
+      map.set(active.id, {
+        id: active.id,
+        combo: active.combo,
+        label: active.label,
+        category: active.category,
+      });
+    }
+    return Array.from(map.values());
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
