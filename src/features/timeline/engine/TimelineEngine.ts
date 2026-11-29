@@ -10,6 +10,8 @@ import { useTimelineStore } from '@/stores/timelineStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { usePreviewStore } from '@/stores/previewStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useAgentStore } from '@/stores/agentStore';
+import { computeTimelineDiff, type TimelineDiff } from '@/features/agent/timelineDiff';
 import { normalizeClipKind } from '@/lib/utils';
 import { useHistoryStore } from '@/stores/historyStore';
 import {
@@ -20,7 +22,7 @@ import {
 import {
   drawBackground, drawTrackLanes, drawRuler, drawTrackHeaders,
   drawClip, drawPlayhead, drawMarkers, drawMotionSpecMarkers, drawSnapGuide, drawMarquee, drawEmptyState,
-  drawHorizontalScrollbar,
+  drawHorizontalScrollbar, drawTimelineDiffOverlay,
 } from './renderers';
 import { collectSnapTargets, applySnap } from './snap';
 import { clamp } from '@/lib/utils';
@@ -71,6 +73,7 @@ export class TimelineEngine {
   private dragAnchorTrackId = '';
   private _keyHandler: ((e: KeyboardEvent) => void) | null = null;
   private _keyUnsubs: (() => void)[] | null = null;
+  private diffCache: { cur: unknown; agent: unknown; diff: TimelineDiff } | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -165,6 +168,9 @@ export class TimelineEngine {
     this.unsubscribers.push(useSelectionStore.subscribe(mark));
     this.unsubscribers.push(usePreviewStore.subscribe(mark));
     this.unsubscribers.push(useSettingsStore.subscribe(mark));
+    this.unsubscribers.push(useAgentStore.subscribe((s, prev) => {
+      if (s.agentTimeline !== prev.agentTimeline) mark();
+    }));
     this.unsubscribers.push(mediaManager.onChange(mark));
   }
 
@@ -264,6 +270,21 @@ export class TimelineEngine {
           }
         }
       }
+    }
+
+    // D3: 非遮挡 AI 提案差异外框高亮（新增绿 / 修改琥珀 / 删除红）
+    const agentTimeline = useAgentStore.getState().agentTimeline;
+    if (agentTimeline && tracks.length > 0) {
+      if (!this.diffCache || this.diffCache.cur !== timeline || this.diffCache.agent !== agentTimeline) {
+        this.diffCache = {
+          cur: timeline,
+          agent: agentTimeline,
+          diff: computeTimelineDiff(timeline, agentTimeline),
+        };
+      }
+      drawTimelineDiffOverlay(ctx, L, tracks, this.diffCache.diff);
+    } else {
+      this.diffCache = null;
     }
 
     if (this.drag.snapX !== null) drawSnapGuide(ctx, L, this.drag.snapX);

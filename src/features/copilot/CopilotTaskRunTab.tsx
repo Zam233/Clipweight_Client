@@ -27,10 +27,20 @@ import type { TaskEvent } from '@/types/task';
 import { supervisorApi } from '@/services/api';
 import { ThinkingDisclosure } from './ThinkingDisclosure';
 import { RunningSubagents } from './RunningSubagents';
+import { LiveStreamBanner } from './LiveStreamBanner';
+import { CopilotSimpleRunView } from './CopilotSimpleRunView';
+import { useCopilotStore } from '@/stores/copilotStore';
+import { useProjectStore } from '@/stores/projectStore';
 import { ExecPermissionDialog } from '@/features/supervisor/ExecPermissionDialog';
 import type { PendingExecApproval } from '@/types/supervisor';
 
-function StageRows({ events }: { events: ReturnType<typeof useTaskStore.getState>['events'] }) {
+function StageRows({
+  events,
+  onOpenStage,
+}: {
+  events: ReturnType<typeof useTaskStore.getState>['events'];
+  onOpenStage?: (stage: string) => void;
+}) {
   useTranslation();
   const stages = React.useMemo(() => {
     const map = new Map<string, { stage: string; status: string; summary?: string; cost?: number }>();
@@ -53,7 +63,18 @@ function StageRows({ events }: { events: ReturnType<typeof useTaskStore.getState
       <ul className="space-y-1">
         {stages.map((s) => (
           <li key={s.stage} className="flex items-baseline gap-2 text-caption">
-            <span className="w-20 shrink-0 text-on-surface-variant">{s.stage}</span>
+            {onOpenStage ? (
+              <button
+                type="button"
+                data-open-stage={s.stage}
+                onClick={() => onOpenStage(s.stage)}
+                className="w-20 shrink-0 text-left text-on-surface-variant hover:text-primary hover:underline cursor-pointer"
+              >
+                {s.stage}
+              </button>
+            ) : (
+              <span className="w-20 shrink-0 text-on-surface-variant">{s.stage}</span>
+            )}
             <span className="shrink-0 text-primary">{s.status}</span>
             <span className="truncate text-on-surface-variant/80">{s.summary || ''}</span>
           </li>
@@ -219,6 +240,7 @@ function ModelTurnRows({ events }: { events: Ev }) {
 export function pairToolCalls(events: Ev) {
   const callsBySeq = new Map<number, { tool: string; args?: unknown }>();
   const pendingByName = new Map<string, number[]>();
+  const matchedSeqs = new Set<number>();
   const rows: {
     seq: number;
     tool: string;
@@ -257,6 +279,7 @@ export function pairToolCalls(events: Ev) {
       if (idx >= 0) queue.splice(idx, 1);
     }
     if (callSeq === undefined) continue;
+    matchedSeqs.add(callSeq);
     rows.push({
       seq: callSeq,
       tool: (callsBySeq.get(callSeq)?.tool || tool),
@@ -266,6 +289,17 @@ export function pairToolCalls(events: Ev) {
       paired,
     });
   }
+  // WP-1.4：尚未收到 tool_result 的进行中 tool_call 立刻以 running 展示，避免黑箱等待
+  for (const [seq, info] of callsBySeq) {
+    if (matchedSeqs.has(seq)) continue;
+    rows.push({
+      seq,
+      tool: info.tool,
+      status: 'running',
+      paired: 'causation',
+    });
+  }
+  rows.sort((a, b) => a.seq - b.seq);
   return rows;
 }
 
@@ -374,7 +408,12 @@ type OriginFilter = 'all' | 'main' | 'subagent' | 'skill';
 /** 首屏行数；之后每次「加载更多」翻倍——不截断，但也不把上千行一次塞进 DOM。 */
 const CALLS_PAGE = 60;
 
-function ToolCallRows({ events }: { events: Ev }) {
+function _isToolOk(status: string): boolean {
+  const s = (status || '').toLowerCase();
+  return s === '' || s === 'ok' || s === 'success' || s === 'dry_run' || s === 'running';
+}
+
+function ToolCallRows({ events, onInspectSeq }: { events: Ev; onInspectSeq?: (seq: number) => void }) {
   useTranslation();
   const all = React.useMemo(() => mergeCallRows(events), [events]);
   const [filter, setFilter] = React.useState<OriginFilter>('all');
@@ -384,7 +423,7 @@ function ToolCallRows({ events }: { events: Ev }) {
     main: all.filter((r) => r.origin === 'main').length,
     subagent: all.filter((r) => r.origin === 'subagent').length,
     skill: all.filter((r) => r.origin === 'skill').length,
-    failed: all.filter((r) => r.status && r.status !== 'ok').length,
+    failed: all.filter((r) => r.status && !_isToolOk(r.status)).length,
   }), [all]);
 
   const rows = React.useMemo(
@@ -438,11 +477,15 @@ function ToolCallRows({ events }: { events: Ev }) {
           return (
           <li
             key={r.key}
-            className="flex items-baseline gap-2 text-caption"
+            className={cn(
+              'flex items-baseline gap-2 text-caption',
+              onInspectSeq && 'cursor-pointer rounded-cw-xs hover:bg-surface-container/60',
+            )}
             data-paired={r.paired}
             data-origin={r.origin}
             data-kind={r.kind || ''}
             data-source={r.source}
+            onClick={onInspectSeq ? () => onInspectSeq(r.seq) : undefined}
           >
             <span className="w-10 shrink-0 text-on-surface-variant/60" data-origin-tag={r.origin}>
               {r.origin === 'skill' ? i18nT('feat_copilot.k_53da139b') : r.origin === 'subagent' ? i18nT('feat_copilot.k_219e08c9') : i18nT('feat_copilot.k_fbf71355')}
@@ -458,7 +501,13 @@ function ToolCallRows({ events }: { events: Ev }) {
               </span>
             )}
             <span
-              className={r.status === 'ok' ? 'shrink-0 text-primary' : 'shrink-0 text-error'}
+              className={
+                r.status === 'ok' || r.status === 'success' || r.status === 'running'
+                  ? 'shrink-0 text-primary'
+                  : r.status === 'dry_run'
+                    ? 'shrink-0 text-on-surface-variant'
+                    : 'shrink-0 text-error'
+              }
               data-tool-status={r.status}
             >
               {r.status || '—'}
@@ -751,6 +800,11 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
   const loadEarlierEvents = useTaskStore((s) => s.loadEarlierEvents);
   const busy = useTaskStore((s) => s.loading);
   const error = useTaskStore((s) => s.error);
+  const injectedText = useTaskStore((s) => s.injectedText);
+  const streamLink = useTaskStore((s) => s.streamLink ?? 'idle');
+  const streamRetryCount = useTaskStore((s) => s.streamRetryCount ?? 0);
+  const streamError = useTaskStore((s) => s.streamError ?? '');
+  const reconnectStream = useTaskStore((s) => s.reconnectStream);
   const start = useTaskStore((s) => s.start);
   const replan = useTaskStore((s) => s.replan);
   const pause = useTaskStore((s) => s.pause);
@@ -777,17 +831,40 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
    * - 事件流：分区行 + 原始事件，点任一条 → 右侧详情（旧「执行日志」的能力并入这里）；
    * - 日志：Agent 结构化日志（LogPanel 原样搬进来，撤掉独立标签后功能不能丢）。
    */
-  const [view, setView] = React.useState<'flow' | 'log'>('flow');
+  const [view, setView] = React.useState<'flow' | 'simple' | 'log'>('flow');
   const [selectedSeq, setSelectedSeq] = React.useState<number | null>(null);
+  const allCalls = React.useMemo(() => mergeCallRows(events), [events]);
   const selectedEvent = React.useMemo(
     () => events.find((e) => e.seq === selectedSeq) ?? null,
     [events, selectedSeq],
   );
   // 默认选中最后一条（跟"当前正在发生什么"对齐）；用户点了别的就不再抢焦点
   const touched = React.useRef(false);
+  React.useEffect(() => {
+    touched.current = false;
+    setSelectedSeq(null);
+  }, [effectiveTaskId]);
   const onSelect = React.useCallback((e: TaskEvent) => {
     touched.current = true;
     setSelectedSeq(e.seq);
+  }, []);
+  const onInspectSeq = React.useCallback((seq: number) => {
+    const match = events.find((e) => e.seq === seq);
+    if (match) {
+      touched.current = true;
+      setSelectedSeq(match.seq);
+      setView('flow');
+    }
+  }, [events]);
+  const onOpenStage = React.useCallback((stage: string) => {
+    const projectId = useProjectStore.getState().projectId || useCopilotStore.getState().projectId || '';
+    useCopilotStore.getState().openTab({
+      id: `stage:${stage}`,
+      kind: 'stage',
+      title: stage,
+      closable: true,
+      payload: { projectId, stage },
+    });
   }, []);
   React.useEffect(() => {
     if (touched.current || selectedSeq !== null) return;
@@ -824,6 +901,13 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="task-run-tab">
+      <LiveStreamBanner
+        link={streamLink}
+        running={!terminal && Boolean(effectiveTaskId)}
+        retryCount={streamRetryCount}
+        error={streamError}
+        onReconnect={reconnectStream ? () => reconnectStream() : undefined}
+      />
       <div className="border-b border-outline-variant/20 px-3 py-2">
         <div className="mb-1 flex items-center justify-between text-caption text-on-surface-variant/70">
           <span data-testid="task-trace-heading">{i18nT('feat_copilot.k_d5abe735')}</span>
@@ -834,6 +918,7 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
         <TaskToolbar
           status={status}
           busy={busy}
+          injectedText={injectedText}
           onPause={() => void pause(effectiveTaskId)}
           onResume={() => void resume(effectiveTaskId)}
           onCancel={() => void cancel(effectiveTaskId)}
@@ -881,7 +966,7 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
       {/* 视图切换：事件流（可点开详情）/ 日志（旧「执行日志」的内容） */}
       <div className="flex shrink-0 items-center gap-1 border-b border-outline-variant/20 px-3 py-1"
         data-testid="trace-view-switch">
-        {([['flow', i18nT('residual.tabEventFlow')], ['log', i18nT('residual.tabLog')]] as const).map(([key, label]) => (
+        {([['flow', i18nT('residual.tabEventFlow')], ['simple', i18nT('feat_copilot.tabSimple')], ['log', i18nT('residual.tabLog')]] as const).map(([key, label]) => (
           <button
             key={key}
             type="button"
@@ -906,6 +991,18 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
         <div className="min-h-[420px] flex-1 overflow-auto" data-testid="trace-log-view">
           <LogPanel />
         </div>
+      ) : view === 'simple' ? (
+        <div className="min-h-[320px] flex-1 overflow-auto" data-testid="trace-simple-view">
+          <ApprovalRows events={events} taskId={effectiveTaskId} />
+          <TaskQuestionCard taskId={effectiveTaskId} events={events} />
+          <CopilotSimpleRunView
+            events={events}
+            calls={allCalls}
+            onOpenStage={onOpenStage}
+            onInspectEvent={onInspectSeq}
+          />
+          <TaskArtifacts taskId={effectiveTaskId} enabled={terminal} />
+        </div>
       ) : (
         <div
           ref={flowRef}
@@ -925,9 +1022,9 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
               {i18nT('feat_copilot.k_f3544f8d')} <span className="ml-2 text-caption text-on-surface-variant/70">
                 {i18nT('feat_copilot.k_67df1c2f')} </span>
             </p>
-            <StageRows events={events} />
+            <StageRows events={events} onOpenStage={onOpenStage} />
             <ModelTurnRows events={events} />
-            <ToolCallRows events={events} />
+            <ToolCallRows events={events} onInspectSeq={onInspectSeq} />
             <ApprovalRows events={events} taskId={effectiveTaskId} />
             <DegradationRows events={events} />
 

@@ -2588,7 +2588,9 @@
     "k_8257345a": "已为你生成创意简报，请审阅后确认。",
     "modeSelectionEdit": "选区编辑",
     "modeNormalChat": "普通对话",
-    "rangeScope": "范围 {{v0}}s–{{v1}}s"
+    "rangeScope": "范围 {{v0}}s–{{v1}}s",
+    "diffClickToSeekHint": "点击条目定位播放头",
+    "diffSelectAll": "全选"
   },
   "feat_animation": {
     "k_ee476783": "暂无 Tool / Skill 调用",
@@ -2719,7 +2721,14 @@
     "k_3172b317": "任务",
     "k_3afaf9fd": "这条事件没有参数。",
     "k_e8868af6": "开始时间",
-    "maxTabsReached": "最多同时打开 {{v0}} 个标签，请先关闭一个"
+    "maxTabsReached": "最多同时打开 {{v0}} 个标签，请先关闭一个",
+    "streamLiveElapsed": "实时连接中 · {{v0}}",
+    "streamRetryAttempt": "连接中断，正在第 {{v0}} 次重连…",
+    "streamSyncNow": "立即同步",
+    "streamReconnectNow": "重新连接",
+    "simpleRecentTools": "最近工具活动（共 {{v0}} 次）",
+    "tabSimple": "简洁",
+    "subagentToolActivity": "子代理工具活动（{{v0}}）"
   },
   "feat_genui": {
     "k_b19fa653": "继续追问",
@@ -2896,7 +2905,8 @@
     "k_dc31a642": "网络中断",
     "k_319402e8": "时间线流中断",
     "k_ee1dcc0d": "实时流多次重连失败",
-    "linkStalled": "连接静默，点击同步"
+    "linkStalled": "连接静默，点击同步",
+    "jumpToBottom": "回到底部 ↓"
   },
   "feat_supervisor": {
     "k_ea4c1bc7": "低风险自动执行：",
@@ -3293,7 +3303,11 @@
     "k_a367e2b6": "这份轨迹是空的。",
     "k_c2548c17": "全量工具调用",
     "k_082dcf5c": "加载更多（还有",
-    "k_b9b192c9": "次）"
+    "k_b9b192c9": "次）",
+    "injectedReceipt": "已发送插话：{{v0}}",
+    "searchEventsPlaceholder": "搜索事件 / 工具 / seq…",
+    "filterOnlyFailed": "仅看失败",
+    "exportEventsJson": "导出 JSON"
   },
   "runtime": {
     "k_f24a2c7b": "未授权（401）：请检查「设置 → 后端连接」中的 API 令牌是否与后端一致",

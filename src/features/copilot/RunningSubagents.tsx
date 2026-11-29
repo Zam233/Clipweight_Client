@@ -100,7 +100,7 @@ export function RunningSubagents({ taskId, active }: { taskId: string; active?: 
   const chips = React.useMemo(() => foldRunChips(runEvents), [runEvents]);
   // `active` 只用于决定"是否只显示在跑的那些"；事件本身由 SSE 推送，不再轮询。
   const shown = active
-    ? chips.filter((c) => ['running', 'needs', 'needs_review'].includes(c.status))
+    ? chips.filter((c) => ['running', 'needs', 'needs_review', 'failed', 'error'].includes(c.status) || Boolean(c.failure))
     : chips;
 
   if (!shown.length) return null;

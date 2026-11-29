@@ -191,7 +191,10 @@ export function RequirementsPane() {
       </div>
 
       {agentTimeline && (
-        <div className="fixed inset-0 z-[60] bg-surface flex flex-col">
+        <div
+          data-testid="timeline-diff-dock"
+          className="fixed bottom-8 left-4 right-4 z-40 max-h-[44vh] shadow-2xl rounded-cw-md flex flex-col"
+        >
           <TimelineDiffView agentTimeline={agentTimeline} onDone={() => setAgentTimeline(null)} />
         </div>
       )}

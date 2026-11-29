@@ -13,6 +13,7 @@ import { Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { MAX_TABS, useCopilotStore, type CopilotTab } from '@/stores/copilotStore';
 import { useProjectStore } from '@/stores/projectStore';
+import { useEditorAiBadge } from '@/pages/editor/useEditorAiRuntime';
 import { toast } from '@/stores/toastStore';
 
 const NEW_TAB_MENU: Array<{ kind: CopilotTab['kind']; title: string; id: string }> = [
@@ -27,6 +28,8 @@ export function CopilotTabBar() {
   const setActive = useCopilotStore((s) => s.setActive);
   const closeTab = useCopilotStore((s) => s.closeTab);
   const openTab = useCopilotStore((s) => s.openTab);
+  const aiBadge = useEditorAiBadge();
+  const hasAttention = aiBadge.pendingApprovals + aiBadge.pendingQuestions > 0;
   const [menuOpen, setMenuOpen] = React.useState(false);
   const menuWrapRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -85,6 +88,12 @@ export function CopilotTabBar() {
             }}
           >
             <span className="max-w-[140px] truncate">{tab.title}</span>
+            {tab.id === 'trace' && aiBadge.running && tab.id !== activeId && (
+              <span className="h-1.5 w-1.5 rounded-full bg-track-audio animate-pulse" data-testid="tab-running-dot" />
+            )}
+            {tab.id === 'trace' && hasAttention && tab.id !== activeId && (
+              <span className="h-1.5 w-1.5 rounded-full bg-error" data-testid="tab-attention-dot" />
+            )}
             {tab.closable && (
               <button
                 type="button"

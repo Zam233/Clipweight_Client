@@ -42,7 +42,8 @@ function _accumulate(events: TaskEvent[]): Acc {
     if (raw._truncated) truncated = true;
     const d = _deltaOf(e);
     if (!d) continue;
-    const sep = text && i > 0 ? '\n' : '';
+    const isDelta = typeof raw.delta === 'string';
+    const sep = text && i > 0 && !isDelta ? '\n' : '';
     if (text.length + sep.length + d.length > MAX_CHARS) {
       truncated = true;
       const room = MAX_CHARS - text.length - sep.length;

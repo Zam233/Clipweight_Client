@@ -11,7 +11,7 @@
  *   行内可展开看详情；`doc_write` / `report` 直接给出产物路径（可复制）。
  */
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -190,19 +190,82 @@ function EventRow({ event, selected, onSelect }: {
   );
 }
 
+function _isFailedEvent(ev: TaskEvent): boolean {
+  if (ev.type === 'degradation' || ev.type === 'gate_hit') return true;
+  const d = (ev.detail || {}) as Record<string, unknown>;
+  const st = String(d.status ?? '').toLowerCase();
+  if (st === 'error' || st === 'failed' || Boolean(d.error)) return true;
+  if (ev.type === 'task_end' && String(d.reason ?? '').startsWith('gate:')) return true;
+  return false;
+}
+
 export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, seqGap, onSelect, selectedSeq }: Props) {
   useTranslation();
-  // PRD B5：不再过滤任何事件类型（checkpoint 改为折叠展示）；store 已按上限有界
-  const visible = events;
-  if (visible.length === 0) {
+  const [query, setQuery] = useState('');
+  const [onlyFailed, setOnlyFailed] = useState(false);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return events.filter((ev) => {
+      if (onlyFailed && !_isFailedEvent(ev)) return false;
+      if (!q) return true;
+      const msg = asText(ev.message).toLowerCase();
+      const tool = asText((ev.detail as Record<string, unknown> | undefined)?.tool).toLowerCase();
+      return ev.type.toLowerCase().includes(q) || msg.includes(q) || tool.includes(q) || String(ev.seq).includes(q);
+    });
+  }, [events, query, onlyFailed]);
+
+  if (events.length === 0) {
     return (
       <p className="text-caption text-on-surface-variant py-3">
         {i18nT('feat_task.k_94f14044')} </p>
     );
   }
   const capped = events.length >= MAX_TASK_EVENTS;
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify(events, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `task_events_${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <>
+      <div className="mb-1 flex flex-wrap items-center gap-1.5 px-2" data-testid="event-feed-controls">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={i18nT('feat_task.searchEventsPlaceholder')}
+          data-testid="event-feed-search"
+          className="min-w-[120px] flex-1 rounded-cw-xs border border-outline-variant/30 bg-surface-container px-2 py-0.5 text-caption text-on-surface outline-none focus:border-primary"
+        />
+        <button
+          type="button"
+          data-testid="event-feed-only-failed"
+          aria-pressed={onlyFailed}
+          onClick={() => setOnlyFailed((v) => !v)}
+          className={cn(
+            'rounded-cw-xs border px-1.5 py-0.5 text-caption cursor-pointer',
+            onlyFailed
+              ? 'border-error/60 bg-error/10 text-error'
+              : 'border-outline-variant/40 text-on-surface-variant hover:text-on-surface',
+          )}
+        >
+          {i18nT('feat_task.filterOnlyFailed')}
+        </button>
+        <button
+          type="button"
+          data-testid="event-feed-export"
+          onClick={exportJson}
+          className="rounded-cw-xs border border-outline-variant/40 px-1.5 py-0.5 text-caption text-on-surface-variant hover:text-on-surface cursor-pointer"
+        >
+          {i18nT('feat_task.exportEventsJson')}
+        </button>
+      </div>
       {capped && (
         <p className="px-2 pb-1 text-caption text-on-surface-variant/60" data-testid="event-feed-cap">
           {i18nT('feat_task.k_e7a8384b')} {MAX_TASK_EVENTS} {i18nT('feat_task.k_7760f8c6')} </p>

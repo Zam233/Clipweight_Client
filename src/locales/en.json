@@ -2588,7 +2588,9 @@
     "k_8257345a": "Creative brief generated — please review and confirm.",
     "modeSelectionEdit": "Edit selection",
     "modeNormalChat": "Chat",
-    "rangeScope": "Range {{v0}}s–{{v1}}s"
+    "rangeScope": "Range {{v0}}s–{{v1}}s",
+    "diffClickToSeekHint": "Click a row to seek playhead",
+    "diffSelectAll": "Select all"
   },
   "feat_animation": {
     "k_ee476783": "No Tool / Skill calls yet",
@@ -2719,7 +2721,14 @@
     "k_3172b317": "Task",
     "k_3afaf9fd": "This event has no parameters.",
     "k_e8868af6": "Started At",
-    "maxTabsReached": "Up to {{v0}} tabs can be open at once; please close one first"
+    "maxTabsReached": "Up to {{v0}} tabs can be open at once; please close one first",
+    "streamLiveElapsed": "Live · {{v0}}",
+    "streamRetryAttempt": "Reconnecting (attempt {{v0}})…",
+    "streamSyncNow": "Sync now",
+    "streamReconnectNow": "Reconnect",
+    "simpleRecentTools": "Recent tool activity ({{v0}} total)",
+    "tabSimple": "Simple",
+    "subagentToolActivity": "Subagent tool activity ({{v0}})"
   },
   "feat_genui": {
     "k_b19fa653": "Ask Follow-Up",
@@ -2896,7 +2905,8 @@
     "k_dc31a642": "Network disconnected",
     "k_319402e8": "Timeline stream interrupted",
     "k_ee1dcc0d": "Live stream failed after multiple reconnects",
-    "linkStalled": "Stream silent, click to sync"
+    "linkStalled": "Stream silent, click to sync",
+    "jumpToBottom": "Jump to bottom ↓"
   },
   "feat_supervisor": {
     "k_ea4c1bc7": "Auto-run low risk:",
@@ -3293,7 +3303,11 @@
     "k_a367e2b6": "This trace is empty.",
     "k_c2548c17": "All Tool Calls",
     "k_082dcf5c": "Load more (",
-    "k_b9b192c9": "remaining)"
+    "k_b9b192c9": "remaining)",
+    "injectedReceipt": "Sent note: {{v0}}",
+    "searchEventsPlaceholder": "Search events / tool / seq…",
+    "filterOnlyFailed": "Failed only",
+    "exportEventsJson": "Export JSON"
   },
   "runtime": {
     "k_f24a2c7b": "Unauthorized (401): check that the API token in Settings → Backend matches the server",

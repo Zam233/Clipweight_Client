@@ -135,10 +135,17 @@ export function TaskRuns({ taskId, active = false, className }: Props) {
               <span className="ml-auto flex shrink-0 items-center gap-1">
                 <input
                   value={draft[run.run_id] ?? ''}
+                  disabled={!active || Boolean(busy[run.run_id])}
                   onChange={(e) => setDraft((d) => ({ ...d, [run.run_id]: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && active && !busy[run.run_id]) {
+                      e.preventDefault();
+                      void message(run);
+                    }
+                  }}
                   placeholder={i18nT('feat_task.k_89e3f386')}
                   data-run-message={run.run_id}
-                  className="w-44 rounded-cw-xs bg-surface-container-high px-1.5 py-0.5 text-caption text-on-surface"
+                  className="w-44 rounded-cw-xs bg-surface-container-high px-1.5 py-0.5 text-caption text-on-surface disabled:opacity-40"
                 />
                 <button
                   type="button"

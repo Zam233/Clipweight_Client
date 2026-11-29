@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils';
 import { asText, textList } from '@/lib/render';
 import { handleArtifactClick } from '@/features/copilot/artifactOpen';
 import { ExecPermissionDialog } from '@/features/supervisor/ExecPermissionDialog';
+import { LiveStreamBanner } from '@/features/copilot/LiveStreamBanner';
 import type { PendingExecApproval } from '@/types/supervisor';
 import {
   EMPTY_BUCKET,
@@ -87,19 +88,26 @@ function StateBadge({ item }: { item: SessionTimelineItem }) {
   return null;
 }
 
-function ThinkingRow({ item }: { item: SessionTimelineItem }) {
+const ThinkingRow = React.memo(function ThinkingRow({ item }: { item: SessionTimelineItem }) {
   useTranslation();
-  // T-08：只有当前仍在流式中的思考默认展开；历史思考默认折叠。
-  // `manual` 用 state 记住用户手动展开/折叠，条目状态随后变化也不抢这个选择。
   const [manual, setManual] = React.useState<boolean | null>(null);
   const open = manual ?? (item.state === 'streaming');
   const text = itemText(item);
   const truncated = !!(item.meta?.truncated || item.state === 'interrupted');
+  const preRef = React.useRef<HTMLPreElement | null>(null);
+  const followPre = React.useRef(true);
+
+  React.useEffect(() => {
+    const el = preRef.current;
+    if (!el || !open || item.state !== 'streaming' || !followPre.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [text.length, open, item.state]);
+
   return (
     <div className="px-2 py-1" data-testid="session-item-thinking" data-seq={item.seq}>
       <button
         type="button"
-        className="flex items-center gap-1 text-caption text-on-surface-variant hover:text-on-surface"
+        className="flex items-center gap-1 text-caption text-on-surface-variant hover:text-on-surface cursor-pointer"
         onClick={() => setManual((v) => !(v ?? (item.state === 'streaming')))}
         aria-expanded={open}
       >
@@ -107,7 +115,14 @@ function ThinkingRow({ item }: { item: SessionTimelineItem }) {
         {i18nT('feat_sessionTimeline.k_e83344b9')}{text.length.toLocaleString()} {i18nT('persona.k_83442815')} {item.state === 'streaming' ? i18nT('feat_sessionTimeline.k_a9e306e2') : ''}
       </button>
       {open && (
-        <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-cw-sm bg-surface-container p-2 text-caption text-on-surface-variant">
+        <pre
+          ref={preRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            followPre.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 24;
+          }}
+          className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-cw-sm bg-surface-container p-2 text-caption text-on-surface-variant"
+        >
           {text}
         </pre>
       )}
@@ -120,7 +135,7 @@ function ThinkingRow({ item }: { item: SessionTimelineItem }) {
       )}
     </div>
   );
-}
+});
 
 // T-03：按条目 id 记提交结果（组件内 state，切会话不串），提交成功即撤掉整组按钮。
 type SubmittedMap = Record<string, string>;
@@ -627,11 +642,12 @@ export function SessionTimeline({
   useSessionTimeline(sessionId);
   const retry = useRetrySessionTimeline(sessionId);
   const bucket = useSessionTimelineStore((s) => s.bySession[sessionId] ?? EMPTY_BUCKET);
+  const orderedSeqs = useSessionTimelineStore((s) => s.orderedSeqs?.[sessionId]);
   const link = useSessionTimelineStore((s) => s.link[sessionId] ?? 'idle');
   const error = useSessionTimelineStore((s) => s.lastError[sessionId] ?? '');
   const backfilled = useSessionTimelineStore((s) => s.backfilled[sessionId] ?? 0);
   const hasMore = useSessionTimelineStore((s) => s.hasMore[sessionId] ?? false);
-  const items = React.useMemo(() => itemsOf(bucket), [bucket]);
+  const items = React.useMemo(() => itemsOf(bucket, orderedSeqs), [bucket, orderedSeqs]);
   // 哪些问题已经被答过：看有没有同 question_id 的 answer 条目（服务端写的，不靠本地状态）
   const answeredQids = React.useMemo(() => {
     const set = new Set<string>();
@@ -662,6 +678,7 @@ export function SessionTimeline({
   }, []);
   const scrollerRef = React.useRef<HTMLDivElement | null>(null);
   const stickBottom = React.useRef(true);
+  const [showJumpBottom, setShowJumpBottom] = React.useState(false);
   // T-01：同步 in-flight ref（state 的 loadingOlder 是异步的，挡不住同一批 scroll 事件）
   const earlierInFlight = React.useRef(false);
   const prependAnchor = React.useRef<{ height: number; top: number; headSeq: number } | null>(null);
@@ -708,11 +725,19 @@ export function SessionTimeline({
 
   const onScroll = React.useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
-    stickBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const atBottom = distFromBottom <= 32;
+    stickBottom.current = atBottom;
+    setShowJumpBottom(!atBottom && el.scrollHeight > el.clientHeight + 80);
     if (el.scrollTop > 24) return;
-    setVisible((v) => (v < 4000 ? v + WINDOW : v));
+    // 优先展开本地窗口；本地全部展示完毕后再向网络请求 loadEarlier
+    if (visible < items.length) {
+      prependAnchor.current = { height: el.scrollHeight, top: el.scrollTop, headSeq };
+      setVisible((v) => (v < 4000 ? v + WINDOW : v));
+      return;
+    }
     requestEarlier();
-  }, [requestEarlier]);
+  }, [requestEarlier, visible, items.length, headSeq]);
 
   if (!items.length) {
     return (
@@ -726,20 +751,33 @@ export function SessionTimeline({
   const shown = items.slice(Math.max(0, items.length - visible));
   const hidden = items.length - shown.length;
 
+  const jumpToBottom = () => {
+    const el = scrollerRef.current;
+    stickBottom.current = true;
+    setShowJumpBottom(false);
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
   return (
-    <div
-      ref={scrollerRef}
-      onScroll={onScroll}
-      className={cn('h-full min-h-0 overflow-y-auto text-body-sm', className)}
-      data-testid="session-timeline"
-      data-total={items.length}
-      data-rendered={shown.length}
-      data-latest-seq={items[items.length - 1]?.seq ?? 0}
-    >
-      {LINK_CN[link] && (
-        <div className="px-2 py-0.5 text-caption text-on-surface-variant/60"
-          data-testid="session-timeline-link">{LINK_CN[link]}</div>
-      )}
+    <div className={cn('relative h-full min-h-0 flex flex-col', className)}>
+      <LiveStreamBanner
+        link={link}
+        running={Boolean(busy)}
+        error={error}
+        onReconnect={retry}
+      />
+      <div
+        ref={scrollerRef}
+        onScroll={onScroll}
+        className="min-h-0 flex-1 overflow-y-auto text-body-sm"
+        data-testid="session-timeline"
+        data-total={items.length}
+        data-rendered={shown.length}
+        data-latest-seq={items[items.length - 1]?.seq ?? 0}
+      >
+        {LINK_CN[link] && (
+          <div className="sr-only" data-testid="session-timeline-link">{LINK_CN[link]}</div>
+        )}
       {(hidden > 0 || hasMore) && (
         <button
           type="button"
@@ -814,6 +852,17 @@ export function SessionTimeline({
               data-testid="session-reasoning-note">· {reasoningNote}</span>
           )}
         </div>
+      )}
+      </div>
+      {showJumpBottom && (
+        <button
+          type="button"
+          data-testid="session-jump-bottom"
+          onClick={jumpToBottom}
+          className="absolute bottom-3 right-3 z-10 rounded-full border border-primary/40 bg-surface-container-high/95 px-2.5 py-1 text-caption text-primary shadow-md hover:bg-primary hover:text-on-primary cursor-pointer"
+        >
+          {i18nT('feat_sessionTimeline.jumpToBottom')}
+        </button>
       )}
     </div>
   );

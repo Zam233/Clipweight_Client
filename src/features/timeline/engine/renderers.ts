@@ -7,6 +7,7 @@ import { t as i18nT } from '@/i18n';
 import { TRACK_COLORS } from '@/types/timeline';
 import type { TimelineLayout, Marker } from './types';
 import type { MotionSpecMarker } from '@/features/textMotion/markers';
+import type { TimelineDiff } from '@/features/agent/timelineDiff';
 import { timeToX, trackToY, scrollbarGeom } from './types';
 import { mediaManager } from '@/services/media/mediaManager';
 import { secondsToFrame } from '@/lib/mediaTime';
@@ -823,5 +824,62 @@ export function drawMotionSpecMarkers(
     ctx.moveTo(x, L.rulerH);
     ctx.lineTo(x, L.height);
     ctx.stroke();
+  }
+}
+
+/** D3: AI 时间线提案差异叠层（新增=绿、修改=琥珀、删除=红，不遮挡监视器/时间线操作）。 */
+export function drawTimelineDiffOverlay(
+  ctx: CanvasRenderingContext2D,
+  L: TimelineLayout,
+  tracks: Track[],
+  diff: TimelineDiff,
+) {
+  if (diff.isEmpty || tracks.length === 0) return;
+  const trackIndexById = new Map<string, number>();
+  for (let i = 0; i < tracks.length; i++) trackIndexById.set(tracks[i].id, i);
+
+  const drawOutline = (
+    clip: Clip,
+    color: string,
+    fillAlpha: number,
+    dashed: boolean,
+    strike = false,
+  ) => {
+    const tIdx = trackIndexById.get(clip.track_id) ?? 0;
+    const x = timeToX(clip.start_sec, L);
+    const w = Math.max(4, clip.duration_sec * L.zoom);
+    const y = trackToY(tIdx, L) + 2;
+    const h = L.trackH - 4;
+    if (x + w < L.headerW || x > L.width || y + h < L.rulerH || y > L.height) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(L.headerW, L.rulerH, L.width - L.headerW, L.height - L.rulerH);
+    ctx.clip();
+    roundRect(ctx, x, y, w, h, 5);
+    ctx.fillStyle = rgba(color, fillAlpha);
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    if (dashed) ctx.setLineDash([5, 3]);
+    roundRect(ctx, x + 0.5, y + 0.5, Math.max(2, w - 1), h - 1, 5);
+    ctx.stroke();
+    if (strike) {
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(x + 4, y + h / 2);
+      ctx.lineTo(x + w - 4, y + h / 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  for (const clip of diff.addedClips) {
+    drawOutline(clip, '#34D399', 0.22, true);
+  }
+  for (const m of diff.modifiedClips) {
+    drawOutline(m.proposed, '#F59E0B', 0.14, false);
+  }
+  for (const clip of diff.removedClips) {
+    drawOutline(clip, '#EF4444', 0.18, true, true);
   }
 }

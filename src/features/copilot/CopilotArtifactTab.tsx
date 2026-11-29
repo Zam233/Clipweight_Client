@@ -1,22 +1,19 @@
 /**
- * 产物预览标签（用户 2026-10-31 定稿的点击语义）。
- *
- * - **直接点击**产物 → 在应用内**新开一个标签**打开（就是这里）；
- * - **Ctrl/⌘ + 点击** → 交给系统默认程序打开（后端 `/api/workspace/reveal`）。
- *
- * 为什么不用浏览器新窗口：产物是 `J:\...` 本地路径，浏览器既不能直接打开，
- * 也没法用它自己的渲染器显示 mp4/md；而"交给系统"必须由后端调 OS。
- * 所以两条路都走，语义分清楚：应用内看 / 系统里开。
+ * 产物预览标签（用户 2026-10-31 定稿 + WP-1.4 升级）：
+ * - `.md` 文件以 Markdown 渲染；
+ * - 加载态清晰提示；
+ * - 图片/视频/音频优先通过带鉴权头的 Blob URL 加载（规避媒体 Range 二次请求 401），卸载自动释放。
  */
-
 import React from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
-import { Copy, ExternalLink, FileText } from 'lucide-react';
+import { Copy, ExternalLink, FileText, Loader2 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { workspaceApi } from '@/services/api/workspace';
+import { getApiClient } from '@/services/api/client';
 import { fetchSseToken } from '@/services/api/sse';
+import { Markdown } from '@/components/shared/Markdown';
 
 const TEXT_SUFFIXES = new Set([
   '.md', '.txt', '.json', '.jsonl', '.log', '.csv', '.yaml', '.yml',
@@ -42,35 +39,58 @@ export function CopilotArtifactTab({ path }: { path: string }) {
   const [error, setError] = React.useState('');
   const [note, setNote] = React.useState('');
   const [rawUrl, setRawUrl] = React.useState('');
+  const [loading, setLoading] = React.useState(false);
   const suffix = suffixOf(path);
   const isText = TEXT_SUFFIXES.has(suffix);
+  const isMarkdown = suffix === '.md';
   const isImage = IMAGE_SUFFIXES.has(suffix);
   const isVideo = VIDEO_SUFFIXES.has(suffix);
   const isAudio = AUDIO_SUFFIXES.has(suffix);
 
   React.useEffect(() => {
     let alive = true;
-    setError(''); setText(''); setMeta(null); setRawUrl('');
+    let blobUrl = '';
+    setError('');
+    setText('');
+    setMeta(null);
+    setRawUrl('');
     if (!path) return undefined;
+    setLoading(true);
     void (async () => {
-      if (isText) {
-        try {
+      try {
+        if (isText) {
           const res = await workspaceApi.fileText(path);
           if (!alive) return;
           setText(res.text || '');
           setMeta({ size: res.size, truncated: res.truncated, chars: res.chars });
-        } catch (e) {
-          if (alive) setError((e as Error)?.message || i18nT('feat_copilot.k_d9f607a2'));
+          return;
         }
-        return;
-      }
-      if (isImage || isVideo || isAudio) {
-        // 媒体走原样字节；token 与 SSE 同款（令牌模式下 <img> 也要带）
-        const tok = await fetchSseToken().catch(() => '');
-        if (alive) setRawUrl(workspaceApi.fileRawUrl(path, tok));
+        if (isImage || isVideo || isAudio) {
+          const tok = await fetchSseToken().catch(() => '');
+          const directUrl = workspaceApi.fileRawUrl(path, tok);
+          try {
+            const resp = await getApiClient().get(directUrl, { responseType: 'blob' });
+            if (!alive) return;
+            if (resp?.data instanceof Blob && typeof URL.createObjectURL === 'function') {
+              blobUrl = URL.createObjectURL(resp.data);
+              setRawUrl(blobUrl);
+              return;
+            }
+          } catch {
+            /* 无法用 Blob 时回退到带 token 的直链 */
+          }
+          if (alive) setRawUrl(directUrl);
+        }
+      } catch (e) {
+        if (alive) setError((e as Error)?.message || i18nT('feat_copilot.k_d9f607a2'));
+      } finally {
+        if (alive) setLoading(false);
       }
     })();
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    };
   }, [path, isText, isImage, isVideo, isAudio]);
 
   const openSystem = React.useCallback(async () => {
@@ -102,18 +122,20 @@ export function CopilotArtifactTab({ path }: { path: string }) {
           <button
             type="button"
             data-testid="artifact-open-system"
-            className="rounded-cw-xs border border-outline-variant/40 px-1.5 py-0.5 text-caption text-on-surface-variant hover:bg-surface-container"
+            className="rounded-cw-xs border border-outline-variant/40 px-1.5 py-0.5 text-caption text-on-surface-variant hover:bg-surface-container cursor-pointer"
             onClick={() => void openSystem()}
           >
             <ExternalLink className="mr-0.5 inline h-3 w-3" />
-            {i18nT('feat_copilot.k_f3ee4aa4')} </button>
+            {i18nT('feat_copilot.k_f3ee4aa4')}
+          </button>
           <button
             type="button"
-            className="rounded-cw-xs border border-outline-variant/40 px-1.5 py-0.5 text-caption text-on-surface-variant hover:bg-surface-container"
+            className="rounded-cw-xs border border-outline-variant/40 px-1.5 py-0.5 text-caption text-on-surface-variant hover:bg-surface-container cursor-pointer"
             onClick={() => { void navigator.clipboard?.writeText(path); setNote(i18nT('feat_copilot.k_8de2389a')); }}
           >
             <Copy className="mr-0.5 inline h-3 w-3" />
-            {i18nT('feat_copilot.k_e0c29eae')} </button>
+            {i18nT('feat_copilot.k_e0c29eae')}
+          </button>
           <span className="truncate font-mono text-caption text-on-surface-variant/50" title={path}>
             {path}
           </span>
@@ -122,15 +144,27 @@ export function CopilotArtifactTab({ path }: { path: string }) {
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto p-3">
+        {loading && (
+          <p className="flex items-center gap-1.5 text-caption text-on-surface-variant">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            {i18nT('common.loading')}
+          </p>
+        )}
         {error && <p className="text-caption text-error">{error}</p>}
 
-        {isText && !error && (
-          <pre
-            data-testid="artifact-viewer-text"
-            className="whitespace-pre-wrap break-words font-mono text-caption text-on-surface-variant"
-          >
-            {text}
-          </pre>
+        {isText && !error && !loading && (
+          isMarkdown ? (
+            <div data-testid="artifact-viewer-text" className="text-body-sm">
+              <Markdown text={text} />
+            </div>
+          ) : (
+            <pre
+              data-testid="artifact-viewer-text"
+              className="whitespace-pre-wrap break-words font-mono text-caption text-on-surface-variant"
+            >
+              {text}
+            </pre>
+          )
         )}
 
         {isImage && rawUrl && (
@@ -155,9 +189,10 @@ export function CopilotArtifactTab({ path }: { path: string }) {
           <audio data-testid="artifact-viewer-audio" src={rawUrl} controls className="w-full" />
         )}
 
-        {!isText && !isImage && !isVideo && !isAudio && (
+        {!isText && !isImage && !isVideo && !isAudio && !loading && (
           <p className={cn('text-caption text-on-surface-variant')}>
-            {i18nT('feat_copilot.k_e655d0e5')}{suffix || i18nT('feat_copilot.k_a4e41956')}{i18nT('feat_copilot.k_718c5926')} </p>
+            {i18nT('feat_copilot.k_e655d0e5')}{suffix || i18nT('feat_copilot.k_a4e41956')}{i18nT('feat_copilot.k_718c5926')}
+          </p>
         )}
       </div>
     </div>

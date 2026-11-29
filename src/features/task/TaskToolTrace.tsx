@@ -244,7 +244,7 @@ export function TaskToolTrace({
       )}
       {open && data && (
         <>
-          {stages.length > 1 && (
+          {stages.reduce((n, st) => n + st.attempts.length, 0) > 1 && (
             <div className="mt-1 flex flex-wrap gap-1" data-testid="tool-trace-stages">
               {stages.map((s) =>
                 s.attempts.map((a) => (

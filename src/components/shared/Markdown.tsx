@@ -20,7 +20,7 @@ function parseBlocks(text: string): ReactNode[] {
   while (i < lines.length) {
     const line = lines[i];
 
-    // fenced code block
+    // fenced code block (WP-1.4: 流式输出尚未闭合围栏时容错渲染，不吞尾部)
     if (line.trim().startsWith('```')) {
       const buf: string[] = [];
       i++;
@@ -28,9 +28,14 @@ function parseBlocks(text: string): ReactNode[] {
         buf.push(lines[i]);
         i++;
       }
-      i++; // skip closing fence
+      const closed = i < lines.length && lines[i].trim().startsWith('```');
+      if (closed) i++; // skip closing fence
       out.push(
-        <pre key={key++} className="bg-surface border border-outline-variant/30 rounded-cw-xs px-3 py-2 my-2 font-mono text-caption text-track-audio overflow-x-auto leading-relaxed">
+        <pre
+          key={key++}
+          data-code-streaming={closed ? undefined : 'true'}
+          className="bg-surface border border-outline-variant/30 rounded-cw-xs px-3 py-2 my-2 font-mono text-caption text-track-audio overflow-x-auto leading-relaxed"
+        >
           {buf.join('\n')}
         </pre>,
       );
