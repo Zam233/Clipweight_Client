@@ -35,7 +35,7 @@ describe('WP-1.4 Copilot/SSE & D3 Diff UI', () => {
     const events: TaskEvent[] = [
       { seq: 1, type: 'tool_result', ts: '2026-11-29T00:00:01Z', message: 'trim ok', detail: { tool: 'video_trim', status: 'ok' } },
       { seq: 2, type: 'tool_result', ts: '2026-11-29T00:00:02Z', message: 'render boom', detail: { tool: 'ffmpeg_render', status: 'error' } },
-      { seq: 3, type: 'stage_start', ts: '2026-11-29T00:00:03Z', message: 'edit start', detail: { stage: 'edit' } },
+      { seq: 3, type: 'step_start', ts: '2026-11-29T00:00:03Z', message: 'edit start', detail: { stage: 'edit' } },
     ];
     render(<EventFeed events={events} />);
     fireEvent.click(screen.getByTestId('event-feed-only-failed'));
@@ -76,7 +76,6 @@ describe('WP-1.4 Copilot/SSE & D3 Diff UI', () => {
   it('TimelineDiffView renders non-occluding drawer, click-to-seek, expandable field diff, and merge select-all', () => {
     const current: Timeline = {
       id: 'tl1',
-      name: 'Main',
       fps: 30,
       width: 1920,
       height: 1080,
@@ -88,9 +87,9 @@ describe('WP-1.4 Copilot/SSE & D3 Diff UI', () => {
           kind: 'video',
           muted: false,
           locked: false,
-          volume: 1,
+          index: 0,
           clips: [
-            { id: 'c1', track_id: 't1', kind: 'video', start_sec: 2.5, duration_sec: 3, source_offset_sec: 0, speed: 1, volume: 1, opacity: 1, metadata: { title: 'Intro' } },
+            { id: 'c1', track_id: 't1', asset_id: 'a1', kind: 'video', start_sec: 2.5, duration_sec: 3, source_offset_sec: 0, speed: 1, volume: 1, opacity: 1, keyframes: [], metadata: { title: 'Intro' } },
           ],
         },
       ],
@@ -102,7 +101,7 @@ describe('WP-1.4 Copilot/SSE & D3 Diff UI', () => {
           ...current.tracks[0],
           clips: [
             { ...current.tracks[0].clips[0], duration_sec: 5 },
-            { id: 'c2', track_id: 't1', kind: 'video', start_sec: 7.5, duration_sec: 2, source_offset_sec: 0, speed: 1, volume: 1, opacity: 1, label: 'Outro' },
+            { id: 'c2', track_id: 't1', asset_id: 'a2', kind: 'video', start_sec: 7.5, duration_sec: 2, source_offset_sec: 0, speed: 1, volume: 1, opacity: 1, keyframes: [], metadata: { title: 'Outro' } },
           ],
         },
       ],
