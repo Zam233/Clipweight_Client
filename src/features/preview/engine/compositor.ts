@@ -1,16 +1,18 @@
 /**
- * compositor — Canvas 2D 多轨预览合成引擎（WP-2.1 从 PreviewPanel.tsx 拆出）。
+ * compositor — Canvas 2D 多轨预览合成引擎（WP-2.1 拆出，WP-2.2 保真升级）。
  *
- * 包含：
- * - `compositeTimelineClips` / `drawClipToPreview` / `drawNestedTimeline` / `paintClipContent`
- * - `applyTransitionAlpha` / `transitionGeometry` / `applyMaskClip`
- * - `drawCover` / `buildFilter` / `hitTestTextClipForEdit`
- * - `getClipTransform` / `interpolatedTransformAt`
- * - 媒体版本计数（`bumpPreviewMediaVersion` / `getPreviewMediaVersion`）
+ * WP-2.2 升级项：
+ * 1. `transition_in` + `transition_out` 同设时双向叠加（不再覆盖入场）；
+ * 2. 动效文字/字幕旁路静态离屏缓存；Ken Burns 缩放移至合成矩阵阶段（不击穿 48-entry LRU）；
+ * 3. `applyMaskClip` 羽化补齐 `strokeStyle`；
+ * 4. `image_fit`（`cover`/`contain`/`free`）与 `image_rect` 真实绘制；
+ * 5. `shape` 片段遵循 `clip.shape`（rect/rounded_rect/circle/ellipse/triangle/star/line）与完整变换矩阵；
+ * 6. 变速关键帧改为分段线性积分 `integrateSpeed(keyframes, localT, durationSec, baseSpeed)`，单调不倒跳；
+ * 7. 提供 `hitTestTopClipAt` 供画布单击选片/取消选中。
  */
 import { t as i18nT } from '@/i18n';
 import { TRACK_COLORS } from '@/types/timeline';
-import type { Clip, Timeline, Track } from '@/types/timeline';
+import type { Clip, Keyframe, Timeline, Track } from '@/types/timeline';
 import { captionFontSize, textLayout } from '../captionLayout';
 import { orderTracksForComposite } from '../compositeOrder';
 import { drawMgFrame, emptyFidelity, mgParamsOf, mgSpecOf } from '../mgRenderer';
@@ -63,6 +65,50 @@ export function getPreviewMediaVersion(): number {
   return previewMediaVersion;
 }
 
+/**
+ * WP-2.2：变速关键帧分段积分（单位：源素材秒数）。
+ *
+ * 旧实现用 `(t - clip.start_sec) * speed(t)` 直接相乘——当速度从 2x 降到 0.5x 时，
+ * 乘积突然变小导致源画面时间倒跳。改为对速度函数 `v(u) >= 0` 做分段梯形积分
+ * `∫[0..localT] v(u) * durationSec du`，保证非负速度下源时间严格单调递增。
+ */
+export function integrateSpeed(
+  keyframes: Keyframe[] | undefined,
+  localT: number,
+  durationSec: number,
+  baseSpeed: number,
+): number {
+  const clampedT = clamp(localT, 0, 1);
+  if (durationSec <= 0 || clampedT <= 0) return 0;
+  const kfs = Array.isArray(keyframes) ? keyframes : [];
+  const hasSpeedKf = kfs.some((k) => k.properties && typeof k.properties.speed === 'number');
+  if (!hasSpeedKf) {
+    return clampedT * durationSec * Math.max(0, baseSpeed);
+  }
+  // 分段采样（含所有关键帧节点 + 均匀细分，兼容贝塞尔/非线性缓动）
+  const STEPS = 32;
+  const ptsSet = new Set<number>([0, clampedT]);
+  for (let i = 1; i < STEPS; i += 1) {
+    const u = (i / STEPS) * clampedT;
+    ptsSet.add(u);
+  }
+  for (const k of kfs) {
+    if (k.time > 0 && k.time < clampedT) ptsSet.add(k.time);
+  }
+  const pts = [...ptsSet].sort((a, b) => a - b);
+  let integral = 0;
+  let prevU = pts[0];
+  let prevV = Math.max(0, interpolateProperties(kfs, prevU).speed ?? baseSpeed);
+  for (let i = 1; i < pts.length; i += 1) {
+    const curU = pts[i];
+    const curV = Math.max(0, interpolateProperties(kfs, curU).speed ?? baseSpeed);
+    integral += 0.5 * (prevV + curV) * (curU - prevU) * durationSec;
+    prevU = curU;
+    prevV = curV;
+  }
+  return integral;
+}
+
 /** Read a clip's base transform from metadata (static edit) — keyframes animate on top. */
 export function getClipTransform(clip: Clip): Transform2D {
   const t = (clip.metadata?.transform ?? {}) as Partial<Transform2D>;
@@ -89,6 +135,20 @@ export function interpolatedTransformAt(clip: Clip, t: number): Transform2D {
   return tf;
 }
 
+/** 判断文字/字幕片段是否带时间动态效果（带动画时必须旁路离屏静态缓存）。 */
+export function hasAnimatedTextMotion(clip: Clip): boolean {
+  if (mgSpecOf(clip.metadata)) return true;
+  const m = (clip.metadata?.motion as Record<string, unknown> | undefined)
+    || (((clip.metadata?.text_animation as Record<string, unknown> | undefined)?.motion) as Record<string, unknown> | undefined);
+  const type = m ? String(m.type || '') : '';
+  return type === 'typewriter'
+    || type === 'word_by_word'
+    || type === 'fade_in'
+    || type === 'fade_out'
+    || type === 'slide_in'
+    || type === 'scale_in';
+}
+
 /**
  * M11: 转场可见性 — 在进/出转场窗口内调制透明度，让淡入淡出/溶解类转场在预览中可见。
  */
@@ -108,6 +168,7 @@ export function applyTransitionAlpha(opacity: number, clip: Clip, localT: number
 
 /**
  * 几何转场预览 —— slide 位移 / wipe 擦除。
+ * WP-2.2：transition_in 与 transition_out 同时存在时叠加生效，互不覆盖。
  */
 export function transitionGeometry(
   clip: Clip, localT: number, fw: number, _fh: number,
@@ -289,6 +350,7 @@ interface ClipPaintEnv {
   tf: Transform2D;
   localT: number;
   speed: number;
+  sourceTimeSec: number;
   color: string;
   opacity: number;
   entry: ReturnType<typeof mediaManager.get>;
@@ -305,7 +367,7 @@ function paintClipContent(
   t: number,
   env: ClipPaintEnv,
 ): boolean {
-  const { tf, localT, speed, color } = env;
+  const { tf, localT, speed, sourceTimeSec, color } = env;
 
   switch (track.kind) {
     case 'video':
@@ -323,11 +385,11 @@ function paintClipContent(
       if (track.kind === 'image' && entry?.img) {
         const img = entry.img;
         if (img.complete && img.naturalWidth > 0) {
-          drawCover(ctx, img, fx, fy, fw, fh, tf);
+          drawMediaFit(ctx, img, fx, fy, fw, fh, tf, clip.image_fit ?? 'cover', clip.image_rect ?? null);
           drewReal = true;
         }
       } else if (videoEl && videoEl.readyState >= 2) {
-        const sourceT = (t - clip.start_sec) * speed + clip.source_offset_sec;
+        const sourceT = sourceTimeSec + clip.source_offset_sec;
         if (env.playing) {
           if (Math.abs(videoEl.currentTime - sourceT) > 0.25) {
             const seekStart = env.now();
@@ -339,7 +401,7 @@ function paintClipContent(
           mediaManager.seekVideo(clip.asset_id, sourceT);
           if (env.perf) env.perf.resolveMs += env.now() - seekStart;
         }
-        drawCover(ctx, videoEl, fx, fy, fw, fh, tf);
+        drawMediaFit(ctx, videoEl, fx, fy, fw, fh, tf, clip.image_fit ?? 'cover', clip.image_rect ?? null);
         drewReal = true;
       }
 
@@ -390,7 +452,7 @@ function paintClipContent(
         || _ops.some((op) => op && typeof op === 'object' && op.kind === 'mg_def');
       if (_textMg && _hasMgOp) {
         const _mgFid = emptyFidelity();
-        const _mgLocal = Math.max(0, (t - clip.start_sec) * speed + clip.source_offset_sec);
+        const _mgLocal = Math.max(0, sourceTimeSec + clip.source_offset_sec);
         ctx.save();
         ctx.globalAlpha = clamp(env.opacity, 0, 1);
         const _cw = ctx.canvas.clientWidth || ctx.canvas.width;
@@ -539,13 +601,13 @@ function paintClipContent(
         (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
       }
       ctx.textAlign = 'left';
-      return true;
+      return !hasAnimatedTextMotion(clip);
     }
     case 'animation': {
       const spec = mgSpecOf(clip.metadata);
       if (spec) {
         const mgFidelity = emptyFidelity();
-        const specLocal = Math.max(0, (t - clip.start_sec) * speed + clip.source_offset_sec);
+        const specLocal = Math.max(0, sourceTimeSec + clip.source_offset_sec);
         ctx.save();
         ctx.globalAlpha = clamp(env.opacity, 0, 1);
         if (tf.rotation !== 0) {
@@ -595,8 +657,64 @@ function paintClipContent(
       return false;
     }
     case 'shape': {
+      // WP-2.2：shape 遵循 clip.shape 与完整变换矩阵
+      const shape = (typeof clip.metadata?.shape === 'string' && clip.metadata.shape) || clip.shape || 'rect';
+      const cx = fx + fw / 2 + tf.x * fw;
+      const cy = fy + fh / 2 + tf.y * fh;
+      const bw = fw * 0.4 * tf.scale;
+      const bh = fh * 0.4 * tf.scale;
+      const halfW = bw / 2;
+      const halfH = bh / 2;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
       ctx.fillStyle = clip.fill || color;
-      ctx.fillRect(fx + fw * 0.3, fy + fh * 0.3, fw * 0.4, fh * 0.4);
+      ctx.beginPath();
+      if (shape === 'circle') {
+        const r = Math.min(halfW, halfH);
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+      } else if (shape === 'ellipse') {
+        ctx.ellipse(0, 0, halfW, halfH, 0, 0, Math.PI * 2);
+      } else if (shape === 'triangle') {
+        ctx.moveTo(0, -halfH);
+        ctx.lineTo(halfW, halfH);
+        ctx.lineTo(-halfW, halfH);
+        ctx.closePath();
+      } else if (shape === 'star') {
+        const pts = 5;
+        const rOut = Math.min(halfW, halfH);
+        const rIn = rOut * 0.45;
+        for (let i = 0; i < pts * 2; i += 1) {
+          const r = i % 2 === 0 ? rOut : rIn;
+          const a = (Math.PI * i) / pts - Math.PI / 2;
+          const sx = r * Math.cos(a);
+          const sy = r * Math.sin(a);
+          if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
+      } else if (shape === 'line') {
+        ctx.moveTo(-halfW, 0);
+        ctx.lineTo(halfW, 0);
+      } else if (shape === 'rounded_rect') {
+        const rr = Math.min(halfW, halfH, 16);
+        ctx.moveTo(-halfW + rr, -halfH);
+        ctx.arcTo(halfW, -halfH, halfW, halfH, rr);
+        ctx.arcTo(halfW, halfH, -halfW, halfH, rr);
+        ctx.arcTo(-halfW, halfH, -halfW, -halfH, rr);
+        ctx.arcTo(-halfW, -halfH, halfW, -halfH, rr);
+        ctx.closePath();
+      } else {
+        ctx.rect(-halfW, -halfH, bw, bh);
+      }
+      if (shape !== 'line') ctx.fill();
+      const sw = clip.stroke_width ?? (shape === 'line' ? 4 : 0);
+      if (sw > 0) {
+        ctx.strokeStyle = clip.stroke_color || clip.fill || color;
+        ctx.lineWidth = sw;
+        ctx.stroke();
+      }
+      ctx.restore();
       return true;
     }
     default:
@@ -604,9 +722,12 @@ function paintClipContent(
   }
 }
 
-function isCacheableTrack(track: Track): boolean {
-  return track.kind === 'video' || track.kind === 'image'
-    || track.kind === 'text' || track.kind === 'caption' || track.kind === 'shape';
+function isCacheableTrack(track: Track, clip: Clip): boolean {
+  if (track.kind === 'text' || track.kind === 'caption') {
+    // WP-2.2：动效文字/字幕与 MG 旁路静态离屏缓存
+    return !hasAnimatedTextMotion(clip);
+  }
+  return track.kind === 'video' || track.kind === 'image' || track.kind === 'shape';
 }
 
 export function drawClipToPreview(
@@ -619,7 +740,7 @@ export function drawClipToPreview(
   perf?: FramePerf,
   playing = false,
 ): void {
-  const localT = (t - clip.start_sec) / clip.duration_sec;
+  const localT = clip.duration_sec > 0 ? (t - clip.start_sec) / clip.duration_sec : 0;
   const color = TRACK_COLORS[track.kind] ?? '#4F8CFF';
 
   let opacity = clip.opacity;
@@ -638,10 +759,19 @@ export function drawClipToPreview(
 
   opacity = applyTransitionAlpha(opacity, clip, localT);
 
-  if (clip.kind === 'image' && (clip.metadata as { kenburns?: boolean } | undefined)?.kenburns !== false) {
-    const zoom = 1 + 0.10 * Math.min(1, Math.max(0, localT));
-    tf.scale *= zoom;
-  }
+  // WP-2.2：Ken Burns 缩放移至外层合成矩阵，不再进入 tf.scale 缓存键（避免每帧击穿 48-entry LRU）
+  const kenBurnsZoom = clip.kind === 'image'
+    && (clip.metadata as { kenburns?: boolean } | undefined)?.kenburns !== false
+    ? 1 + 0.10 * clamp(localT, 0, 1)
+    : 1;
+
+  // WP-2.2：分段线性积分计算源素材时间（消除减速关键帧倒跳）
+  const sourceTimeSec = integrateSpeed(
+    _hasMotionSpec ? undefined : clip.keyframes,
+    localT,
+    clip.duration_sec,
+    clip.speed,
+  );
 
   const resolveStart = perfNow();
   const entry = mediaManager.get(clip.asset_id);
@@ -650,7 +780,9 @@ export function drawClipToPreview(
     perf.layers += 1;
   }
 
-  const env: ClipPaintEnv = { tf, localT, speed, color, opacity, entry, perf, now: perfNow, playing };
+  const env: ClipPaintEnv = {
+    tf, localT, speed, sourceTimeSec, color, opacity, entry, perf, now: perfNow, playing,
+  };
 
   ctx.save();
   ctx.globalAlpha = clamp(opacity, 0, 1);
@@ -668,20 +800,34 @@ export function drawClipToPreview(
 
   applyMaskClip(ctx, clip, fx, fy, fw, fh);
 
+  // Ken Burns 仅缩放合成矩阵（裁剪在帧矩形内，不溢出黑边）
+  if (kenBurnsZoom !== 1) {
+    ctx.beginPath();
+    ctx.rect(fx, fy, fw, fh);
+    ctx.clip();
+    const cx = fx + fw / 2;
+    const cy = fy + fh / 2;
+    ctx.translate(cx, cy);
+    ctx.scale(kenBurnsZoom, kenBurnsZoom);
+    ctx.translate(-cx, -cy);
+  }
+
   const fxStr = buildFilter(clip);
   if (fxStr) {
     ctx.filter = fxStr;
   }
 
-  if (isCacheableTrack(track)) {
+  if (isCacheableTrack(track, clip)) {
     const sourceFps = (clip.metadata?.source_fps as number | undefined) || 30;
     const sourceFrame = track.kind === 'video' && entry?.videoEl
-      ? secondsToFrame((t - clip.start_sec) * speed + clip.source_offset_sec, sourceFps)
+      ? secondsToFrame(sourceTimeSec + clip.source_offset_sec, sourceFps)
       : -1;
     const key = contentKey('media', [
       track.kind, clip.asset_id, clip.id, sourceFrame, previewMediaVersion,
       quantize(fx, 1), quantize(fy, 1), quantize(fw, 1), quantize(fh, 1), quantize(dpr, 2),
       quantize(tf.x), quantize(tf.y), quantize(tf.scale), quantize(tf.rotation),
+      clip.image_fit ?? 'cover',
+      clip.image_rect ? `${clip.image_rect.x},${clip.image_rect.y},${clip.image_rect.w},${clip.image_rect.h}` : '',
       clip.text ?? '', clip.font ?? '', clip.font_size ?? '', clip.font_weight ?? '',
       clip.font_italic ? 1 : 0, clip.letter_spacing ?? 0, clip.font_color ?? '',
       clip.text_align ?? '', clip.stroke_width ?? 0, clip.stroke_color ?? '',
@@ -702,6 +848,48 @@ export function drawClipToPreview(
   }
 
   ctx.restore();
+}
+
+/** WP-2.2：画布单击命中测试（按渲染 z 序从上往下找最顶层可见片段）。 */
+export function hitTestTopClipAt(
+  px: number, py: number,
+  frame: FrameRect,
+  tracks: Track[],
+  t: number,
+): Clip | null {
+  if (px < frame.fx || px > frame.fx + frame.fw || py < frame.fy || py > frame.fy + frame.fh) {
+    return null;
+  }
+  const sorted = orderTracksForComposite(tracks).slice().reverse();
+  for (const track of sorted) {
+    if (track.hidden) continue;
+    if (track.kind === 'audio' || track.kind === 'waveform') continue;
+    for (const clip of track.clips) {
+      if (clip.enabled === false) continue;
+      if (t < clip.start_sec || t >= clip.start_sec + clip.duration_sec) continue;
+      if (track.kind === 'text' || track.kind === 'caption') {
+        const hit = hitTestTextClipForEdit(px, py, frame, [track], t);
+        if (hit && hit.clip.id === clip.id) return clip;
+        continue;
+      }
+      const tf = interpolatedTransformAt(clip, t);
+      const cx = frame.fx + frame.fw / 2 + tf.x * frame.fw;
+      const cy = frame.fy + frame.fh / 2 + tf.y * frame.fh;
+      const dx = px - cx;
+      const dy = py - cy;
+      const rad = (-tf.rotation * Math.PI) / 180;
+      const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+      const scaleW = track.kind === 'shape' ? 0.4 : 1;
+      const scaleH = track.kind === 'shape' ? 0.4 : 1;
+      const halfW = (frame.fw * scaleW * tf.scale) / 2;
+      const halfH = (frame.fh * scaleH * tf.scale) / 2;
+      if (Math.abs(lx) <= halfW && Math.abs(ly) <= halfH) {
+        return clip;
+      }
+    }
+  }
+  return null;
 }
 
 export function hitTestTextClipForEdit(
@@ -761,17 +949,65 @@ function drawErrorPlaceholder(
   ctx.textBaseline = 'alphabetic';
 }
 
-export function drawCover(
+/** WP-2.2：支持 cover / contain / free（配合 image_rect）的统一媒体绘制。 */
+export function drawMediaFit(
   ctx: CanvasRenderingContext2D,
   src: HTMLVideoElement | HTMLImageElement,
   fx: number, fy: number, fw: number, fh: number,
   tf: Transform2D,
+  fit: 'cover' | 'contain' | 'free' = 'cover',
+  imageRect: { x: number; y: number; w: number; h: number } | null = null,
 ): void {
   const sw = (src as HTMLVideoElement).videoWidth || (src as HTMLImageElement).naturalWidth;
   const sh = (src as HTMLVideoElement).videoHeight || (src as HTMLImageElement).naturalHeight;
   if (!sw || !sh) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(fx, fy, fw, fh);
+  ctx.clip();
+
+  if (fit === 'free' && imageRect) {
+    const rx = fx + imageRect.x * fw;
+    const ry = fy + imageRect.y * fh;
+    const rw = Math.max(1, imageRect.w * fw) * tf.scale;
+    const rh = Math.max(1, imageRect.h * fh) * tf.scale;
+    const cx = rx + rw / 2 + tf.x * fw;
+    const cy = ry + rh / 2 + tf.y * fh;
+    ctx.translate(cx, cy);
+    if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
+    try {
+      ctx.drawImage(src, 0, 0, sw, sh, -rw / 2, -rh / 2, rw, rh);
+    } catch { /* frame not ready */ }
+    ctx.restore();
+    return;
+  }
+
   const srcAspect = sw / sh;
   const dstAspect = fw / fh;
+  const centerX = fx + fw / 2;
+  const centerY = fy + fh / 2;
+
+  if (fit === 'contain') {
+    let dw = fw;
+    let dh = fh;
+    if (srcAspect > dstAspect) {
+      dh = fw / srcAspect;
+    } else {
+      dw = fh * srcAspect;
+    }
+    dw *= tf.scale;
+    dh *= tf.scale;
+    ctx.translate(centerX + tf.x * fw, centerY + tf.y * fh);
+    if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
+    try {
+      ctx.drawImage(src, 0, 0, sw, sh, -dw / 2, -dh / 2, dw, dh);
+    } catch { /* frame not ready */ }
+    ctx.restore();
+    return;
+  }
+
+  // Default: cover
   let cw = sw, ch = sh, cx = 0, cy = 0;
   if (srcAspect > dstAspect) {
     cw = sh * dstAspect;
@@ -780,22 +1016,23 @@ export function drawCover(
     ch = sw / dstAspect;
     cy = (sh - ch) / 2;
   }
-
-  const centerX = fx + fw / 2;
-  const centerY = fy + fh / 2;
-  const scale = tf.scale;
-  const dw = fw * scale, dh = fh * scale;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(fx, fy, fw, fh);
-  ctx.clip();
+  const dw = fw * tf.scale;
+  const dh = fh * tf.scale;
   ctx.translate(centerX + tf.x * fw, centerY + tf.y * fh);
   if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
   try {
     ctx.drawImage(src, cx, cy, cw, ch, -dw / 2, -dh / 2, dw, dh);
   } catch { /* frame not ready */ }
   ctx.restore();
+}
+
+export function drawCover(
+  ctx: CanvasRenderingContext2D,
+  src: HTMLVideoElement | HTMLImageElement,
+  fx: number, fy: number, fw: number, fh: number,
+  tf: Transform2D,
+): void {
+  drawMediaFit(ctx, src, fx, fy, fw, fh, tf, 'cover', null);
 }
 
 export function buildFilter(clip: Clip): string {

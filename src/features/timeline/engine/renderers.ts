@@ -517,6 +517,23 @@ function clipLabel(clip: Clip, kind: ClipKind): string {
   return kind;
 }
 
+/** WP-2.2：按 [source_offset_sec, source_offset_sec + duration_sec * speed] / assetDuration 截取波形峰值窗口。 */
+export function waveformPeakWindow(
+  peaksLength: number,
+  sourceOffsetSec: number,
+  durationSec: number,
+  speed: number,
+  assetDurationSec: number,
+): { startFrac: number; endFrac: number } {
+  if (peaksLength <= 0 || assetDurationSec <= 0) {
+    return { startFrac: 0, endFrac: 1 };
+  }
+  const effSpeed = speed > 0 ? speed : 1;
+  const startFrac = Math.max(0, Math.min(1, sourceOffsetSec / assetDurationSec));
+  const endFrac = Math.max(startFrac, Math.min(1, (sourceOffsetSec + durationSec * effSpeed) / assetDurationSec));
+  return { startFrac, endFrac };
+}
+
 function drawWaveform(
   ctx: CanvasRenderingContext2D, clip: Clip,
   x: number, y: number, w: number, h: number,
@@ -529,14 +546,18 @@ function drawWaveform(
   // Try real decoded peaks first
   const peaks = mediaManager.getCachedWaveform(clip.asset_id);
   if (peaks && peaks.length > 0) {
-    // Kick off decode if this was a placeholder empty array
     ctx.fillStyle = 'rgba(255,255,255,0.62)';
     const n = peaks.length;
+    const assetDur = mediaManager.getDuration(clip.asset_id);
+    const { startFrac, endFrac } = waveformPeakWindow(
+      n, clip.source_offset_sec, clip.duration_sec, clip.speed, assetDur,
+    );
+    const spanFrac = Math.max(1e-6, endFrac - startFrac);
     const usable = Math.max(1, Math.floor(w / (barW + gap)));
     for (let i = 0; i < usable; i++) {
-      // Map visible bar index -> peak index, honoring source offset/speed window
       const frac = usable > 1 ? i / (usable - 1) : 0;
-      const pIdx = Math.min(n - 1, Math.floor(frac * n));
+      const peakFrac = startFrac + frac * spanFrac;
+      const pIdx = Math.min(n - 1, Math.max(0, Math.floor(peakFrac * n)));
       const amp = Math.max(1.5, peaks[pIdx] * maxAmp);
       ctx.fillRect(x + 4 + i * (barW + gap), mid - amp, barW, amp * 2);
     }

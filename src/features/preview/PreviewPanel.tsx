@@ -41,6 +41,8 @@ import {
   getClipTransform,
   getPreviewMediaVersion,
   hitTestTextClipForEdit,
+  hitTestTopClipAt,
+  interpolatedTransformAt,
   IDENTITY_TRANSFORM,
   perfNow,
   transitionGeometry,
@@ -256,7 +258,7 @@ export function PreviewPanel() {
       const rect = e.currentTarget.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
-      const tf = getClipTransform(target.clip);
+      const tf = interpolatedTransformAt(target.clip, usePreviewStore.getState().currentTimeSec);
       const layout = transformHandleLayout(target.frame, tf);
       const hit = hitTestTransform(px, py, layout);
       if (hit) {
@@ -296,17 +298,32 @@ export function PreviewPanel() {
       const store = useTimelineStore.getState();
       const clip = store.getClip(drag.clipId);
       if (clip) {
-        store.updateClip(drag.clipId, {
-          metadata: {
-            ...(clip.metadata ?? {}),
-            transform: {
-              x: Number(outcome.transform.x.toFixed(5)),
-              y: Number(outcome.transform.y.toFixed(5)),
-              scale: Number(outcome.transform.scale.toFixed(5)),
-              rotation: Number(outcome.transform.rotation.toFixed(3)),
+        const nextX = Number(outcome.transform.x.toFixed(5));
+        const nextY = Number(outcome.transform.y.toFixed(5));
+        const nextScale = Number(outcome.transform.scale.toFixed(5));
+        const nextRot = Number(outcome.transform.rotation.toFixed(3));
+        // WP-2.2：若片段已有变换关键帧，拖手柄时在当前时刻自动更新或插入关键帧
+        const hasTransformKf = Array.isArray(clip.keyframes) && clip.keyframes.some(
+          (k) => k.properties && ('position_x' in k.properties || 'position_y' in k.properties || 'scale' in k.properties || 'rotation' in k.properties),
+        );
+        if (hasTransformKf && clip.duration_sec > 0) {
+          const nowT = usePreviewStore.getState().currentTimeSec;
+          const localT = Math.max(0, Math.min(1, (nowT - clip.start_sec) / clip.duration_sec));
+          const roundedT = Math.round(localT * 1000) / 1000;
+          store.addKeyframe(drag.clipId, roundedT, {
+            position_x: nextX,
+            position_y: nextY,
+            scale: nextScale,
+            rotation: nextRot,
+          });
+        } else {
+          store.updateClip(drag.clipId, {
+            metadata: {
+              ...(clip.metadata ?? {}),
+              transform: { x: nextX, y: nextY, scale: nextScale, rotation: nextRot },
             },
-          },
-        });
+          });
+        }
       }
       setGuides(outcome.guides);
       return;
@@ -352,10 +369,28 @@ export function PreviewPanel() {
     if (!s.dragging) {
       const ae = document.activeElement as HTMLElement | null;
       if (ae && ae !== document.body && typeof ae.blur === 'function') ae.blur();
-      resolveCanvasClickAction({
-        hitsText: s.lastUpWasDouble === true,
+      const wrap = wrapRef.current;
+      let hit: Clip | null = null;
+      if (wrap) {
+        const rect = wrap.getBoundingClientRect();
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+        const pst = usePreviewStore.getState();
+        const tl = useTimelineStore.getState().timeline;
+        const fr = computePreviewFrameRect(rect.width, rect.height, tl.width, tl.height, pst.zoomLevel);
+        hit = hitTestTopClipAt(px, py, fr, tl.tracks, pst.currentTimeSec);
+      }
+      const res = resolveCanvasClickAction({
+        hitsText: !!hit,
         isDouble: s.lastUpWasDouble === true,
+        dragging: false,
       });
+      // WP-2.2：单击画布按 z 序命中选片或点空白取消选中
+      if (res.action === 'select' && hit) {
+        useSelectionStore.getState().selectClip(hit.id);
+      } else if (res.action === 'none' && !s.lastUpWasDouble) {
+        useSelectionStore.getState().deselectAll();
+      }
     }
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
       try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already released */ }
