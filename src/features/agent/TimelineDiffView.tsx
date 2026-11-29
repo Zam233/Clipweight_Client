@@ -9,6 +9,7 @@ import { requirementsApi } from '@/services/api';
 import { TRACK_COLORS } from '@/types/timeline';
 import type { Timeline, Clip, ClipKind } from '@/types/timeline';
 import { Button, Badge } from '@/components/ui';
+import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import { mediaManager } from '@/services/media/mediaManager';
 import { Check, GitCompare, Plus, Minus, Pencil, X, Merge, Wrench, Loader2 } from 'lucide-react';
 
@@ -24,6 +25,7 @@ export function TimelineDiffView({
   onDone: () => void;
 }) {
   useTranslation();
+  useModalKeybindingGuard(true);
   const currentTimeline = useTimelineStore((s) => s.timeline);
   const setTimeline = useTimelineStore((s) => s.setTimeline);
 

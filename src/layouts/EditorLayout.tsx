@@ -378,12 +378,12 @@ export function EditorLayout() {
       {!isDesktop && mobilePanel && (
         <>
           <div
-            className="fixed inset-0 z-40 bg-black/40"
+            className="fixed inset-0 z-[39] bg-black/40"
             onClick={() => setMobilePanel(null)}
             aria-hidden="true"
           />
           <div
-            className="fixed top-0 right-0 bottom-0 z-50 w-[85vw] max-w-[420px] bg-surface border-l border-outline-variant/30 flex flex-col shadow-xl"
+            className="fixed top-0 right-0 bottom-0 z-40 w-[85vw] max-w-[420px] bg-surface border-l border-outline-variant/30 flex flex-col shadow-xl"
             role="dialog"
             aria-label={MOBILE_PANEL_LABELS[mobilePanel]}
           >

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
@@ -167,6 +167,7 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
 
   // W7/O3: 撤销历史面板（跳转到任意历史快照 + 中文动作名 + 选中片段数 + 可重做段）
   const [historyOpen, setHistoryOpen] = useState(false);
+  const historyBtnRef = useRef<HTMLDivElement>(null);
   // 字幕导入预览（解析后先看清单与告警，再确认插入）
   const [srtPreview, setSrtPreview] = useState<{
     filename: string;
@@ -691,14 +692,14 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
         </button>
       </Tooltip>
       {/* W7/O3: 历史面板 */}
-      <div className="relative">
+      <div className="relative" ref={historyBtnRef}>
         <Tooltip side="bottom" content={i18nT('feat_history.k_19e0e3f3')}>
           <button onClick={() => setHistoryOpen(!historyOpen)} disabled={readOnly || (!canUndo && !canRedo)}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer">
             <HistoryIcon className="w-4 h-4" />
           </button>
         </Tooltip>
-        {historyOpen && <HistoryPanel open onClose={() => setHistoryOpen(false)} />}
+        {historyOpen && <HistoryPanel open anchorRef={historyBtnRef} onClose={() => setHistoryOpen(false)} />}
       </div>
       <Tooltip side="bottom" content={i18nT('feat_timeline.k_1ec0ecbb')}>
         <button onClick={handleCopy}

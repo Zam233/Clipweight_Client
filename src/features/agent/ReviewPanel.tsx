@@ -8,6 +8,7 @@ import { requirementsApi } from '@/services/api';
 import { useProjectStore } from '@/stores/projectStore';
 import { useTaskStore } from '@/stores/taskStore';
 import { Button } from '@/components/ui';
+import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import { Markdown } from '@/components/shared/Markdown';
 import { resolveMessageAttachments } from './requirementsAttachments';
 import { uid } from '@/lib/utils';
@@ -46,6 +47,7 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
   const [showComment, setShowComment] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  useModalKeybindingGuard(true);
   const contentRef = useRef<HTMLDivElement>(null);
 
   const onSelection = useCallback(() => {
@@ -332,7 +334,10 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
 
       {toolbarPos && !showComment && (
         <div className="fixed z-50 bg-surface-container-high border border-outline-variant/40 rounded-cw-md shadow-xl px-1.5 py-1 flex items-center gap-0.5"
-          style={{ left: toolbarPos.x - 60, top: toolbarPos.y - 40 }}>
+          style={{
+            left: Math.max(12, Math.min((typeof window !== 'undefined' ? window.innerWidth : 1280) - 220, toolbarPos.x - 60)),
+            top: Math.max(12, Math.min((typeof window !== 'undefined' ? window.innerHeight : 800) - 56, toolbarPos.y - 40)),
+          }}>
           <button onClick={() => addAnn('comment')}
             className="flex items-center gap-1 px-2 py-1 rounded-cw-xs text-label-sm text-on-surface-variant hover:text-primary hover:bg-primary/10 cursor-pointer">
             <MessageSquare className="w-3.5 h-3.5" /> {i18nT('feat_agent.k_cf510562')} </button>
@@ -347,7 +352,10 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
 
       {toolbarPos && showComment && (
         <div className="fixed z-50 bg-surface-container-high border border-outline-variant/40 rounded-cw-md shadow-xl p-3 w-64"
-          style={{ left: toolbarPos.x - 130, top: toolbarPos.y - 60 }}>
+          style={{
+            left: Math.max(12, Math.min((typeof window !== 'undefined' ? window.innerWidth : 1280) - 272, toolbarPos.x - 130)),
+            top: Math.max(12, Math.min((typeof window !== 'undefined' ? window.innerHeight : 800) - 140, toolbarPos.y - 60)),
+          }}>
           <textarea value={commentInput} onChange={(e) => setCommentInput(e.target.value)}
             placeholder={i18nT('feat_agent.k_aff7dba3')} rows={2} autoFocus
             className="w-full bg-surface rounded-cw-xs border border-outline-variant/30 p-2 text-label-sm text-on-surface outline-none resize-none" />

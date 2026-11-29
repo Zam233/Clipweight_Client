@@ -11,6 +11,8 @@ import { usePreviewStore } from '@/stores/previewStore';
 import { useHistoryStore } from '@/stores/historyStore';
 import { keybindingEngine } from '@/features/keyboard/KeybindingEngine';
 import { Tooltip } from '@/components/ui';
+import { AnchoredPortal } from '@/components/ui/AnchoredPortal';
+import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import { TimelineContextMenu } from './TimelineContextMenu';
 import type { TimelineContextMenuItem } from './TimelineContextMenu';
 import { formatTimecode, cn } from '@/lib/utils';
@@ -78,6 +80,9 @@ export function TimelinePanel() {
   const setMarkerOut = usePreviewStore((s) => s.setMarkerOut);
   const setLoopRegion = usePreviewStore((s) => s.setLoopRegion);
   const [trackMgrOpen, setTrackMgrOpen] = useState(false);
+  const trackMgrRef = useRef<HTMLDivElement>(null);
+  const canvasSettingsRef = useRef<HTMLDivElement>(null);
+  const versionHistoryRef = useRef<HTMLDivElement>(null);
   // M8: 重命名标记弹层（{ time, name }）
   const [renamingMarker, setRenamingMarker] = useState<{ time: number; name: string } | null>(null);
   // C5: 画布设置弹层（分辨率/帧率）
@@ -506,7 +511,7 @@ export function TimelinePanel() {
         </Tooltip>
 
         {/* Track manager */}
-        <div className="relative">
+        <div className="relative" ref={trackMgrRef}>
           <Tooltip content={i18nT('feat_timeline.k_12cfdc91')}>
             <button onClick={() => setTrackMgrOpen(!trackMgrOpen)}
               className={cn('p-1.5 rounded-cw-xs transition-colors cursor-pointer',
@@ -515,7 +520,7 @@ export function TimelinePanel() {
             </button>
           </Tooltip>
           {trackMgrOpen && (
-            <TrackManagerDropdown onClose={() => setTrackMgrOpen(false)} />
+            <TrackManagerDropdown anchorRef={trackMgrRef} onClose={() => setTrackMgrOpen(false)} />
           )}
         </div>
 
@@ -559,7 +564,7 @@ export function TimelinePanel() {
         <div className="flex-1" />
 
         {/* C5: 画布设置（分辨率/帧率） */}
-        <div className="relative">
+        <div className="relative" ref={canvasSettingsRef}>
           <Tooltip content={i18nT('feat_timeline.k_eba6b842')}>
             <button onClick={() => setCanvasSettingsOpen(!canvasSettingsOpen)}
               className={cn('p-1.5 rounded-cw-xs transition-colors cursor-pointer',
@@ -569,6 +574,7 @@ export function TimelinePanel() {
           </Tooltip>
           {canvasSettingsOpen && (
             <CanvasSettingsPopover
+              anchorRef={canvasSettingsRef}
               width={timeline.width}
               height={timeline.height}
               fps={timeline.fps}
@@ -579,7 +585,7 @@ export function TimelinePanel() {
         </div>
 
         {/* G1: 版本历史 */}
-        <div className="relative">
+        <div className="relative" ref={versionHistoryRef}>
           <Tooltip content={i18nT('feat_timeline.k_8770418b')}>
             <button onClick={() => {
               setHistoryOpen(!historyOpen);
@@ -592,6 +598,7 @@ export function TimelinePanel() {
           </Tooltip>
           {historyOpen && (
             <VersionHistoryPopover
+              anchorRef={versionHistoryRef}
               versions={versions}
               busy={historyBusy}
               error={historyError}
@@ -782,7 +789,7 @@ export function TimelinePanel() {
 /**
  * TrackManagerDropdown — per-track controls: lock, mute, reorder, delete.
  */
-function TrackManagerDropdown({ onClose }: { onClose: () => void }) {
+function TrackManagerDropdown({ anchorRef, onClose }: { anchorRef?: React.RefObject<HTMLElement | null>; onClose: () => void }) {
   useTranslation();
   const tracks = useTimelineStore((s) => s.timeline.tracks);
   const toggleTrackLock = useTimelineStore((s) => s.toggleTrackLock);
@@ -797,11 +804,7 @@ function TrackManagerDropdown({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <>
-      {/* click-outside backdrop */}
-      <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div className="absolute left-0 top-full mt-1.5 z-50 w-[260px] bg-surface-container-high border border-outline-variant/50
-        rounded-cw-md shadow-2xl shadow-black/50 overflow-hidden">
+    <AnchoredPortal open onClose={onClose} anchorRef={anchorRef} align="left" width={260} estimatedHeight={320} ariaLabel={i18nT('feat_timeline.k_12cfdc91')}>
         <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/30">
           <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">{i18nT('feat_timeline.k_bd546538')}{tracks.length})</span>
           <button onClick={onClose} className="p-1 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
@@ -854,8 +857,7 @@ function TrackManagerDropdown({ onClose }: { onClose: () => void }) {
             );
           })}
         </div>
-      </div>
-    </>
+    </AnchoredPortal>
   );
 }
 
@@ -872,8 +874,9 @@ function kindLabel(kind: ClipKind): string {
  * 提交即生效（history 在编辑器中由 autosave 承担），输入做边界钳制。
  */
 function CanvasSettingsPopover({
-  width, height, fps, onChange, onClose,
+  anchorRef, width, height, fps, onChange, onClose,
 }: {
+  anchorRef?: React.RefObject<HTMLElement | null>;
   width: number;
   height: number;
   fps: number;
@@ -919,10 +922,7 @@ function CanvasSettingsPopover({
   };
 
   return (
-    <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div className="absolute right-0 top-full mt-1.5 z-50 w-[240px] bg-surface-container-high border border-outline-variant/50
-        rounded-cw-md shadow-2xl shadow-black/50 overflow-hidden">
+    <AnchoredPortal open onClose={onClose} anchorRef={anchorRef} align="right" width={240} estimatedHeight={240} ariaLabel={i18nT('feat_timeline.k_eba6b842')}>
         <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/30">
           <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">{i18nT('feat_timeline.k_eba6b842')}</span>
           <button onClick={onClose} className="p-1 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
@@ -958,8 +958,7 @@ function CanvasSettingsPopover({
               {i18nT('feat_properties.k_4562024d')} </button>
           </div>
         </div>
-      </div>
-    </>
+    </AnchoredPortal>
   );
 }
 
@@ -967,8 +966,9 @@ function CanvasSettingsPopover({
  * G1: 版本历史弹层 — 列出项目快照，支持 保存快照 / 恢复 / 清空。
  */
 function VersionHistoryPopover({
-  versions, busy, error, onSnapshot, onRestore, onClear, onClose,
+  anchorRef, versions, busy, error, onSnapshot, onRestore, onClear, onClose,
 }: {
+  anchorRef?: React.RefObject<HTMLElement | null>;
   versions: TimelineVersionEntry[];
   busy: boolean;
   error: string | null;
@@ -979,10 +979,7 @@ function VersionHistoryPopover({
 }) {
   useTranslation();
   return (
-    <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div className="absolute right-0 top-full mt-1.5 z-50 w-[300px] bg-surface-container-high border border-outline-variant/50
-        rounded-cw-md shadow-2xl shadow-black/50 overflow-hidden">
+    <AnchoredPortal open onClose={onClose} anchorRef={anchorRef} align="right" width={300} estimatedHeight={340} ariaLabel={i18nT('feat_timeline.k_8770418b')}>
         <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/30">
           <span className="text-label font-medium text-on-surface-variant uppercase tracking-wide">{i18nT('feat_timeline.k_8770418b')}</span>
           <div className="flex items-center gap-1">
@@ -1029,8 +1026,7 @@ function VersionHistoryPopover({
               {i18nT('feat_timeline.k_e54590db')} </button>
           </div>
         )}
-      </div>
-    </>
+    </AnchoredPortal>
   );
 }
 
@@ -1050,15 +1046,18 @@ function MarkerRenameInput({
   useTranslation();
   const [value, setValue] = useState(initialName);
   const inputRef = useRef<HTMLInputElement>(null);
+  useModalKeybindingGuard(true);
 
   useEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
   }, []);
 
-  const x = engine
+  const rawX = engine
     ? Math.max(0, HEADER_W + time * engine.zoom - engine.scrollX)
     : 8;
+  const maxW = typeof window !== "undefined" ? window.innerWidth - 180 : 600;
+  const x = Math.min(rawX, Math.max(8, maxW));
 
   return (
     <div

@@ -14,7 +14,9 @@ import { useEffect, useId, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 
+import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui';
+import { Z_CLASS } from '@/components/ui/zIndex';
 import { cn } from '@/lib/utils';
 import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import type { PendingExecApproval } from '@/types/supervisor';
@@ -61,6 +63,8 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
       ? i18nT('feat_supervisor.k_cab8fca2', { v0: Math.ceil(expiresMs / 1000) })
       : i18nT('feat_supervisor.k_1354374f');
 
+  const expired = expiresMs != null && expiresMs <= 0;
+
   if (!approval) return null;
 
   const needsConfirm = approval.riskLevel === 'high' || approval.riskLevel === 'critical';
@@ -74,13 +78,14 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
     onApprove?.(needsConfirm && confirmed, false);
   };
 
-  return (
+  const dialogNode = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={stage === 2 ? i18nT('feat_supervisor.k_3249e825') : i18nT('feat_supervisor.k_92cab386')}
       className={cn(
-        'fixed inset-0 z-50 flex items-center justify-center bg-black/50',
+        'fixed inset-0 flex items-center justify-center bg-black/50',
+        Z_CLASS.security,
         className,
       )}
     >
@@ -183,14 +188,14 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
             {stage === 2 ? i18nT('feat_supervisor.k_376ed2ef') : i18nT('feat_copilot.k_03e210a6')}
           </Button>
           {stage === 1 ? (
-            <Button size="sm" onClick={firstStep} disabled={busy || (needsConfirm && !confirmed)}>
+            <Button size="sm" onClick={firstStep} disabled={busy || expired || (needsConfirm && !confirmed)}>
               {needsDouble ? i18nT('feat_supervisor.k_1fc1afc5') : i18nT('feat_supervisor.k_d5fde612')}
             </Button>
           ) : (
             <Button
               size="sm"
               onClick={() => onApprove?.(needsConfirm, true)}
-              disabled={busy || !finalConfirmed}
+              disabled={busy || expired || !finalConfirmed}
             >
               {i18nT('feat_agent.k_ae1109f3')} </Button>
           )}
@@ -198,4 +203,5 @@ export function ExecPermissionDialog({ approval, onApprove, onReject, busy, clas
       </div>
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(dialogNode, document.body) : dialogNode;
 }

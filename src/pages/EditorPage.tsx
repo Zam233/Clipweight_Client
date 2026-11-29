@@ -34,7 +34,7 @@ import { projectApi, requirementsApi, taskApi, getApiClient } from '@/services/a
 import { mediaManager } from '@/services/media/mediaManager';
 import { useGlobalKeybindings } from '@/features/keyboard/useGlobalKeybindings';
 import { usePluginShortcuts } from '@/features/plugins/usePluginShortcuts';
-import { keybindingEngine } from '@/features/keyboard/KeybindingEngine';
+import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import { ShortcutCheatSheet } from '@/features/keyboard/ShortcutCheatSheet';
 import { useRequirementsAutoStart } from '@/features/agent/useRequirementsAutoStart';
 import { tabSync } from '@/services/tabSync';
@@ -59,13 +59,8 @@ export function EditorPage() {
   const { cheatSheetOpen, setCheatSheetOpen } = useGlobalKeybindings();
   // D-3j：插件贡献的快捷键（挂载注册/卸载注销）
   usePluginShortcuts();
-  // P2-19: 快捷键速查表打开时视为模态——单键快捷键不触发
-  useEffect(() => {
-    keybindingEngine.setModalOpen(cheatSheetOpen);
-    return () => {
-      if (cheatSheetOpen) keybindingEngine.setModalOpen(false);
-    };
-  }, [cheatSheetOpen]);
+  // P2-19 & WP-0.2: 快捷键速查表打开时使用引用计数守卫，避免初始 false 下溢 modalDepth
+  useModalKeybindingGuard(cheatSheetOpen);
   const dirtyRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const trackCount = useTimelineStore((s) => s.timeline.tracks.length);
@@ -836,7 +831,7 @@ export function EditorPage() {
       {draftPrompt && (
         <div
           data-testid="draft-restore-banner"
-          className="fixed left-1/2 -translate-x-1/2 bottom-6 z-50 flex items-center gap-3
+          className="fixed left-1/2 -translate-x-1/2 bottom-6 z-40 flex items-center gap-3
             rounded-cw-md border border-outline-variant/50 bg-surface-container-high px-4 py-2.5 shadow-2xl shadow-black/50"
         >
           <span className="text-body-sm text-on-surface">
