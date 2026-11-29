@@ -12,7 +12,8 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { toast } from '@/stores/toastStore';
 import { Button, Tooltip } from '@/components/ui';
-import { formatTimecode, uid } from '@/lib/utils';
+import { uid } from '@/lib/utils';
+import { TimecodeDisplay } from '@/features/preview/components/TimecodeDisplay';
 import { usePluginSlots } from '@/features/plugins/usePluginSlots';
 import { usableContributions } from '@/features/plugins/slots';
 import { executePluginAction } from '@/features/plugins/executePluginAction';
@@ -99,8 +100,6 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
   const [draftName, setDraftName] = useState('');
   const isPlaying = usePreviewStore((s) => s.isPlaying);
   const togglePlay = usePreviewStore((s) => s.togglePlay);
-  const currentTimeSec = usePreviewStore((s) => s.currentTimeSec);
-  const durationSec = usePreviewStore((s) => s.durationSec);
   const fps = usePreviewStore((s) => s.fps);
   const stepForward = usePreviewStore((s) => s.stepForward);
   const stepBackward = usePreviewStore((s) => s.stepBackward);
@@ -752,11 +751,14 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
           </button>
         </Tooltip>
 
-        {/* Timecode */}
-        <div className="ml-3 font-mono text-body-sm text-on-surface bg-surface-container px-3 py-1 rounded-cw-xs border border-outline-variant/30">
-          <span className="text-primary">{formatTimecode(currentTimeSec, fps)}</span>
-          <span className="text-on-surface-variant"> / {formatTimecode(durationSec, fps)}</span>
-        </div>
+        {/* Timecode (WP-2.1 独立叶子隔离 60Hz 更新) */}
+        <TimecodeDisplay
+          fps={fps}
+          showDuration
+          className="ml-3 font-mono text-body-sm text-on-surface bg-surface-container px-3 py-1 rounded-cw-xs border border-outline-variant/30"
+          currentClassName="text-primary"
+          durationClassName="text-on-surface-variant"
+        />
       </div>
 
       {/* Panel toggles */}

@@ -432,7 +432,6 @@ function StatusBar() {
   const lastSavedAt = useProjectStore((s) => s.lastSavedAt);
   const saveError = useProjectStore((s) => s.saveError);
   const isDirty = useTimelineStore((s) => s.isDirty);
-  const currentTime = usePreviewStore((s) => s.currentTimeSec);
   const fps = useTimelineStore((s) => s.timeline.fps);
   const duration = useTimelineStore((s) => s.timeline.duration_sec);
   const tracks = useTimelineStore((s) => s.timeline.tracks);
@@ -457,8 +456,6 @@ function StatusBar() {
   }
   const statusDirty = isDirty && !isSaving && !saveError;
 
-  const currentFrame = secondsToFrame(currentTime, fps);
-  const totalFrames = secondsToFrame(duration, fps);
 
   return (
     <div className="flex items-center justify-between px-3 py-1 bg-surface-dim border-t border-outline-variant/30 text-caption text-on-surface-variant shrink-0">
@@ -491,16 +488,41 @@ function StatusBar() {
             {showFramesInRuler ? i18nT('feat_properties.k_63917a8d') : i18nT('editor.k_506fbaf0')}
           </button>
         </Tooltip>
-        <button
-          onClick={() => setShowFrames(!showFrames)}
-          className="font-mono hover:text-primary transition-colors cursor-pointer"
-          title={i18nT('editor.k_574f3367')}
-        >
-          {showFrames ? i18nT('editor.k_586dbcf4', { v0: currentFrame, v1: totalFrames }) : formatTimecode(currentTime, fps)}
-        </button>
+        <StatusBarTimecode
+          fps={fps}
+          duration={duration}
+          showFrames={showFrames}
+          onToggle={() => setShowFrames(!showFrames)}
+        />
         <span className={cn('font-mono', statusDirty && 'text-warning')}>{statusText}</span>
       </div>
     </div>
+  );
+}
+
+/** WP-2.1：StatusBar 高频时间码独立叶子，避免 60Hz 播放时重绘整个 StatusBar。 */
+function StatusBarTimecode({
+  fps,
+  duration,
+  showFrames,
+  onToggle,
+}: {
+  fps: number;
+  duration: number;
+  showFrames: boolean;
+  onToggle: () => void;
+}) {
+  const currentTime = usePreviewStore((s) => s.currentTimeSec);
+  const currentFrame = secondsToFrame(currentTime, fps);
+  const totalFrames = secondsToFrame(duration, fps);
+  return (
+    <button
+      onClick={onToggle}
+      className="font-mono hover:text-primary transition-colors cursor-pointer"
+      title={i18nT('editor.k_574f3367')}
+    >
+      {showFrames ? i18nT('editor.k_586dbcf4', { v0: currentFrame, v1: totalFrames }) : formatTimecode(currentTime, fps)}
+    </button>
   );
 }
 

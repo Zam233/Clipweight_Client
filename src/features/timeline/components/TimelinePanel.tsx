@@ -15,7 +15,8 @@ import { AnchoredPortal } from '@/components/ui/AnchoredPortal';
 import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import { TimelineContextMenu } from './TimelineContextMenu';
 import type { TimelineContextMenuItem } from './TimelineContextMenu';
-import { formatTimecode, cn } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { TimecodeDisplay } from '@/features/preview/components/TimecodeDisplay';
 import { asText } from '@/lib/render';
 import type { ClipKind } from '@/types/timeline';
 import { TRACK_COLORS } from '@/types/timeline';
@@ -74,7 +75,6 @@ export function TimelinePanel() {
   const snapToGrid = useSettingsStore((s) => s.snapToGrid);
   const setSnapToGrid = useSettingsStore((s) => s.setSnapToGrid);
   const snapGridSec = useSettingsStore((s) => s.snapGridSec);
-  const currentTimeSec = usePreviewStore((s) => s.currentTimeSec);
   const fps = usePreviewStore((s) => s.fps);
   const setMarkerIn = usePreviewStore((s) => s.setMarkerIn);
   const setMarkerOut = usePreviewStore((s) => s.setMarkerOut);
@@ -323,18 +323,14 @@ export function TimelinePanel() {
   };
 
   const handleSplitAtPlayhead = () => {
-    // 批C(P1)：先确认播放头命中片段，再推历史（旧实现空拆分留幽灵条目）
-    const hits = useTimelineStore
-      .getState()
-      .timeline.tracks.some(
-        (tr) => tr.kind === 'video' || tr.kind === 'audio' || tr.kind === 'image',
-      );
+    // 批C(P1) + WP-2.1：事件回调内按需读最新播放头，不再根级订阅 60Hz currentTimeSec
+    const t = usePreviewStore.getState().currentTimeSec;
     const within = useTimelineStore
       .getState()
       .timeline.tracks.some(
         (tr) =>
           tr.clips.some(
-            (c) => currentTimeSec > c.start_sec && currentTimeSec < c.start_sec + c.duration_sec,
+            (c) => t > c.start_sec && t < c.start_sec + c.duration_sec,
           ),
       );
     if (!within) {
@@ -342,7 +338,6 @@ export function TimelinePanel() {
       return;
     }
     useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, 'split');
-    const t = currentTimeSec;
     selectedClipIds.forEach((id) => splitClip(id, t));
   };
 
@@ -610,10 +605,11 @@ export function TimelinePanel() {
           )}
         </div>
 
-        {/* Timecode readout */}
-        <span className="font-mono text-mono text-primary bg-surface-container px-2 py-0.5 rounded-cw-xs mr-2">
-          {formatTimecode(currentTimeSec, fps)}
-        </span>
+        {/* Timecode readout (WP-2.1 独立叶子隔离 60Hz 更新) */}
+        <TimecodeDisplay
+          fps={fps}
+          className="font-mono text-mono text-primary bg-surface-container px-2 py-0.5 rounded-cw-xs mr-2"
+        />
 
         {/* Zoom controls */}
         <Tooltip content={i18nT('feat_timeline.k_3a7c76b3')}>

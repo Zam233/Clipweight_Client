@@ -25,8 +25,9 @@ export function MotionSpecOverlay({ wrapRef }: { wrapRef: RefObject<HTMLDivEleme
   const timeline = useTimelineStore((s) => s.timeline);
   const projectId = useProjectStore((s) => s.projectId);
   const enabled = isMotionSpec3DEnabled(projectId);
-  const t = usePreviewStore((s) => s.currentTimeSec);
   const playing = usePreviewStore((s) => s.isPlaying);
+  // WP-2.1：播放态由 Canvas 接管，禁止订阅 60Hz currentTimeSec
+  const t = usePreviewStore((s) => (s.isPlaying ? -1 : s.currentTimeSec));
   const zoom = usePreviewStore((s) => s.zoomLevel);
   const [frame, setFrame] = useState<FrameRect | null>(null);
   const requestOverlay = useOverlayStore((s) => s.requestOverlay);

@@ -1270,11 +1270,20 @@ function MgSpecSection({ clip }: { clip: Clip }) {
  * AnimationSection — apply animation presets and visualize keyframes on a
  * mini timeline strip (P4-7 / P4-9).
  */
+/** WP-2.1：独立高频播放头指针叶子，避免 AnimationSection 60Hz 重绘。 */
+function ClipPlayheadNeedle({ startSec, durationSec }: { startSec: number; durationSec: number }) {
+  // WP-2.1：播放中冻结订阅值（返回 -1），零 60Hz 重绘；暂停/拖动时精确响应
+  const pausedTimeSec = usePreviewStore((s) => (s.isPlaying ? -1 : s.currentTimeSec));
+  const currentTimeSec = pausedTimeSec < 0 ? usePreviewStore.getState().currentTimeSec : pausedTimeSec;
+  if (currentTimeSec < startSec || currentTimeSec > startSec + durationSec) return null;
+  const localT = durationSec > 0 ? Math.min(1, Math.max(0, (currentTimeSec - startSec) / durationSec)) : 0;
+  return <span className="absolute top-0 bottom-0 w-px bg-playhead z-10" style={{ left: `${localT * 100}%` }} />;
+}
+
 function AnimationSection({ clip }: { clip: Clip }) {
   useTranslation();
   const updateClip = useTimelineStore((s) => s.updateClip);
   const setCurrentTime = usePreviewStore((s) => s.setCurrentTime);
-  const currentTimeSec = usePreviewStore((s) => s.currentTimeSec);
   const [activeCat, setActiveCat] = useState<AnimationCategory>('入场');
   const [presets, setPresets] = useState<AnimationPreset[]>(ANIMATION_PRESETS);
   const [presetSource, setPresetSource] = useState<'backend' | 'static'>('static');
@@ -1320,11 +1329,6 @@ function AnimationSection({ clip }: { clip: Clip }) {
   const categories: AnimationCategory[] = ['入场', '出场', '强调', '循环'];
   const visible = presets.filter((p) => p.category === activeCat);
 
-  // Playhead position within clip (0-1) for the strip
-  const localT = clip.duration_sec > 0
-    ? Math.min(1, Math.max(0, (currentTimeSec - clip.start_sec) / clip.duration_sec))
-    : 0;
-  const inClip = currentTimeSec >= clip.start_sec && currentTimeSec <= clip.start_sec + clip.duration_sec;
 
   const seekStrip = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -1371,10 +1375,8 @@ function AnimationSection({ clip }: { clip: Clip }) {
           onClick={seekStrip}
           className="relative h-8 bg-surface rounded-cw-xs border border-outline-variant/30 cursor-pointer overflow-hidden group"
         >
-          {/* playhead */}
-          {inClip && (
-            <span className="absolute top-0 bottom-0 w-px bg-playhead z-10" style={{ left: `${localT * 100}%` }} />
-          )}
+          {/* playhead (WP-2.1 独立叶子) */}
+          <ClipPlayheadNeedle startSec={clip.start_sec} durationSec={clip.duration_sec} />
           {/* keyframe diamonds */}
           {safeKeyframes(clip).map((kf, i) => (
             <span key={i}

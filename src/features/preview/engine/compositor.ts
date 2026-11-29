@@ -1,0 +1,818 @@
+/**
+ * compositor — Canvas 2D 多轨预览合成引擎（WP-2.1 从 PreviewPanel.tsx 拆出）。
+ *
+ * 包含：
+ * - `compositeTimelineClips` / `drawClipToPreview` / `drawNestedTimeline` / `paintClipContent`
+ * - `applyTransitionAlpha` / `transitionGeometry` / `applyMaskClip`
+ * - `drawCover` / `buildFilter` / `hitTestTextClipForEdit`
+ * - `getClipTransform` / `interpolatedTransformAt`
+ * - 媒体版本计数（`bumpPreviewMediaVersion` / `getPreviewMediaVersion`）
+ */
+import { t as i18nT } from '@/i18n';
+import { TRACK_COLORS } from '@/types/timeline';
+import type { Clip, Timeline, Track } from '@/types/timeline';
+import { captionFontSize, textLayout } from '../captionLayout';
+import { orderTracksForComposite } from '../compositeOrder';
+import { drawMgFrame, emptyFidelity, mgParamsOf, mgSpecOf } from '../mgRenderer';
+import { motionPreviewState } from '@/features/textMotion/adapter';
+import { reportMgFidelity } from '../mgFidelity';
+import { useOverlayStore } from '../motionSpecOverlay/overlayStore';
+import type { FrameRect } from '../frameGeometry';
+import { clamp } from '@/lib/utils';
+import { secondsToFrame } from '@/lib/mediaTime';
+import { mediaManager } from '@/services/media/mediaManager';
+import { interpolateProperties } from '@/features/timeline/engine/easing';
+import { contentKey, getPreviewLayerCache, quantize, type Layer2DContext } from '../layerCache';
+import type { FramePerf } from '../perf';
+
+export interface Transform2D {
+  /** Position offset from frame center, normalized (-1..1 of frame size) */
+  x: number;
+  y: number;
+  scale: number;
+  /** Rotation in degrees */
+  rotation: number;
+}
+
+export const IDENTITY_TRANSFORM: Transform2D = { x: 0, y: 0, scale: 1, rotation: 0 };
+
+export interface TransitionGeometry {
+  /** 水平位移（像素）：slide 转场用 */
+  dx: number;
+  /** 可见宽度（像素）：wipe 转场用；null = 不裁剪 */
+  clipW: number | null;
+}
+
+/** 预览循环时钟（performance.now 优先） */
+export function perfNow(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+let previewMediaVersion = 0;
+
+/** 素材状态变化时递增媒体版本（供缓存键失效） */
+export function bumpPreviewMediaVersion(): number {
+  previewMediaVersion += 1;
+  return previewMediaVersion;
+}
+
+/** 当前媒体版本（诊断/测试用） */
+export function getPreviewMediaVersion(): number {
+  return previewMediaVersion;
+}
+
+/** Read a clip's base transform from metadata (static edit) — keyframes animate on top. */
+export function getClipTransform(clip: Clip): Transform2D {
+  const t = (clip.metadata?.transform ?? {}) as Partial<Transform2D>;
+  return {
+    x: t.x ?? 0,
+    y: t.y ?? 0,
+    scale: t.scale ?? 1,
+    rotation: t.rotation ?? 0,
+  };
+}
+
+/** 取片段在时刻 t 的插值后变换（与画面渲染、变换手柄保持同源）。 */
+export function interpolatedTransformAt(clip: Clip, t: number): Transform2D {
+  const localT = clip.duration_sec > 0 ? (t - clip.start_sec) / clip.duration_sec : 0;
+  const tf: Transform2D = { ...getClipTransform(clip) };
+  const kfs = Array.isArray(clip.keyframes) ? clip.keyframes : [];
+  if (kfs.length > 0) {
+    const props = interpolateProperties(kfs, localT);
+    tf.scale = props.scale ?? tf.scale;
+    tf.x = props.position_x ?? tf.x;
+    tf.y = props.position_y ?? tf.y;
+    tf.rotation = props.rotation ?? tf.rotation;
+  }
+  return tf;
+}
+
+/**
+ * M11: 转场可见性 — 在进/出转场窗口内调制透明度，让淡入淡出/溶解类转场在预览中可见。
+ */
+export function applyTransitionAlpha(opacity: number, clip: Clip, localT: number): number {
+  const dur = Math.max(0.05, clip.transition_duration_sec ?? 0.5);
+  const fadeKinds = new Set(['fade', 'dissolve', 'pixel_dissolve', 'glitch']);
+  if (clip.transition_in && clip.transition_in !== 'hard_cut' && fadeKinds.has(clip.transition_in)) {
+    const windowFrac = clamp(localT / (dur / clip.duration_sec), 0, 1);
+    opacity *= windowFrac;
+  }
+  if (clip.transition_out && clip.transition_out !== 'hard_cut' && fadeKinds.has(clip.transition_out)) {
+    const windowFrac = clamp((1 - localT) / (dur / clip.duration_sec), 0, 1);
+    opacity *= windowFrac;
+  }
+  return clamp(opacity, 0, 1);
+}
+
+/**
+ * 几何转场预览 —— slide 位移 / wipe 擦除。
+ */
+export function transitionGeometry(
+  clip: Clip, localT: number, fw: number, _fh: number,
+): TransitionGeometry {
+  const dur = Math.max(0.05, clip.transition_duration_sec ?? 0.5);
+  const w = clamp(dur / clip.duration_sec, 0, 1);
+  const geo: TransitionGeometry = { dx: 0, clipW: null };
+  if (clip.transition_in === 'slide') {
+    geo.dx += (1 - clamp(localT / w, 0, 1)) * fw;
+  } else if (clip.transition_in === 'wipe') {
+    geo.clipW = clamp(localT / w, 0, 1) * fw;
+  }
+  if (clip.transition_out === 'slide') {
+    geo.dx += -(1 - clamp((1 - localT) / w, 0, 1)) * fw;
+  } else if (clip.transition_out === 'wipe') {
+    const outW = clamp((1 - localT) / w, 0, 1) * fw;
+    geo.clipW = geo.clipW === null ? outW : Math.min(geo.clipW, outW);
+  }
+  return geo;
+}
+
+/**
+ * 蒙版裁剪：支持 rect / ellipse / polygon / star / heart + rotation / inverted / feather。
+ */
+export function applyMaskClip(
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  fx: number, fy: number, fw: number, fh: number,
+): void {
+  if (!clip.mask_type || clip.mask_type === 'none') return;
+  const r = clip.mask_rect ?? { x: 0, y: 0, w: 1, h: 1 };
+  const x = clamp(r.x, 0, 1);
+  const y = clamp(r.y, 0, 1);
+  const w = clamp(r.w, 0.01, 1 - x);
+  const h = clamp(r.h, 0.01, 1 - y);
+  const mx = fx + x * fw;
+  const my = fy + y * fh;
+  const mw = w * fw;
+  const mh = h * fh;
+  const cx = mx + mw / 2;
+  const cy = my + mh / 2;
+  const rx = mw / 2;
+  const ry = mh / 2;
+  const rotation = ((clip.mask_rotation ?? 0) * Math.PI) / 180;
+  const feather = Math.max(0, Math.min(50, clip.mask_feather ?? 0));
+
+  const traceShape = () => {
+    ctx.beginPath();
+    switch (clip.mask_type) {
+      case 'ellipse':
+        ctx.ellipse(cx, cy, rx, ry, rotation, 0, Math.PI * 2);
+        break;
+      case 'polygon': {
+        const sides = Math.max(3, Math.min(12, clip.mask_points ?? 5));
+        for (let i = 0; i < sides; i += 1) {
+          const a = rotation + (2 * Math.PI * i) / sides - Math.PI / 2;
+          const px = cx + rx * Math.cos(a);
+          const py = cy + ry * Math.sin(a);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        break;
+      }
+      case 'star': {
+        const points = Math.max(3, Math.min(12, clip.mask_points ?? 5));
+        const inner = 0.45;
+        for (let i = 0; i < points * 2; i += 1) {
+          const radius = i % 2 === 0 ? 1 : inner;
+          const a = rotation + (Math.PI * i) / points - Math.PI / 2;
+          const px = cx + rx * radius * Math.cos(a);
+          const py = cy + ry * radius * Math.sin(a);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        break;
+      }
+      case 'heart': {
+        const topY = cy - ry * 0.45;
+        ctx.moveTo(cx, cy + ry * 0.9);
+        ctx.bezierCurveTo(cx - rx * 1.1, cy + ry * 0.1, cx - rx * 0.7, topY - ry * 0.7, cx, topY);
+        ctx.bezierCurveTo(cx + rx * 0.7, topY - ry * 0.7, cx + rx * 1.1, cy + ry * 0.1, cx, cy + ry * 0.9);
+        ctx.closePath();
+        break;
+      }
+      default:
+        ctx.rect(mx, my, mw, mh);
+    }
+  };
+
+  if (clip.mask_inverted) {
+    ctx.beginPath();
+    ctx.rect(fx - 2, fy - 2, fw + 4, fh + 4);
+    traceShape();
+    ctx.clip('evenodd');
+    return;
+  }
+
+  if (feather > 0) {
+    const steps = 4;
+    for (let i = steps; i >= 1; i -= 1) {
+      const t = i / steps;
+      ctx.save();
+      ctx.globalAlpha = t * 0.25;
+      ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+      ctx.lineWidth = feather * 2 * (1 - t + 1 / steps);
+      traceShape();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  traceShape();
+  ctx.clip();
+}
+
+/** 嵌套序列合成（深度上限 4 防止循环嵌套）。 */
+export function drawNestedTimeline(
+  ctx: CanvasRenderingContext2D,
+  parent: Clip,
+  _parentTrack: Track,
+  fx: number, fy: number, fw: number, fh: number,
+  t: number,
+  depth: number,
+  dpr = 1,
+  perf?: FramePerf,
+): void {
+  if (depth >= 4 || !parent.nested_timeline) return;
+  const nestedT = t - parent.start_sec;
+  const nt = parent.nested_timeline;
+  const sorted = orderTracksForComposite(nt.tracks);
+  for (const track of sorted) {
+    if (track.hidden) continue;
+    if (track.muted && (track.kind === 'audio' || track.kind === 'waveform')) continue;
+    for (const clip of track.clips) {
+      if (nestedT < clip.start_sec || nestedT >= clip.start_sec + clip.duration_sec) continue;
+      if (clip.enabled === false) continue;
+      if (clip.nested_timeline) {
+        drawNestedTimeline(ctx, clip, track, fx, fy, fw, fh, clip.start_sec + nestedT, depth + 1, dpr, perf);
+        continue;
+      }
+      drawClipToPreview(ctx, clip, track, fx, fy, fw, fh, nestedT, dpr, perf);
+    }
+  }
+}
+
+/** 合成一帧：把时间线上 t 时刻的可见片段按轨道顺序画进 ctx 的给定矩形。 */
+export function compositeTimelineClips(
+  ctx: CanvasRenderingContext2D,
+  timeline: Timeline,
+  t: number,
+  geom: FrameRect,
+  dpr = 1,
+  perf?: FramePerf,
+  playing = false,
+): number {
+  const { fx, fy, fw, fh } = geom;
+  let drawn = 0;
+  const sorted = orderTracksForComposite(timeline.tracks);
+  for (const track of sorted) {
+    if (track.hidden) continue;
+    if (track.muted && (track.kind === 'audio' || track.kind === 'waveform')) continue;
+    for (const clip of track.clips) {
+      if (t < clip.start_sec || t >= clip.start_sec + clip.duration_sec) continue;
+      if (clip.enabled === false) continue;
+      if (useOverlayStore.getState().activeClipIds.includes(clip.id)) continue;
+      if (clip.nested_timeline) {
+        drawNestedTimeline(ctx, clip, track, fx, fy, fw, fh, t, 0, dpr, perf);
+        drawn += 1;
+        continue;
+      }
+      drawClipToPreview(ctx, clip, track, fx, fy, fw, fh, t, dpr, perf, playing);
+      drawn += 1;
+    }
+  }
+  return drawn;
+}
+
+interface ClipPaintEnv {
+  tf: Transform2D;
+  localT: number;
+  speed: number;
+  color: string;
+  opacity: number;
+  entry: ReturnType<typeof mediaManager.get>;
+  perf?: FramePerf;
+  now: () => number;
+  playing?: boolean;
+}
+
+function paintClipContent(
+  ctx: Layer2DContext,
+  clip: Clip,
+  track: Track,
+  fx: number, fy: number, fw: number, fh: number,
+  t: number,
+  env: ClipPaintEnv,
+): boolean {
+  const { tf, localT, speed, color } = env;
+
+  switch (track.kind) {
+    case 'video':
+    case 'image': {
+      const entry = env.entry;
+      const videoEl = entry?.videoEl;
+
+      if (entry?.error) {
+        drawErrorPlaceholder(ctx, fx, fy, fw, fh);
+        return false;
+      }
+
+      let drewReal = false;
+
+      if (track.kind === 'image' && entry?.img) {
+        const img = entry.img;
+        if (img.complete && img.naturalWidth > 0) {
+          drawCover(ctx, img, fx, fy, fw, fh, tf);
+          drewReal = true;
+        }
+      } else if (videoEl && videoEl.readyState >= 2) {
+        const sourceT = (t - clip.start_sec) * speed + clip.source_offset_sec;
+        if (env.playing) {
+          if (Math.abs(videoEl.currentTime - sourceT) > 0.25) {
+            const seekStart = env.now();
+            mediaManager.seekVideo(clip.asset_id, sourceT);
+            if (env.perf) env.perf.resolveMs += env.now() - seekStart;
+          }
+        } else {
+          const seekStart = env.now();
+          mediaManager.seekVideo(clip.asset_id, sourceT);
+          if (env.perf) env.perf.resolveMs += env.now() - seekStart;
+        }
+        drawCover(ctx, videoEl, fx, fy, fw, fh, tf);
+        drewReal = true;
+      }
+
+      if (!drewReal) {
+        const g = ctx.createLinearGradient(fx, fy, fx + fw, fy + fh);
+        g.addColorStop(0, shadeColor(color, -0.5));
+        g.addColorStop(0.5, shadeColor(color, -0.2));
+        g.addColorStop(1, shadeColor(color, -0.6));
+        ctx.fillStyle = g;
+        ctx.fillRect(fx, fy, fw, fh);
+        const sheenX = fx + ((localT * 2) % 1.4 - 0.2) * fw;
+        const sg = ctx.createLinearGradient(sheenX - 80, 0, sheenX + 80, 0);
+        sg.addColorStop(0, 'rgba(255,255,255,0)');
+        sg.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+        sg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = sg;
+        ctx.fillRect(fx, fy, fw, fh);
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.font = "500 14px 'Inter','Noto Sans SC',sans-serif";
+        ctx.textBaseline = 'top';
+        const label = (clip.metadata?.title as string) || clip.asset_id || track.kind;
+        ctx.fillText(label, fx + 16, fy + 14);
+        return false;
+      }
+      return true;
+    }
+    case 'text':
+    case 'caption': {
+      const text = clip.text || '文字';
+      const _motionState = motionPreviewState(clip);
+      if (_motionState === 'spec_without_artifact' || _motionState === 'invalid_spec') {
+        ctx.save();
+        ctx.globalAlpha = clamp(env.opacity, 0, 1);
+        ctx.fillStyle = 'rgba(255,90,90,0.95)';
+        ctx.font = "600 16px 'Inter','Noto Sans SC',sans-serif";
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          _motionState === 'invalid_spec' ? 'MotionSpec 无效，预览已阻止' : 'MotionSpec 待编译',
+          fx + fw / 2, fy + fh / 2,
+        );
+        ctx.restore();
+        return false;
+      }
+      const _textMg = mgSpecOf(clip.metadata);
+      const _ops = clip.metadata?.preview_ops;
+      const _hasMgOp = !Array.isArray(_ops) || _ops.length === 0
+        || _ops.some((op) => op && typeof op === 'object' && op.kind === 'mg_def');
+      if (_textMg && _hasMgOp) {
+        const _mgFid = emptyFidelity();
+        const _mgLocal = Math.max(0, (t - clip.start_sec) * speed + clip.source_offset_sec);
+        ctx.save();
+        ctx.globalAlpha = clamp(env.opacity, 0, 1);
+        const _cw = ctx.canvas.clientWidth || ctx.canvas.width;
+        const _ch = ctx.canvas.clientHeight || ctx.canvas.height;
+        const _dx = ctx.canvas.width / _cw;
+        const _dy = ctx.canvas.height / _ch;
+        ctx.setTransform(_dx, 0, 0, _dy, 0, 0);
+        drawMgFrame(ctx, _textMg, _mgLocal, { x: fx, y: fy, w: fw, h: fh }, _mgFid,
+          mgParamsOf(clip.metadata));
+        ctx.restore();
+        reportMgFidelity(clip.asset_id, _mgFid);
+        return false;
+      }
+      const fontSize = captionFontSize(clip.font_size ?? 48, fw, fh, tf.scale);
+      const fontStyle = clip.font_italic ? 'italic' : 'normal';
+      const fontWeight = clip.font_weight || 'normal';
+      ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${quoteFontFamily(clip.font)}`;
+      const hasLetterSpacing = 'letterSpacing' in ctx;
+      const letterSpacingPx = clip.letter_spacing ?? 0;
+      if (hasLetterSpacing && letterSpacingPx !== 0) {
+        (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${letterSpacingPx}px`;
+      }
+      const isCaptionClip = track.kind === 'caption' || clip.kind === 'caption';
+      const stackIndex = track.clips
+        .slice(0, track.clips.indexOf(clip))
+        .filter((c) => (c.kind === 'text' || c.kind === 'caption') && !c.metadata?.position)
+        .length;
+      const layout = textLayout({
+        position: (clip.metadata?.position as string) ?? (clip.metadata?.style as { position?: string } | undefined)?.position ?? null,
+        textAlign: clip.text_align,
+        isCaption: isCaptionClip,
+        stackIndex,
+        fontSize,
+        fw,
+        fh,
+        trackIndex: track.index,
+      });
+      ctx.textAlign = layout.align;
+      ctx.textBaseline = 'middle';
+      const _style = (clip.metadata?.style as Record<string, unknown> | undefined) || {};
+      const _motion = (clip.metadata?.motion as Record<string, unknown> | undefined)
+        || (((clip.metadata?.text_animation as Record<string, unknown> | undefined)?.motion) as Record<string, unknown> | undefined)
+        || {};
+      const _fill = String(_style.fill || clip.font_color || '#FFFFFF');
+      ctx.fillStyle = _fill;
+      const baseY = fy + layout.y;
+      const baseX = fx + layout.x + Number(_style.offset_x || 0);
+      const maxWidth = fw * 0.9;
+      const _local = Math.max(0, (t - clip.start_sec) * speed);
+      const _motionType = String(_motion.type || '');
+      const _sceneDur = Math.max(0.01, clip.duration_sec || 1);
+      let _visible = text;
+      let _alpha = 1;
+      if (_motionType === 'typewriter' || _motionType === 'word_by_word') {
+        const _reveal = Math.max(0.1, Number(_motion.reveal_sec) || Math.min(2, Math.max(0.6, text.length * 0.08)));
+        const _n = Math.max(1, Array.from(text).length);
+        const _shown = Math.max(1, Math.min(_n, Math.ceil((_local / _reveal) * _n)));
+        _visible = Array.from(text).slice(0, _shown).join('');
+      }
+      if (_motionType === 'fade_in' || _motionType === 'fade_out') {
+        _alpha = Math.max(0, Math.min(1, _local / 0.3));
+      }
+      if (_motionType === 'fade_out') {
+        _alpha = Math.max(0, Math.min(1, (_sceneDur - _local) / 0.3));
+      }
+      ctx.save();
+      ctx.translate(baseX + tf.x * fw, baseY + tf.y * fh);
+      if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
+      ctx.globalAlpha *= _alpha;
+
+      const _fullWidth = ctx.measureText(text).width;
+      const _revealSec = Math.max(0.1, Number(_motion.reveal_sec) || 0.4);
+      const _p = Math.max(0, Math.min(1, _local / _revealSec));
+      const _motionDX = 0;
+      let _motionDY = 0;
+      let _motionScale = 1;
+      if (_motionType === 'slide_in') {
+        _motionDY = (1 - _p) * 80;
+      } else if (_motionType === 'scale_in') {
+        _motionScale = 0.7 + 0.3 * _p;
+      }
+      ctx.translate(_motionDX, _motionDY);
+      if (_motionScale !== 1) ctx.scale(_motionScale, _motionScale);
+      const _drawX = (_motionType === 'typewriter' || _motionType === 'word_by_word')
+        ? -_fullWidth / 2
+        : 0;
+      if ((_motionType === 'typewriter' || _motionType === 'word_by_word')) {
+        ctx.textAlign = 'left';
+      }
+      if (_style.box) {
+        const padX = Number(_style.box_padding_x) || 18;
+        const padY = Number(_style.box_padding_y) || 8;
+        const radius = Number(_style.box_radius) || 6;
+        ctx.save();
+        ctx.fillStyle = String(_style.box_color || 'rgba(0,0,0,0.55)');
+        const bx = _drawX - padX;
+        const by = -fontSize / 2 - padY;
+        const bw = _fullWidth + padX * 2;
+        const bh = fontSize + padY * 2;
+        ctx.beginPath();
+        if (typeof (ctx as CanvasRenderingContext2D & { roundRect?: unknown }).roundRect === 'function') {
+          (ctx as CanvasRenderingContext2D & { roundRect: (x: number, y: number, w: number, h: number, r: number) => void })
+            .roundRect(bx, by, bw, bh, radius);
+        } else {
+          ctx.rect(bx, by, bw, bh);
+        }
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const shadowColor = clip.shadow_color || '';
+      const shadowX = clip.shadow_x ?? 0;
+      const shadowY = clip.shadow_y ?? 0;
+      const shadowBlur = clip.shadow_blur ?? 0;
+      if (shadowBlur > 0 && shadowColor) {
+        ctx.shadowColor = shadowColor;
+        ctx.shadowOffsetX = shadowX;
+        ctx.shadowOffsetY = shadowY;
+        ctx.shadowBlur = shadowBlur;
+      }
+
+      const glowColor = clip.glow_color || '';
+      const glowWidth = clip.glow_width ?? 0;
+      if (glowWidth > 0 && glowColor) {
+        ctx.save();
+        ctx.shadowColor = glowColor;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.shadowBlur = glowWidth;
+        ctx.fillText(_visible, _drawX, 0, maxWidth);
+        ctx.restore();
+      }
+
+      const strokeColor = clip.stroke_color || '#000000';
+      const strokeWidth = clip.stroke_width ?? 0;
+      if (strokeWidth > 0 && strokeColor) {
+        ctx.lineWidth = strokeWidth * 2;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = strokeColor;
+        ctx.strokeText(_visible, _drawX, 0, maxWidth);
+      }
+      ctx.fillText(_visible, _drawX, 0, maxWidth);
+      ctx.restore();
+
+      if (hasLetterSpacing && letterSpacingPx !== 0) {
+        (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
+      }
+      ctx.textAlign = 'left';
+      return true;
+    }
+    case 'animation': {
+      const spec = mgSpecOf(clip.metadata);
+      if (spec) {
+        const mgFidelity = emptyFidelity();
+        const specLocal = Math.max(0, (t - clip.start_sec) * speed + clip.source_offset_sec);
+        ctx.save();
+        ctx.globalAlpha = clamp(env.opacity, 0, 1);
+        if (tf.rotation !== 0) {
+          ctx.translate(fx + fw / 2, fy + fh / 2);
+          ctx.rotate((tf.rotation * Math.PI) / 180);
+          ctx.translate(-(fx + fw / 2), -(fy + fh / 2));
+        }
+        drawMgFrame(ctx, spec, specLocal, { x: fx, y: fy, w: fw, h: fh }, mgFidelity, mgParamsOf(clip.metadata));
+        ctx.restore();
+        reportMgFidelity(clip.asset_id, mgFidelity);
+        return false;
+      }
+      const cx = fx + fw / 2 + tf.x * fw;
+      const cy = fy + fh / 2 + tf.y * fh;
+      const pulse = clip.keyframes.length > 0 ? 1 : 0.8 + 0.2 * Math.sin(localT * Math.PI * 2);
+      const size = (fh * 0.15) * tf.scale * pulse;
+      const shape = (typeof clip.metadata?.shape === 'string' && clip.metadata.shape) || clip.shape || 'rect';
+      ctx.save();
+      ctx.globalAlpha = clamp(env.opacity, 0, 1) * 0.85;
+      ctx.translate(cx, cy);
+      ctx.font = "500 12px 'Inter','Noto Sans SC',sans-serif";
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const badge = '未渲染预览';
+      const badgeW = ctx.measureText(badge).width + 12;
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(-badgeW / 2, size + 8, badgeW, 18);
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillText(badge, 0, size + 11);
+      if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      if (shape === 'ellipse' || shape === 'circle') {
+        ctx.arc(0, 0, size, 0, Math.PI * 2);
+      } else {
+        const rr = Math.min(size, fw * 0.05);
+        ctx.moveTo(-size + rr, -size);
+        ctx.arcTo(size, -size, size, size, rr);
+        ctx.arcTo(size, size, -size, size, rr);
+        ctx.arcTo(-size, size, -size, -size, rr);
+        ctx.arcTo(-size, -size, size, -size, rr);
+        ctx.closePath();
+      }
+      ctx.fill();
+      ctx.restore();
+      reportMgFidelity(clip.asset_id, { ...emptyFidelity(), missingSpec: true });
+      return false;
+    }
+    case 'shape': {
+      ctx.fillStyle = clip.fill || color;
+      ctx.fillRect(fx + fw * 0.3, fy + fh * 0.3, fw * 0.4, fh * 0.4);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+function isCacheableTrack(track: Track): boolean {
+  return track.kind === 'video' || track.kind === 'image'
+    || track.kind === 'text' || track.kind === 'caption' || track.kind === 'shape';
+}
+
+export function drawClipToPreview(
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  track: Track,
+  fx: number, fy: number, fw: number, fh: number,
+  t: number,
+  dpr = 1,
+  perf?: FramePerf,
+  playing = false,
+): void {
+  const localT = (t - clip.start_sec) / clip.duration_sec;
+  const color = TRACK_COLORS[track.kind] ?? '#4F8CFF';
+
+  let opacity = clip.opacity;
+  const tf: Transform2D = { ...getClipTransform(clip) };
+  let speed = clip.speed;
+  const _hasMotionSpec = !!clip.metadata?.motion_spec;
+  if (!_hasMotionSpec && clip.keyframes.length > 0) {
+    const props = interpolateProperties(clip.keyframes, localT);
+    opacity = props.opacity ?? opacity;
+    tf.scale = props.scale ?? tf.scale;
+    tf.x = props.position_x ?? tf.x;
+    tf.y = props.position_y ?? tf.y;
+    tf.rotation = props.rotation ?? tf.rotation;
+    if (props.speed !== undefined) speed = props.speed;
+  }
+
+  opacity = applyTransitionAlpha(opacity, clip, localT);
+
+  if (clip.kind === 'image' && (clip.metadata as { kenburns?: boolean } | undefined)?.kenburns !== false) {
+    const zoom = 1 + 0.10 * Math.min(1, Math.max(0, localT));
+    tf.scale *= zoom;
+  }
+
+  const resolveStart = perfNow();
+  const entry = mediaManager.get(clip.asset_id);
+  if (perf) {
+    perf.resolveMs += perfNow() - resolveStart;
+    perf.layers += 1;
+  }
+
+  const env: ClipPaintEnv = { tf, localT, speed, color, opacity, entry, perf, now: perfNow, playing };
+
+  ctx.save();
+  ctx.globalAlpha = clamp(opacity, 0, 1);
+  if (clip.blend_mode && clip.blend_mode !== 'normal') {
+    (ctx as CanvasRenderingContext2D).globalCompositeOperation = clip.blend_mode as GlobalCompositeOperation;
+  }
+
+  const geo = transitionGeometry(clip, localT, fw, fh);
+  if (geo.clipW !== null) {
+    ctx.beginPath();
+    ctx.rect(fx, fy, Math.max(0, geo.clipW), fh);
+    ctx.clip();
+  }
+  if (geo.dx) ctx.translate(geo.dx, 0);
+
+  applyMaskClip(ctx, clip, fx, fy, fw, fh);
+
+  const fxStr = buildFilter(clip);
+  if (fxStr) {
+    ctx.filter = fxStr;
+  }
+
+  if (isCacheableTrack(track)) {
+    const sourceFps = (clip.metadata?.source_fps as number | undefined) || 30;
+    const sourceFrame = track.kind === 'video' && entry?.videoEl
+      ? secondsToFrame((t - clip.start_sec) * speed + clip.source_offset_sec, sourceFps)
+      : -1;
+    const key = contentKey('media', [
+      track.kind, clip.asset_id, clip.id, sourceFrame, previewMediaVersion,
+      quantize(fx, 1), quantize(fy, 1), quantize(fw, 1), quantize(fh, 1), quantize(dpr, 2),
+      quantize(tf.x), quantize(tf.y), quantize(tf.scale), quantize(tf.rotation),
+      clip.text ?? '', clip.font ?? '', clip.font_size ?? '', clip.font_weight ?? '',
+      clip.font_italic ? 1 : 0, clip.letter_spacing ?? 0, clip.font_color ?? '',
+      clip.text_align ?? '', clip.stroke_width ?? 0, clip.stroke_color ?? '',
+      clip.shadow_blur ?? 0, clip.shadow_color ?? '', clip.shadow_x ?? 0, clip.shadow_y ?? 0,
+      clip.glow_width ?? 0, clip.glow_color ?? '', clip.fill ?? '',
+      (clip.metadata?.position as string) ?? '', (clip.metadata?.shape as string) ?? clip.shape ?? '',
+      clip.kind,
+    ]);
+    const painted = getPreviewLayerCache().draw(
+      ctx, key, { x: fx, y: fy, w: fw, h: fh }, dpr,
+      (layerCtx) => paintClipContent(layerCtx, clip, track, fx, fy, fw, fh, t, env),
+    );
+    if (perf) {
+      if (painted.hit) perf.cacheHits += 1; else perf.cacheMisses += 1;
+    }
+  } else {
+    paintClipContent(ctx, clip, track, fx, fy, fw, fh, t, env);
+  }
+
+  ctx.restore();
+}
+
+export function hitTestTextClipForEdit(
+  px: number, py: number,
+  frame: FrameRect,
+  tracks: Track[],
+  t: number,
+): { clip: Clip; x: number; y: number } | null {
+  const sorted = orderTracksForComposite(tracks).slice().reverse();
+  for (const track of sorted) {
+    if (track.hidden) continue;
+    if (track.kind !== 'text' && track.kind !== 'caption') continue;
+    const clip = track.clips.find((c) => t >= c.start_sec && t < c.start_sec + c.duration_sec && c.enabled !== false);
+    if (!clip) continue;
+    const stackIndex = track.clips
+      .slice(0, track.clips.indexOf(clip))
+      .filter((c) => (c.kind === 'text' || c.kind === 'caption') && !c.metadata?.position)
+      .length;
+    const layout = textLayout({
+      position: (clip.metadata?.position as string) ?? (clip.metadata?.style as { position?: string } | undefined)?.position ?? null,
+      textAlign: clip.text_align,
+      isCaption: track.kind === 'caption' || clip.kind === 'caption',
+      stackIndex,
+      fontSize: captionFontSize(clip.font_size ?? 48, frame.fw, frame.fh, 1),
+      fw: frame.fw,
+      fh: frame.fh,
+      trackIndex: track.index,
+    });
+    const tf = getClipTransform(clip);
+    const ax = frame.fx + layout.x + tf.x * frame.fw;
+    const ay = frame.fy + layout.y + tf.y * frame.fh;
+    if (Math.abs(px - ax) < frame.fw * 0.45 && Math.abs(py - ay) < frame.fh * 0.3) {
+      return { clip, x: ax, y: ay };
+    }
+  }
+  return null;
+}
+
+function quoteFontFamily(family: string | null | undefined): string {
+  if (!family) return "'Noto Sans SC','PingFang SC',sans-serif";
+  if (/^['"]/.test(family)) return family;
+  return family.includes(' ') ? `'${family}'` : family;
+}
+
+function drawErrorPlaceholder(
+  ctx: CanvasRenderingContext2D,
+  fx: number, fy: number, fw: number, fh: number,
+): void {
+  ctx.fillStyle = '#16181F';
+  ctx.fillRect(fx, fy, fw, fh);
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.font = "500 14px 'Inter','Noto Sans SC',sans-serif";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(i18nT('feat_preview.k_93fd4a76'), fx + fw / 2, fy + fh / 2);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+}
+
+export function drawCover(
+  ctx: CanvasRenderingContext2D,
+  src: HTMLVideoElement | HTMLImageElement,
+  fx: number, fy: number, fw: number, fh: number,
+  tf: Transform2D,
+): void {
+  const sw = (src as HTMLVideoElement).videoWidth || (src as HTMLImageElement).naturalWidth;
+  const sh = (src as HTMLVideoElement).videoHeight || (src as HTMLImageElement).naturalHeight;
+  if (!sw || !sh) return;
+  const srcAspect = sw / sh;
+  const dstAspect = fw / fh;
+  let cw = sw, ch = sh, cx = 0, cy = 0;
+  if (srcAspect > dstAspect) {
+    cw = sh * dstAspect;
+    cx = (sw - cw) / 2;
+  } else {
+    ch = sw / dstAspect;
+    cy = (sh - ch) / 2;
+  }
+
+  const centerX = fx + fw / 2;
+  const centerY = fy + fh / 2;
+  const scale = tf.scale;
+  const dw = fw * scale, dh = fh * scale;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(fx, fy, fw, fh);
+  ctx.clip();
+  ctx.translate(centerX + tf.x * fw, centerY + tf.y * fh);
+  if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
+  try {
+    ctx.drawImage(src, cx, cy, cw, ch, -dw / 2, -dh / 2, dw, dh);
+  } catch { /* frame not ready */ }
+  ctx.restore();
+}
+
+export function buildFilter(clip: Clip): string {
+  const parts: string[] = [];
+  if (clip.fx_brightness != null && clip.fx_brightness !== 1) parts.push(`brightness(${clip.fx_brightness})`);
+  if (clip.fx_contrast != null && clip.fx_contrast !== 1) parts.push(`contrast(${clip.fx_contrast})`);
+  if (clip.fx_saturation != null && clip.fx_saturation !== 1) parts.push(`saturate(${clip.fx_saturation})`);
+  if (clip.fx_blur != null && clip.fx_blur > 0) parts.push(`blur(${clip.fx_blur}px)`);
+  if (clip.fx_hue != null && clip.fx_hue !== 0) parts.push(`hue-rotate(${clip.fx_hue}deg)`);
+  return parts.join(' ');
+}
+
+function shadeColor(hex: string, amt: number): string {
+  const h = hex.replace('#', '');
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  const f = (v: number) => clamp(Math.round(amt > 0 ? v + (255 - v) * amt : v * (1 + amt)), 0, 255);
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+}
