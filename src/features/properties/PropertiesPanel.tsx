@@ -14,7 +14,8 @@ import {
   ANIMATION_PRESETS, presetKeyframes, backendPresetsToPresets, animationCategoryLabel,
   type AnimationCategory, type AnimationPreset, type BackendAnimationDef,
 } from './animationPresets';
-import { animationApi, personaApi, getApiClient } from '@/services/api';
+import { animationApi, personaApi } from '@/services/api';
+import { getApiClient } from '@/services/api/client';
 import {
   beginCoalesceWindow, endCoalesceWindow, isCoalesceWindowOpen, shouldPush,
 } from './historyCoalesce';
