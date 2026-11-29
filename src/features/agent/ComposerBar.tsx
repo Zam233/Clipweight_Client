@@ -1,0 +1,312 @@
+/**
+ * 需求对话输入栏（WP-1.3 抽离）：
+ * - 推理强度选择器（B5）
+ * - 意图确认卡插槽（R6）
+ * - 选区片段胶囊 + In/Out 范围胶囊 + 显式「选区编辑 / 普通对话」模式切换
+ * - 附件上传、Enter / 点击发送均重置 textarea 高度、运行中提供停止按钮
+ */
+import { useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
+import { Paperclip, Send, Square, X } from 'lucide-react';
+import { Button } from '@/components/ui';
+import { useAgentStore } from '@/stores/agentStore';
+import { useProjectStore } from '@/stores/projectStore';
+import { useSelectionStore } from '@/stores/selectionStore';
+import { useTimelineStore } from '@/stores/timelineStore';
+import { toast } from '@/stores/toastStore';
+import type { Clip, ClipKind } from '@/types/timeline';
+import { buildSelectionSnapshot, selectionHint, type SelectionSnapshot } from './selectionSnapshot';
+import { IntentCard, type IntentPreview } from './IntentCard';
+
+export type IntentPreviewPayload = {
+  intent: string;
+  intent_raw?: unknown;
+  blocked: boolean;
+  resolution?: {
+    preview?: string[];
+    affected_clip_ids?: string[];
+    questions?: { code: string; text: string; options: { value: string; label: string }[]; op_index: number }[];
+    problems?: string[];
+  };
+  problems?: { level: string; where: string; message: string }[];
+};
+
+export interface PendingIntentState {
+  sid: string;
+  message: string;
+  preview: IntentPreviewPayload;
+  selection: SelectionSnapshot;
+}
+
+export const toIntentCardData = (payload: IntentPreviewPayload): IntentPreview => ({
+  intent: payload.intent,
+  blocked: payload.blocked,
+  preview: payload.resolution?.preview ?? [],
+  affected_clip_ids: payload.resolution?.affected_clip_ids ?? [],
+  questions: payload.resolution?.questions ?? [],
+  problems: payload.resolution?.problems ?? [],
+  hardProblems: payload.problems ?? [],
+});
+
+/** 选中素材标签的显示文案：文字/字幕取 text，否则 metadata.title 或 asset_id。 */
+export function clipDisplayText(clip: Clip, kind: string): string {
+  if ((kind === 'text' || kind === 'caption') && clip.text) return clip.text;
+  if (clip.metadata && typeof clip.metadata.title === 'string') return clip.metadata.title as string;
+  if (clip.asset_id) return clip.asset_id;
+  return kind;
+}
+
+export interface ComposerBarProps {
+  busy: boolean;
+  selectedClips: Array<{ clip: Clip; kind: ClipKind }>;
+  intentPending: PendingIntentState | null;
+  onConfirmIntent: (pending: PendingIntentState, answers: Record<string, string>) => void;
+  onCancelIntent: () => void;
+  onSendChat: (sessionId: string, message: string) => void;
+  onSendEdit: (sessionId: string, message: string) => void;
+  onCancelInFlight: () => void;
+  onUploadFile: (file: File) => void;
+}
+
+export function ComposerBar({
+  busy,
+  selectedClips,
+  intentPending,
+  onConfirmIntent,
+  onCancelIntent,
+  onSendChat,
+  onSendEdit,
+  onCancelInFlight,
+  onUploadFile,
+}: ComposerBarProps) {
+  useTranslation();
+  const [input, setInput] = useState('');
+  // 选中片段时默认走「选区编辑」，但用户可显式切到「普通对话」避免误改片段
+  const [forceChatMode, setForceChatMode] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+
+  const reasoningEffort = useProjectStore((s) => s.reasoningEffort);
+  const setReasoningEffort = useProjectStore((s) => s.setReasoningEffort);
+  const selectedClipIds = useSelectionStore((s) => s.selectedClipIds);
+  const rangeStart = useSelectionStore((s) => s.rangeStart);
+  const rangeEnd = useSelectionStore((s) => s.rangeEnd);
+
+  const effectiveEditMode = selectedClips.length > 0 && !forceChatMode;
+
+  const submitMessage = () => {
+    const sid = useAgentStore.getState().requirementsSessionId;
+    if (!input.trim() || !sid || busy) return;
+    const message = input;
+    setInput('');
+    if (textareaRef.current) textareaRef.current.style.height = 'auto';
+
+    if (forceChatMode) {
+      onSendChat(sid, message);
+      return;
+    }
+
+    // PRD W3.4：按有效选区路由（快照里真能在这条时间线找到的片段）
+    const snap = buildSelectionSnapshot(
+      useSelectionStore.getState().selectedClipIds,
+      useTimelineStore.getState().timeline,
+    );
+    if (snap.ids.length > 0) {
+      if (snap.truncated) toast(selectionHint(snap), 'info');
+      onSendEdit(sid, message);
+    } else {
+      if (selectedClipIds.length > 0) {
+        toast(i18nT('feat_agent.k_abe8a5a5'), 'info');
+      }
+      onSendChat(sid, message);
+    }
+  };
+
+  return (
+    <div className="p-3 border-t border-outline-variant/20 shrink-0" data-testid="composer-bar">
+      {/* B5：推理强度入口 */}
+      <div className="mb-2 flex items-center gap-2 flex-wrap">
+        <label className="text-caption text-on-surface-variant/70" htmlFor="reasoning-effort">
+          {i18nT('feat_agent.k_66778fde')}
+        </label>
+        <select
+          id="reasoning-effort"
+          data-testid="reasoning-effort"
+          className="rounded-cw-sm border border-outline-variant/40 bg-surface-container px-2 py-1 text-caption text-on-surface"
+          value={reasoningEffort}
+          onChange={(e) => setReasoningEffort(e.target.value as '' | 'low' | 'medium' | 'high')}
+        >
+          <option value="">{i18nT('feat_agent.k_57029b9c')}</option>
+          <option value="low">{i18nT('persona.k_b9ee259b')}</option>
+          <option value="medium">{i18nT('persona.k_0869071c')}</option>
+          <option value="high">{i18nT('persona.k_b096b3f5')}</option>
+        </select>
+        {reasoningEffort !== '' && (
+          <span className="text-caption text-on-surface-variant/60">
+            {i18nT('feat_agent.k_dc017a25')}
+          </span>
+        )}
+        {selectedClips.length > 0 && (
+          <div
+            className="ml-auto flex items-center rounded-cw-xs border border-outline-variant/40 bg-surface-container p-0.5 text-caption"
+            data-testid="composer-mode-switch"
+          >
+            <button
+              type="button"
+              data-composer-mode="edit"
+              aria-pressed={effectiveEditMode}
+              onClick={() => setForceChatMode(false)}
+              className={`rounded-cw-xs px-1.5 py-0.5 cursor-pointer transition-colors ${
+                effectiveEditMode ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              {i18nT('feat_agent.modeSelectionEdit')}
+            </button>
+            <button
+              type="button"
+              data-composer-mode="chat"
+              aria-pressed={!effectiveEditMode}
+              onClick={() => setForceChatMode(true)}
+              className={`rounded-cw-xs px-1.5 py-0.5 cursor-pointer transition-colors ${
+                !effectiveEditMode ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              {i18nT('feat_agent.modeNormalChat')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* R6：意图确认卡 */}
+      {intentPending && (
+        <div className="mb-2">
+          <IntentCard
+            data={toIntentCardData(intentPending.preview)}
+            onConfirm={(answers) => onConfirmIntent(intentPending, answers)}
+            onCancel={onCancelIntent}
+          />
+        </div>
+      )}
+
+      {/* 选中片段 / In-Out 范围胶囊 */}
+      {(selectedClips.length > 0 || (rangeStart != null && rangeEnd != null)) && (
+        <div className="flex flex-wrap items-center gap-1.5 mb-2">
+          {selectedClips.length > 0 && (
+            <>
+              <span className="text-caption text-on-surface-variant/60">{i18nT('feat_agent.k_63e8c5f8')}</span>
+              {selectedClips.map(({ clip, kind }) => (
+                <span
+                  key={clip.id}
+                  className="flex items-center gap-1.5 px-2 py-0.5 rounded-cw-full bg-primary-container/60 text-label-sm text-on-primary-container"
+                >
+                  <span className="text-caption text-primary uppercase">{kind}</span>
+                  <span className="max-w-[130px] truncate">{clipDisplayText(clip, kind)}</span>
+                  <button
+                    type="button"
+                    onClick={() => useSelectionStore.getState().selectClip(clip.id, true)}
+                    className="hover:text-error cursor-pointer"
+                    title={i18nT('feat_agent.k_420c29ee')}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+              <button
+                type="button"
+                onClick={() => useSelectionStore.getState().deselectAll()}
+                className="text-caption text-on-surface-variant/60 hover:text-error cursor-pointer"
+              >
+                {i18nT('feat_agent.k_2e9ab493')}
+              </button>
+            </>
+          )}
+          {rangeStart != null && rangeEnd != null && (
+            <span
+              data-testid="composer-range-pill"
+              className="flex items-center gap-1 px-2 py-0.5 rounded-cw-full bg-secondary-container/60 text-caption text-on-surface"
+            >
+              <span>
+                {i18nT('feat_agent.rangeScope', {
+                  v0: rangeStart.toFixed(1),
+                  v1: rangeEnd.toFixed(1),
+                })}
+              </span>
+              <button
+                type="button"
+                onClick={() => useSelectionStore.getState().setRange(null, null)}
+                className="hover:text-error cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          )}
+        </div>
+      )}
+
+      <div className="flex gap-2">
+        <input
+          ref={uploadInputRef}
+          type="file"
+          accept=".txt,.md,.pdf,.docx,.png,.jpg,.jpeg,.webp,.gif,.srt"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onUploadFile(f);
+            e.target.value = '';
+          }}
+        />
+        <Button
+          size="icon"
+          variant="outline"
+          disabled={busy}
+          onClick={() => uploadInputRef.current?.click()}
+          title={i18nT('feat_agent.k_9bda6b94')}
+        >
+          <Paperclip className="w-3.5 h-3.5" />
+        </Button>
+        <textarea
+          ref={textareaRef}
+          value={input}
+          rows={1}
+          onChange={(e) => {
+            setInput(e.target.value);
+            e.target.style.height = 'auto';
+            e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.shiftKey) return;
+            if (e.nativeEvent.isComposing) return;
+            if (busy) return;
+            submitMessage();
+          }}
+          placeholder={
+            effectiveEditMode
+              ? i18nT('feat_agent.k_0e891247')
+              : i18nT('feat_agent.k_cf2c8c9f')
+          }
+          className="flex-1 bg-surface-container rounded-cw-sm px-3 py-2 text-body-sm text-on-surface resize-none
+            outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/50"
+        />
+        {busy ? (
+          <Button
+            size="icon"
+            variant="outline"
+            onClick={onCancelInFlight}
+            title={i18nT('feat_agent.k_76349aa6')}
+          >
+            <Square className="w-3.5 h-3.5" />
+          </Button>
+        ) : (
+          <Button
+            size="icon"
+            onClick={submitMessage}
+            disabled={!input.trim()}
+          >
+            <Send className="w-3.5 h-3.5" />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -2585,7 +2585,10 @@
     "k_8e95414f": "Script: {{v0}}.",
     "k_72fa1e4a": "Estimated duration: {{v0}}s. Please generate a creative brief.",
     "k_37aac9aa": "Backend unreachable; cannot generate brief (enable offline demo fallback in Settings)",
-    "k_8257345a": "Creative brief generated — please review and confirm."
+    "k_8257345a": "Creative brief generated — please review and confirm.",
+    "modeSelectionEdit": "Edit selection",
+    "modeNormalChat": "Chat",
+    "rangeScope": "Range {{v0}}s–{{v1}}s"
   },
   "feat_animation": {
     "k_ee476783": "No Tool / Skill calls yet",

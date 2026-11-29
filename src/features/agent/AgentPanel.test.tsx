@@ -117,200 +117,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('U5: SSE reconnect cap', () => {
-  it('stops reconnecting after 5 consecutive failures and shows disconnect banner', async () => {
-    vi.useFakeTimers();
-    try {
-      useAgentStore.setState({ pipelineId: 'p1', phase: 'structure' });
-      render(<AgentPanel />);
-      await act(async () => {}); // flush SSE 挂接（P0-9 后异步取 token）
-
-      // 初始挂接
-      expect(MockEventSource.instances.length).toBe(1);
-
-      // 连续 5 次断线：前 4 次会 3s 后重连，第 5 次判定断线
-      for (let i = 0; i < 5; i++) {
-        const es = MockEventSource.instances[MockEventSource.instances.length - 1];
-        act(() => {
-          es.onerror?.();
-        });
-        if (i < 4) {
-          act(() => {
-            vi.advanceTimersByTime(3000);
-          });
-          await act(async () => {}); // flush token 微任务后完成 SSE 重挂接
-        }
-      }
-
-      // 第 5 次失败后不再重连
-      expect(MockEventSource.instances.length).toBe(5);
-      act(() => {
-        vi.advanceTimersByTime(30000);
-      });
-      expect(MockEventSource.instances.length).toBe(5);
-      // B2: 最后一个实例已显式 close（不依赖原生自动重连）
-      expect(MockEventSource.instances[4].closed).toBe(true);
-
-      // 红色断线横幅
-      expect(screen.getByText('连接已断开')).toBeTruthy();
-
-      // 写入 error 日志
-      const logs = useAgentStore.getState().logEntries;
-      expect(
-        logs.some((e) => e.type === 'error' && e.summary.includes('SSE 连接已断开')),
-      ).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('resets retry counter on a successful onmessage', async () => {
-    vi.useFakeTimers();
-    try {
-      useAgentStore.setState({ pipelineId: 'p1', phase: 'structure' });
-      render(<AgentPanel />);
-      await act(async () => {}); // flush SSE 挂接（P0-9 后异步取 token）
-
-      // 4 次失败（逼近上限）
-      for (let i = 0; i < 4; i++) {
-        const es = MockEventSource.instances[MockEventSource.instances.length - 1];
-        act(() => {
-          es.onerror?.();
-        });
-        act(() => {
-          vi.advanceTimersByTime(3000);
-        });
-        await act(async () => {}); // flush token 微任务后完成 SSE 重挂接
-      }
-      expect(MockEventSource.instances.length).toBe(5);
-
-      // 收到一条成功事件 → 计数清零
-      const es = MockEventSource.instances[MockEventSource.instances.length - 1];
-      act(() => {
-        es.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'info', summary: 'ok' }) }));
-      });
-
-      // 再次失败 4 次：仍应继续重连（未达到 5 次连续失败）
-      for (let i = 0; i < 4; i++) {
-        const cur = MockEventSource.instances[MockEventSource.instances.length - 1];
-        act(() => {
-          cur.onerror?.();
-        });
-        act(() => {
-          vi.advanceTimersByTime(3000);
-        });
-        await act(async () => {}); // flush token 微任务后完成 SSE 重挂接
-      }
-      expect(MockEventSource.instances.length).toBe(9);
-      expect(screen.queryByText('连接已断开')).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-});
-
-describe('U11: pipeline auto-reconnect after refresh', () => {
-  it('restores pipelineId from sessionStorage and opens SSE on mount', async () => {
-    sessionStorage.setItem('cw_pipeline_id', 'pid-xyz');
-    // 刷新后 store 重置：无 pipelineId、phase 回落 idle
-    useAgentStore.setState({ pipelineId: null, phase: 'idle' });
-
-    render(<AgentPanel />);
-    await act(async () => {}); // flush SSE 挂接
-
-    expect(useAgentStore.getState().pipelineId).toBe('pid-xyz');
-    expect(MockEventSource.instances.length).toBe(1);
-    expect(MockEventSource.instances[0].url).toContain('pid-xyz');
-  });
-
-  it('does not open SSE when no persisted pipelineId', () => {
-    render(<AgentPanel />);
-    expect(MockEventSource.instances.length).toBe(0);
-  });
-});
-
-describe('B17: reset requirements status on pipeline finish', () => {
-  it('SSE done 事件后 store.status 复位为 pipeline_done 且输入框恢复', async () => {
-    useAgentStore.setState({
-      pipelineId: 'p1',
-      phase: 'structure',
-      requirementsStatus: 'pipeline_running',
-      requirementsSessionId: 'req_1',
-      requirementsMessages: [
-        { id: 'm1', role: 'user', content: '选题', timestamp: new Date().toISOString() },
-        { id: 'm2', role: 'assistant', content: '方案已确认', timestamp: new Date().toISOString() },
-      ],
-    });
-    render(<AgentPanel />);
-    await act(async () => {}); // flush SSE 挂接
-    expect(MockEventSource.instances.length).toBe(1);
-
-    // 模拟管线完成事件
-    const es = MockEventSource.instances[0];
-    act(() => {
-      es.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'done' }) }));
-    });
-
-    await act(async () => { await Promise.resolve(); });
-
-    expect(useAgentStore.getState().requirementsStatus).toBe('pipeline_done');
-    // 输入区恢复：发送按钮/输入框存在
-    expect(screen.getByPlaceholderText(/继续与需求 Agent 对话/)).toBeTruthy();
-  });
-
-  it('轮70：成功终态清除上一轮失败残留的错误横幅', async () => {
-    useAgentStore.setState({
-      pipelineId: 'p1',
-      phase: 'structure',
-      requirementsStatus: 'pipeline_running',
-      requirementsSessionId: 'req_1',
-      error: '上一轮失败：渲染错误',
-      requirementsMessages: [
-        { id: 'm1', role: 'user', content: '选题', timestamp: new Date().toISOString() },
-      ],
-    });
-    render(<AgentPanel />);
-    await act(async () => {});
-
-    const es = MockEventSource.instances[0];
-    act(() => {
-      es.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'done' }) }));
-    });
-    await act(async () => { await Promise.resolve(); });
-
-    expect(useAgentStore.getState().error).toBeNull();
-  });
-
-  it('SSE error 事件为非终态：仅记录警告建议，不判失败（终态由 done/timeout 决定）', async () => {
-    useAgentStore.setState({
-      pipelineId: 'p2',
-      phase: 'structure',
-      requirementsStatus: 'pipeline_running',
-      requirementsMessages: [
-        { id: 'm1', role: 'user', content: '选题', timestamp: new Date().toISOString() },
-      ],
-    });
-    render(<AgentPanel />);
-    await act(async () => {}); // flush SSE 挂接
-    const es = MockEventSource.instances[0];
-    act(() => {
-      es.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'error', error: 'boom' }) }));
-    });
-
-    await act(async () => { await Promise.resolve(); });
-
-    // 批B：error 事件不再判终态失败——熔断跳过/自愈重做异常时管线仍继续，
-    // 终态由 done（按 result.status 判定）/ cancelled / timeout 决定
-    expect(useAgentStore.getState().requirementsStatus).toBe('pipeline_running');
-    expect(useAgentStore.getState().phase).toBe('structure');
-    const suggestions = useAgentStore.getState().suggestions;
-    expect(suggestions.some((s) => s.message.includes('boom'))).toBe(true);
-    // 运行态输入框隐藏（既有设计：pipeline_running 时输入区让位给进度条）；
-    // 非终态错误不中断管线，也不把会话打成 error
-    expect(screen.queryByPlaceholderText(/继续与需求 Agent 对话/)).toBeNull();
-  });
-});
-
 describe('G7: reference file upload', () => {
   it('上传成功后添加"已上传"系统消息', async () => {
     useAgentStore.setState({
@@ -440,27 +246,6 @@ describe('G2: pipeline cancel', () => {
     expect(screen.queryByText('取消中…')).toBeNull();
   });
 
-  it('SSE cancelled event → phase failed, requirements error, SSE closed, sessionStorage cleared', async () => {
-    useAgentStore.setState({ pipelineId: 'p1', phase: 'structure', cancelling: false });
-    sessionStorage.setItem('cw_pipeline_id', 'p1');
-    render(<AgentPanel />);
-    await act(async () => {}); // flush SSE 挂接
-    expect(MockEventSource.instances.length).toBe(1);
-
-    const es = MockEventSource.instances[0];
-    act(() => {
-      es.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'cancelled', summary: '管线已取消' }) }));
-    });
-    await act(async () => { await Promise.resolve(); });
-
-    expect(useAgentStore.getState().phase).toBe('failed');
-    expect(useAgentStore.getState().requirementsStatus).toBe('error');
-    expect(es.closed).toBe(true);
-    expect(sessionStorage.getItem('cw_pipeline_id')).toBeNull();
-    const logs = useAgentStore.getState().logEntries;
-    // 批B：取消为中性结果 → info 级日志（不再红色 error）
-    expect(logs.some((e) => e.type === 'info' && e.summary === '管线已取消')).toBe(true);
-  });
 });
 
 describe('轮72: 建议列表交互 + 耗时计时', () => {
@@ -1273,5 +1058,74 @@ describe('单流视图（session-timeline）：服务端条目按 seq 渲染', (
     expect(scroll.getAttribute('data-scroll-mode')).toBe('inner');
     expect(scroll.className).toContain('overflow-hidden');
     setSessionTimelineEnabled(null);
+  });
+});
+
+describe('WP-1.3: 停止保留半段正文与 ComposerBar 显式模式切换', () => {
+  beforeEach(() => {
+    window.localStorage.setItem('cw.unifiedTimeline', '0');
+  });
+
+  it('流式对话中途点击停止，保留已吐出的半段正文并追加已停止尾注', async () => {
+    const { requirementsApi } = await import('@/services/api');
+    (requirementsApi as unknown as { streamChat: ReturnType<typeof vi.fn> }).streamChat = vi.fn(
+      async (_sid: string, _msg: string, onChunk?: (c: { type: string; data: unknown }) => void, signal?: AbortSignal) => {
+        onChunk?.({ type: 'delta', data: '前半段分析内容' });
+        await new Promise((_res, rej) => {
+          signal?.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')));
+        });
+        return {};
+      },
+    );
+    useAgentStore.setState({
+      requirementsSessionId: 'sess_stop',
+      requirementsStatus: 'gathering',
+      requirementsMessages: [],
+    });
+    render(<AgentPanel />);
+
+    const textarea = screen.getByPlaceholderText(/继续与需求 Agent 对话/);
+    fireEvent.change(textarea, { target: { value: '请分析节奏' } });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+
+    await waitFor(() => {
+      const msgs = useAgentStore.getState().requirementsMessages;
+      expect(msgs.some((m) => m.content.includes('前半段分析内容'))).toBe(true);
+    });
+
+    fireEvent.click(screen.getByTitle('停止生成'));
+    await waitFor(() => {
+      const msgs = useAgentStore.getState().requirementsMessages;
+      const last = msgs[msgs.length - 1];
+      expect(last?.streaming).toBe(false);
+      expect(last?.content).toContain('前半段分析内容');
+      expect(last?.content).toContain('已停止');
+    });
+  });
+
+  it('选中片段时可显式切换为「普通对话」避免误改片段', async () => {
+    const { requirementsApi } = await import('@/services/api');
+    const streamChat = vi.fn().mockResolvedValue({ reply: '普通回答', status: 'gathering' });
+    (requirementsApi as unknown as { streamChat: ReturnType<typeof vi.fn> }).streamChat = streamChat;
+
+    const tid = useTimelineStore.getState().addTrack('video', 'V1');
+    const cid = useTimelineStore.getState().addClip(tid, { kind: 'video', start_sec: 0, duration_sec: 4 });
+    useSelectionStore.setState({ selectedClipIds: [cid] });
+    useAgentStore.setState({
+      requirementsSessionId: 'sess_mode',
+      requirementsStatus: 'gathering',
+      requirementsMessages: [],
+    });
+
+    render(<AgentPanel />);
+    expect(screen.getByTestId('composer-mode-switch')).toBeTruthy();
+    fireEvent.click(document.querySelector('[data-composer-mode="chat"]')!);
+
+    const textarea = screen.getByPlaceholderText(/继续与需求 Agent 对话/);
+    fireEvent.change(textarea, { target: { value: '帮我构思标题' } });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+
+    await waitFor(() => expect(streamChat).toHaveBeenCalled());
+    expect(requirementsApi.edit).not.toHaveBeenCalled();
   });
 });

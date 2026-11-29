@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
  * 所以这里对源码做约束断言——防止"UI 能填、请求没带"这种假接线。
  */
 describe('创作提示词进管线（F-04 落点）', () => {
-  const source = readFileSync(resolve(__dirname, 'AgentPanel.tsx'), 'utf-8');
+  const source = readFileSync(resolve(__dirname, 'useRequirementsActions.ts'), 'utf-8');
 
   it('requirements init 的 extra 带上 creative_prompt / creative_avoid', () => {
     expect(source).toContain('creative_prompt: st.creativePrompt');

@@ -38,6 +38,7 @@ import { usePluginShortcuts } from '@/features/plugins/usePluginShortcuts';
 import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import { ShortcutCheatSheet } from '@/features/keyboard/ShortcutCheatSheet';
 import { useRequirementsAutoStart } from '@/features/agent/useRequirementsAutoStart';
+import { useEditorAiRuntime } from './editor/useEditorAiRuntime';
 import { tabSync } from '@/services/tabSync';
 import { uid } from '@/lib/utils';
 import { createEmptyTimeline } from '@/types/timeline';
@@ -55,8 +56,8 @@ export function EditorPage() {
   useTranslation();
   const { projectId } = useParams({ from: '/editor/$projectId' });
   const navigate = useNavigate();
-  // P2-38: 供 agentStore 草稿归属校验读取当前项目 id
-  (globalThis as { __cw_getProjectId?: () => string }).__cw_getProjectId = () => projectId;
+  // WP-1.3: Headless AI 运行时（常驻保活 SSE 订阅与时间线增量同步）
+  useEditorAiRuntime();
   const { cheatSheetOpen, setCheatSheetOpen } = useGlobalKeybindings();
   // D-3j：插件贡献的快捷键（挂载注册/卸载注销）
   usePluginShortcuts();
@@ -547,100 +548,6 @@ export function EditorPage() {
     });
     return () => { unsub(); };
   }, []);
-
-  // 任务完成 → 重新加载项目时间线（E2E 2026-10-29）：
-  // 主 Agent 跑完会把成片时间线回写项目（后端 services/task_project_sync.py），
-  // 但编辑器不会自己重拉——刷新前用户看到的还是 0 轨，导出页按钮恒禁用。
-  const taskStatus = useTaskStore((s) => s.task?.status);
-  const taskId = useTaskStore((s) => s.task?.id);
-  const reloadedTaskRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (taskStatus !== 'done') return;
-    const pid = useProjectStore.getState().projectId;
-    if (!pid || !taskId) return;
-    if (reloadedTaskRef.current === taskId) return;
-    reloadedTaskRef.current = taskId;
-    void (async () => {
-      try {
-        const project = await projectApi.load(pid);
-        const tl = project?.timeline;
-        if (!tl || !Array.isArray(tl.tracks) || tl.tracks.length === 0) return;
-        useTimelineStore.getState().setTimeline(tl);
-        mediaManager.registerTimeline(tl);
-        toast(i18nT('editor.k_7c091758'), 'info');
-      } catch {
-        /* 拉取失败静默：用户可手动刷新 */
-      }
-    })();
-  }, [taskStatus, taskId]);
-
-  // 时间轴**实时**同步（用户 2026-10-31）：任务运行期间后端每派完一个阶段就把当前
-  // 时间线增量写回项目。这里两条路：① 收到任务事件 `artifact(kind=timeline)` 立刻刷
-  // （后端每写回一次就发一条，几乎零延迟）；② 4s 轮询兜底（事件流断线/漏帧也不会停）。
-  // 只有"轨道数/片段数变化"时才更新 store —— 否则会把用户正在拖动/调整的片段位置冲掉。
-  const reqStatus = useAgentStore((s) => s.requirementsStatus);
-  const taskEvents = useTaskStore((s) => s.events);
-  const lastSyncToastRef = useRef(0);
-  const clipCountOf = (tl: { tracks?: { clips?: unknown[] }[] } | null | undefined) =>
-    (tl?.tracks || []).reduce((n, tr) => n + ((tr?.clips || []).length), 0);
-
-  const timelineFingerprint = (tl: { tracks?: Array<{ id?: string; clips?: Array<{ id?: string; start_sec?: number; duration_sec?: number; asset_id?: string }> }> } | null | undefined) =>
-    (tl?.tracks || [])
-      .map((tr) => `${tr.id ?? ''}:[${(tr.clips || []).map((c) => `${c.id ?? ''}@${Number(c.start_sec ?? 0).toFixed(3)}+${Number(c.duration_sec ?? 0).toFixed(3)}#${c.asset_id ?? ''}`).join(',')}]`)
-      .join('|');
-
-  const syncTimelineFromProject = useCallback(async (pid: string) => {
-    const project = await projectApi.load(pid);
-    const tl = project?.timeline;
-    if (!tl || !Array.isArray(tl.tracks) || tl.tracks.length === 0) return;
-    const cur = useTimelineStore.getState().timeline;
-    if (timelineFingerprint(tl) === timelineFingerprint(cur)) return;
-    useTimelineStore.getState().setTimeline(tl);
-    mediaManager.registerTimeline(tl);
-    // 防刷屏：两次提示至少间隔 1.5s（阶段回写可能很密）
-    const now = Date.now();
-    if (now - lastSyncToastRef.current > 1500) {
-      lastSyncToastRef.current = now;
-      toast(i18nT('editor.k_c6521749', { v0: (tl.tracks || []).length, v1: clipCountOf(tl) }), 'info');
-    }
-  }, []);
-
-  // ① 事件驱动：后端每写回一次时间线就发一条 `artifact`（detail.kind = "timeline"）
-  const lastTimelineEventRef = useRef(0);
-  useEffect(() => {
-    const last = taskEvents[taskEvents.length - 1];
-    if (!last || last.type !== 'artifact') return;
-    const detail = (last.detail || {}) as Record<string, unknown>;
-    if (String(detail.kind || '') !== 'timeline') return;
-    if (lastTimelineEventRef.current === last.seq) return;
-    lastTimelineEventRef.current = last.seq;
-    const pid = useProjectStore.getState().projectId;
-    if (!pid) return;
-    void syncTimelineFromProject(pid).catch(() => { /* 下一轮轮询兜底 */ });
-  }, [taskEvents, syncTimelineFromProject]);
-
-  // ② 轮询兜底：任务在跑（或会话报 pipeline_running）时每 4s 拉一次
-  useEffect(() => {
-    const runningTask = Boolean(taskId)
-      && ['running', 'planning', 'waiting_user', 'paused'].includes(String(taskStatus));
-    const sessionRunning = String(reqStatus) === 'pipeline_running' || String(reqStatus) === 'planning';
-    if (!runningTask && !sessionRunning) return;
-    const pid = useProjectStore.getState().projectId;
-    if (!pid) return;
-    let alive = true;
-    const tick = async () => {
-      if (!alive) return;
-      try {
-        await syncTimelineFromProject(pid);
-      } catch {
-        /* 后端忙/网络抖动：下一轮再来，不打扰用户 */
-      }
-    };
-    void tick();
-    const h = window.setInterval(() => void tick(), 4000);
-    return () => { alive = false; window.clearInterval(h); };
-  }, [taskId, taskStatus, reqStatus, syncTimelineFromProject]);
-
 
   // Manual save trigger via saveNonce
   const saveNonce = useProjectStore((s) => s.saveNonce);

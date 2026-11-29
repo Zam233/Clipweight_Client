@@ -63,16 +63,20 @@ describe('CopilotDock 单层标签（B1）', () => {
     fireEvent.click(screen.getByRole('tab', { name: /轨迹/ }));
 
     expect(screen.getByTestId('run-pane')).toBeTruthy();
-    expect(screen.queryByTestId('req-pane')).toBeNull();
+    // WP-1.3：固定标签采用 CSS hidden 保活，切到轨迹时 req-pane 容器隐藏而不卸载
+    expect(screen.getByTestId('copilot-pane-requirements').className).toContain('hidden');
+    expect(screen.getByTestId('copilot-pane-trace').className).not.toContain('hidden');
     expect(useCopilotStore.getState().activeId).toBe(TRACE_TAB.id);
 
-    // 需求会话的 store 状态原样保留（切换标签=卸载视图，不等于重置会话）
+    // 需求会话的 store 状态原样保留
     const after = useAgentStore.getState();
     expect(after.requirementsSessionId).toBe(sessionId);
     expect(after.requirementsMessages).toBe(msgs);
 
-    // 切回需求对话 → 视图重建，store 仍一致
+    // 切回需求对话 → 视图立即可见且不重挂载，store 仍一致
     fireEvent.click(screen.getByRole('tab', { name: /需求对话/ }));
+    expect(screen.getByTestId('copilot-pane-requirements').className).not.toContain('hidden');
+    expect(screen.getByTestId('copilot-pane-trace').className).toContain('hidden');
     expect(screen.getByTestId('req-pane')).toBeTruthy();
     expect(useAgentStore.getState().requirementsSessionId).toBe(sessionId);
   });
