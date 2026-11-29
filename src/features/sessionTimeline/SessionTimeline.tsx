@@ -769,7 +769,7 @@ export function SessionTimeline({
       <div
         ref={scrollerRef}
         onScroll={onScroll}
-        className="min-h-0 flex-1 overflow-y-auto text-body-sm"
+        className="h-full min-h-0 flex-1 overflow-y-auto text-body-sm"
         data-testid="session-timeline"
         data-total={items.length}
         data-rendered={shown.length}
