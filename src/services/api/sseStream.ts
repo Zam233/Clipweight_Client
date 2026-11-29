@@ -1,50 +1,152 @@
 import { fetchSseToken, withSseToken } from './sse';
 
 /**
- * E3: 共享 SSE 连接工具 — 一次性 token + 自动重连 + 手动重连。
- *
- * EventSource 原生 onerror 语义是「出错即终止」，网络一次抖动就会丢掉
- * 整条进度流（此前 ExportPage 直接把任务标为失败）。本工具统一实现
- * AgentPanel 已验证的重连策略：连续失败退避重试（默认 3s 线性退避、
- * 5 次上限），上限后回调调用方降级 UI（手动重试按钮）。
+ * E3 / WP-1.1: 共享 SSE 连接工具 v2 — 一次性 token + 动态 URL + 代际防双连 + 指数抖动退避 + 静默心跳监测。
  */
 
 export interface SseStreamOptions {
-  /** EventSource 目标 URL（不带 token；token 由本工具获取并拼接） */
-  url: string;
+  /** EventSource 目标 URL（支持函数以便每次重连按最新 since_seq 动态计算） */
+  url: string | (() => string);
   /** 收到消息（已尝试 JSON.parse，失败时透传原始字符串） */
   onMessage: (data: unknown) => void;
+  /** 连接成功建立或从静默态恢复 */
+  onOpen?: () => void;
   /** 单次重连尝试开始（用于显示"重连中"状态） */
   onRetry?: (attempt: number) => void;
+  /** 静默超时（超过 stallTimeoutMs 未收到任何消息） */
+  onStall?: (silentSec: number) => void;
+  /** 401/403 鉴权失败（停止无意义重试） */
+  onAuthError?: () => void;
   /** 连续重连失败达上限（调用方负责降级 UI / 手动重试） */
   onGiveUp?: () => void;
-  /** 连续失败重试上限，默认 5；收到任何消息即重置 */
+  /** 连续失败重试上限，默认 5；onopen 或收到消息即重置 */
   maxRetries?: number;
-  /** 基础退避毫秒数（实际 = base × 第几次），默认 3000 */
+  /** 基础退避毫秒数，默认 3000（指数退避上限 20s，可抖动） */
   retryDelayMs?: number;
+  /** 静默超时阈值毫秒，默认 30000（传 0 关闭） */
+  stallTimeoutMs?: number;
+  /** 是否对退避加 ±15% 抖动（默认 >=100ms 时开启） */
+  jitter?: boolean;
 }
 
 export interface SseStreamHandle {
   close: () => void;
-  /** 手动立即重连（重置失败计数） */
+  /** 手动立即重连（重置失败计数并递增代际，绝不产生双连接） */
   reconnect: () => void;
+}
+
+function isAuthFailure(err: unknown): boolean {
+  const status = (err as { response?: { status?: number }; status?: number })?.response?.status
+    ?? (err as { status?: number })?.status;
+  return status === 401 || status === 403;
 }
 
 export function connectSseStream(opts: SseStreamOptions): SseStreamHandle {
   const maxRetries = opts.maxRetries ?? 5;
   const retryDelay = opts.retryDelayMs ?? 3000;
+  const stallTimeoutMs = opts.stallTimeoutMs ?? 30_000;
   let es: EventSource | null = null;
   let closed = false;
   let retries = 0;
+  let openEpoch = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let stallTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastActivityAt = Date.now();
+  let stalled = false;
+
+  const clearTimers = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (stallTimer) {
+      clearTimeout(stallTimer);
+      stallTimer = null;
+    }
+  };
+
+  const armStallTimer = (epoch: number) => {
+    if (stallTimer) {
+      clearTimeout(stallTimer);
+      stallTimer = null;
+    }
+    if (stallTimeoutMs <= 0 || closed || epoch !== openEpoch) return;
+    lastActivityAt = Date.now();
+    stallTimer = setTimeout(() => {
+      if (closed || epoch !== openEpoch) return;
+      stalled = true;
+      const silentSec = Math.max(1, Math.round((Date.now() - lastActivityAt) / 1000));
+      opts.onStall?.(silentSec);
+    }, stallTimeoutMs);
+  };
+
+  const computeBackoff = (attempt: number): number => {
+    const exp = Math.min(20_000, retryDelay * 2 ** Math.max(0, attempt - 1));
+    const useJitter = opts.jitter ?? (retryDelay >= 100);
+    if (!useJitter) return exp;
+    return Math.round(exp * (0.85 + Math.random() * 0.3));
+  };
+
+  const scheduleRetry = (epoch: number) => {
+    if (closed || epoch !== openEpoch) return;
+    clearTimers();
+    if (retries >= maxRetries) {
+      opts.onGiveUp?.();
+      return;
+    }
+    retries += 1;
+    opts.onRetry?.(retries);
+    const delay = computeBackoff(retries);
+    timer = setTimeout(() => {
+      if (closed || epoch !== openEpoch) return;
+      void open();
+    }, delay);
+  };
 
   const open = async () => {
     if (closed) return;
-    const tok = await fetchSseToken();
-    if (closed) return;
-    es = new EventSource(withSseToken(opts.url, tok));
-    es.onmessage = (e) => {
-      retries = 0; // 收到消息说明链路健康，重置连续失败计数
+    const epoch = ++openEpoch;
+    clearTimers();
+    es?.close();
+    es = null;
+
+    let tok = '';
+    try {
+      tok = await fetchSseToken({ throwOnAuthOrNetwork: true });
+    } catch (err) {
+      if (closed || epoch !== openEpoch) return;
+      if (isAuthFailure(err)) {
+        opts.onAuthError?.();
+        opts.onGiveUp?.();
+        return;
+      }
+      scheduleRetry(epoch);
+      return;
+    }
+    if (closed || epoch !== openEpoch) return;
+
+    const rawUrl = typeof opts.url === 'function' ? opts.url() : opts.url;
+    const nextEs = new EventSource(withSseToken(rawUrl, tok));
+    es = nextEs;
+    stalled = false;
+    armStallTimer(epoch);
+
+    nextEs.onopen = () => {
+      if (closed || epoch !== openEpoch) return;
+      retries = 0;
+      stalled = false;
+      armStallTimer(epoch);
+      opts.onOpen?.();
+    };
+
+    nextEs.onmessage = (e) => {
+      if (closed || epoch !== openEpoch) return;
+      retries = 0;
+      if (stalled) {
+        stalled = false;
+        opts.onOpen?.();
+      }
+      armStallTimer(epoch);
       let data: unknown = (e as MessageEvent).data;
       try {
         data = JSON.parse((e as MessageEvent).data);
@@ -53,19 +155,16 @@ export function connectSseStream(opts: SseStreamOptions): SseStreamHandle {
       }
       opts.onMessage(data);
     };
-    es.onerror = () => {
-      es?.close();
-      es = null;
-      if (closed) return;
-      if (retries >= maxRetries) {
-        opts.onGiveUp?.();
+
+    nextEs.onerror = () => {
+      if (epoch !== openEpoch) {
+        nextEs.close();
         return;
       }
-      retries += 1;
-      opts.onRetry?.(retries);
-      timer = setTimeout(() => {
-        void open();
-      }, retryDelay * retries);
+      nextEs.close();
+      if (es === nextEs) es = null;
+      if (closed) return;
+      scheduleRetry(epoch);
     };
   };
 
@@ -73,17 +172,17 @@ export function connectSseStream(opts: SseStreamOptions): SseStreamHandle {
   return {
     close: () => {
       closed = true;
-      if (timer) clearTimeout(timer);
+      openEpoch += 1;
+      clearTimers();
       es?.close();
       es = null;
     },
     reconnect: () => {
-      // E-06 线索 5（复核确认，PRD §5A）：旧实现只重置计数就 `open()`，
-      // 旧 EventSource 与重连定时器都还在 → 双连接（同一条流收两份事件，
-      // onMessage 被调两次）。先复用 close() 的清理路径再重建。
       retries = 0;
       closed = false;
-      if (timer) { clearTimeout(timer); timer = null; }
+      stalled = false;
+      openEpoch += 1;
+      clearTimers();
       es?.close();
       es = null;
       void open();

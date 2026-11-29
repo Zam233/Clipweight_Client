@@ -86,4 +86,83 @@ describe('E-06 线索 5：reconnect 不产生双连接', () => {
     expect(MockEventSource.instances.length).toBe(before);
     handle.close();
   });
+
+  it('WP-1.1：url 函数每次重连动态计算最新 since_seq', async () => {
+    let seq = 0;
+    const handle = connectSseStream({
+      url: () => `http://x/stream?since_seq=${seq}`,
+      onMessage: (d) => { seq = (d as { seq: number }).seq; },
+      retryDelayMs: 10,
+    });
+    await flush();
+    expect(MockEventSource.instances[0].url).toContain('since_seq=0');
+
+    MockEventSource.instances[0].emit(JSON.stringify({ seq: 42 }));
+    MockEventSource.instances[0].fail();
+    vi.advanceTimersByTime(10);
+    await flush();
+    expect(MockEventSource.instances[1].url).toContain('since_seq=42');
+    handle.close();
+  });
+
+  it('WP-1.1：并发 reconnect 在 fetchSseToken 挂起期间不建双连接（openEpoch 防竞态）', async () => {
+    const sse = await import('./sse');
+    const resolvers: Array<(v: string) => void> = [];
+    vi.mocked(sse.fetchSseToken).mockImplementation(
+      () => new Promise<string>((r) => { resolvers.push(r); }),
+    );
+    const handle = connectSseStream({ url: 'http://x/stream', onMessage: vi.fn(), retryDelayMs: 10 });
+    handle.reconnect();
+    handle.reconnect();
+    // 三个挂起的 token 全部返回，只有最后一个 epoch 会创建 EventSource
+    for (const r of resolvers) r('tok');
+    await flush();
+    expect(MockEventSource.instances).toHaveLength(1);
+    handle.close();
+    vi.mocked(sse.fetchSseToken).mockResolvedValue('tok');
+  });
+
+  it('WP-1.1：fetchSseToken 网络异常转退避重试，401 鉴权失败触发 onAuthError 停止重试', async () => {
+    const sse = await import('./sse');
+    const onRetry = vi.fn();
+    const onAuthError = vi.fn();
+    vi.mocked(sse.fetchSseToken)
+      .mockRejectedValueOnce(new Error('network blip'))
+      .mockResolvedValueOnce('tok');
+    const h1 = connectSseStream({ url: 'http://x/s1', onMessage: vi.fn(), onRetry, retryDelayMs: 10 });
+    await flush();
+    expect(onRetry).toHaveBeenCalledWith(1);
+    vi.advanceTimersByTime(10);
+    await flush();
+    expect(MockEventSource.instances).toHaveLength(1);
+    h1.close();
+
+    vi.mocked(sse.fetchSseToken).mockRejectedValueOnce({ response: { status: 401 } });
+    const h2 = connectSseStream({ url: 'http://x/s2', onMessage: vi.fn(), onAuthError, retryDelayMs: 10 });
+    await flush();
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(MockEventSource.instances).toHaveLength(1);
+    h2.close();
+    vi.mocked(sse.fetchSseToken).mockResolvedValue('tok');
+  });
+
+  it('WP-1.1：30s 静默触发 onStall，收到下一帧自动恢复 onOpen', async () => {
+    const onStall = vi.fn();
+    const onOpen = vi.fn();
+    const handle = connectSseStream({
+      url: 'http://x/stall',
+      onMessage: vi.fn(),
+      onStall,
+      onOpen,
+      stallTimeoutMs: 30_000,
+    });
+    await flush();
+    vi.advanceTimersByTime(30_000);
+    expect(onStall).toHaveBeenCalledTimes(1);
+    MockEventSource.instances[0].emit(JSON.stringify({ ok: true }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    handle.close();
+  });
 });

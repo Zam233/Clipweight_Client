@@ -116,4 +116,52 @@ describe('streamPostSse', () => {
     controller.abort();
     await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
   });
+
+  it('WP-1.1：兼容 CRLF 分帧、同帧多行 data: 合并与 EOF 无空行尾帧冲刷', async () => {
+    vi.stubGlobal('fetch', mockFetch({
+      chunks: [
+        'data: {"a":1}\r',
+        '\n\r\ndata: line1\r\ndata: line2\r\n\r\ndata: {"eof":true}',
+      ],
+    }));
+    const events: unknown[] = [];
+    await streamPostSse('/api/x', {}, { onEvent: (e) => events.push(e) });
+    expect(events).toEqual([
+      { a: 1 },
+      'line1\nline2',
+      { eof: true },
+    ]);
+  });
+
+  it('WP-1.1：空闲超时随收到 chunk 自动续期，不误杀长流', async () => {
+    vi.useFakeTimers();
+    const encoder = new TextEncoder();
+    let step = 0;
+    const reader = {
+      read: vi.fn(() => new Promise<{ done: boolean; value?: Uint8Array }>((resolve) => {
+        if (step === 0) {
+          step += 1;
+          setTimeout(() => resolve({ done: false, value: encoder.encode('data: {"n":1}\n\n') }), 60);
+        } else if (step === 1) {
+          step += 1;
+          setTimeout(() => resolve({ done: false, value: encoder.encode('data: {"n":2}\n\n') }), 60);
+        } else {
+          setTimeout(() => resolve({ done: true }), 10);
+        }
+      })),
+      cancel: vi.fn(async () => {}),
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      body: { getReader: () => reader },
+    })) as unknown as typeof fetch);
+
+    const events: unknown[] = [];
+    const p = streamPostSse('/api/x', {}, { onEvent: (e) => events.push(e), timeoutMs: 100 });
+    await vi.advanceTimersByTimeAsync(150);
+    await p;
+    expect(events).toEqual([{ n: 1 }, { n: 2 }]);
+    vi.useRealTimers();
+  });
 });

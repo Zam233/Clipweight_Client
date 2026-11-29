@@ -6,14 +6,30 @@ import { getApiClient } from './client';
  * 短期一次性 query token（POST /api/auth/sse-token，需 Bearer）。
  */
 
-/** 获取 SSE 一次性 token；开放模式或失败时返回空串。 */
-export async function fetchSseToken(): Promise<string> {
+export interface FetchSseTokenOptions {
+  /**
+   * 为 true 时对 401/403 鉴权失败与网络/5xx 瞬时异常向上抛出，
+   * 仅在 404/405/501（后端开放模式未启用鉴权端点）时返回空串。
+   */
+  throwOnAuthOrNetwork?: boolean;
+}
+
+/** 获取 SSE 一次性 token；开放模式返回空串。 */
+export async function fetchSseToken(opts?: FetchSseTokenOptions): Promise<string> {
   try {
     const { data } = await getApiClient().post<{ token: string; expires_in: number }>(
       '/api/auth/sse-token',
     );
     return data?.token ?? '';
-  } catch {
+  } catch (err) {
+    if (opts?.throwOnAuthOrNetwork) {
+      const status = (err as { response?: { status?: number }; status?: number })?.response?.status
+        ?? (err as { status?: number })?.status;
+      if (status === 404 || status === 405 || status === 501) {
+        return '';
+      }
+      throw err;
+    }
     return '';
   }
 }
