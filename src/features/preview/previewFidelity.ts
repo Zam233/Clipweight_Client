@@ -74,3 +74,9 @@ export function fidelityBadges(clip: Clip | null | undefined): string[] {
   if (noExport.length > 0) badges.push(i18nT('feat_preview.k_471cac94', { v0: noExport.join('、') }));
   return badges;
 }
+
+/** WP-3.3：检查器与预览共享的内联保真度摘要（无差异返回 null）。 */
+export function inlineFidelitySummary(clip: Clip | null | undefined): string | null {
+  const badges = fidelityBadges(clip);
+  return badges.length > 0 ? badges.join(' · ') : null;
+}

@@ -1,7 +1,7 @@
 /**
- * clipAttributeClipboard — 复制/粘贴片段属性（M3：跨项目）。
+ * clipAttributeClipboard — 复制/粘贴片段属性（M3 跨项目；WP-3.3 补全 transform / mask / image_rect / shape / keyframes）。
  *
- * 复制当前片段的样式/效果/播放属性快照，粘贴到目标片段（同项目或跨项目）。
+ * 复制当前片段的样式/效果/播放/变换/蒙版/关键帧属性快照，粘贴到目标片段（同项目或跨项目）。
  * localStorage 持久化（clipwright.clipAttributeClipboard），刷新页面/切换项目仍可用。
  */
 import { create } from 'zustand';
@@ -15,7 +15,11 @@ export const COPYABLE_FIELDS = [
   'speed', 'volume', 'opacity', 'blend_mode', 'eq_preset',
   'audio_fade_in_sec', 'audio_fade_out_sec',
   'fx_brightness', 'fx_contrast', 'fx_saturation', 'fx_blur', 'fx_hue',
-  'image_fit', 'font', 'font_size', 'font_color', 'text_align',
+  'image_fit', 'image_rect',
+  'mask_type', 'mask_rect', 'mask_feather', 'mask_rotation', 'mask_inverted',
+  'shape', 'fill',
+  'transform', 'keyframes',
+  'font', 'font_size', 'font_color', 'text_align',
   'font_weight', 'font_italic', 'letter_spacing', 'stroke_width', 'stroke_color',
   'shadow_x', 'shadow_y', 'shadow_color', 'shadow_blur',
   'glow_color', 'glow_width', 'transition_in', 'transition_out', 'transition_duration_sec',
@@ -34,6 +38,15 @@ const FIELD_KIND_ALLOW: Partial<Record<CopyableField, Clip['kind'][]>> = {
   fx_blur: ['video', 'image'],
   fx_hue: ['video', 'image'],
   image_fit: ['video', 'image'],
+  image_rect: ['image'],
+  mask_type: ['video', 'image'],
+  mask_rect: ['video', 'image'],
+  mask_feather: ['video', 'image'],
+  mask_rotation: ['video', 'image'],
+  mask_inverted: ['video', 'image'],
+  shape: ['shape'],
+  fill: ['shape'],
+  transform: ['video', 'image', 'text', 'caption', 'shape'],
   font: ['text', 'caption'],
   font_size: ['text', 'caption'],
   font_color: ['text', 'caption'],
@@ -55,8 +68,23 @@ const FIELD_KIND_ALLOW: Partial<Record<CopyableField, Clip['kind'][]>> = {
 export function extractCopyableAttributes(clip: Clip): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of COPYABLE_FIELDS) {
-    const v = clip[f];
-    if (v !== undefined && v !== null) out[f] = v;
+    if (f === 'transform') {
+      const tr = clip.metadata?.transform;
+      if (tr && typeof tr === 'object') {
+        out.transform = JSON.parse(JSON.stringify(tr));
+      }
+      continue;
+    }
+    if (f === 'keyframes') {
+      if (Array.isArray(clip.keyframes) && clip.keyframes.length > 0) {
+        out.keyframes = JSON.parse(JSON.stringify(clip.keyframes));
+      }
+      continue;
+    }
+    const v = clip[f as keyof Clip];
+    if (v !== undefined && v !== null) {
+      out[f] = typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
+    }
   }
   return out;
 }
@@ -69,6 +97,22 @@ export function filterFieldsForKind(fields: Record<string, unknown>, kind: Clip[
     if (!allowed || allowed.includes(kind)) out[k] = v;
   }
   return out;
+}
+
+/** 将过滤后的剪贴板字段拆分为顶层 Clip 更新 + 可选 metadata.transform 合并。 */
+export function splitPastedAttributes(
+  fields: Record<string, unknown>,
+  targetClip: Clip,
+): Partial<Clip> {
+  const { transform, ...direct } = fields;
+  const patch: Partial<Clip> = { ...(direct as Partial<Clip>) };
+  if (transform && typeof transform === 'object') {
+    patch.metadata = {
+      ...(targetClip.metadata ?? {}),
+      transform: JSON.parse(JSON.stringify(transform)),
+    };
+  }
+  return patch;
 }
 
 interface ClipAttrClipboardState {
