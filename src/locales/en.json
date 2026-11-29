@@ -2351,7 +2351,19 @@
     "k_c4f662a5": "Track is locked; unlock before dropping media",
     "k_3360eefe": "Hidden tracks cannot receive dropped media",
     "toggleClipEnabled": "Enable / Disable Clip",
-    "renameTrack": "Rename track"
+    "renameTrack": "Rename track",
+    "fileMediaMenu": "File & Media",
+    "menuGroupSubtitles": "Subtitles & Transcribe",
+    "menuGroupExchange": "Timeline Exchange",
+    "menuGroupProxy": "Proxy Media",
+    "workspacePresets": "Workspace Presets",
+    "preset_edit": "Compact Edit",
+    "preset_dual": "Precision Grade",
+    "preset_ai": "AI Copilot",
+    "preset_focus": "Focus Preview",
+    "preset_custom": "Custom Layout",
+    "resetLayout": "Reset Layout",
+    "bottomTabPlugins": "Extensions"
   },
   "feat_workspace": {
     "k_4da4ce72": "Indexing failed",
@@ -2417,7 +2429,12 @@
     "k_0cb82049": "Unsaved local draft found (",
     "k_f8312bef": "), newer than server version",
     "k_95ba0714": "Restore Draft",
-    "k_ea489946": "Discard"
+    "k_ea489946": "Discard",
+    "statusReady": "Ready",
+    "aiRunningStatus": "AI Running",
+    "toolSelect": "Select",
+    "toolRazor": "Razor",
+    "toolRange": "Range"
   },
   "feat_agent": {
     "k_1a0db8dc": "Idle",

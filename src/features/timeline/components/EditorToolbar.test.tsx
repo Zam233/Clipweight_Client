@@ -169,8 +169,9 @@ describe('U6 toast wiring: audio transcribe failures', () => {
 
     try {
       mocks.post.mockRejectedValueOnce({ response: { status: 400 } });
-      const { container } = render(<EditorToolbar />);
-      const micBtn = container.querySelector('button .lucide-mic')?.closest('button') as HTMLButtonElement;
+      render(<EditorToolbar />);
+      fireEvent.click(screen.getByTestId('file-media-menu-trigger'));
+      const micBtn = document.body.querySelector('button .lucide-mic')?.closest('button') as HTMLButtonElement;
       expect(micBtn).toBeTruthy();
 
       fireEvent.click(micBtn);
@@ -182,7 +183,9 @@ describe('U6 toast wiring: audio transcribe failures', () => {
       });
 
       mocks.post.mockRejectedValueOnce(new Error('Network Error'));
-      fireEvent.click(micBtn);
+      fireEvent.click(screen.getByTestId('file-media-menu-trigger'));
+      const micBtn2 = document.body.querySelector('button .lucide-mic')?.closest('button') as HTMLButtonElement;
+      fireEvent.click(micBtn2);
       await waitFor(() => {
         expect(mocks.toast).toHaveBeenCalledWith('\u97f3\u9891\u8f6c\u5f55\u5931\u8d25 \u2014 \u540e\u7aef\u4e0d\u53ef\u8fbe', 'error');
       });
@@ -215,7 +218,8 @@ describe('轮74: SRT 导入只落 caption 轨', () => {
         tagName === 'input' ? (fakeInput as unknown as HTMLElement) : realCreateElement(tagName, opts),
     );
     try {
-      const btn = container.querySelector('button .lucide-file-text')?.closest('button') as HTMLButtonElement;
+      fireEvent.click(screen.getByTestId('file-media-menu-trigger'));
+      const btn = document.body.querySelector('button .lucide-file-text')?.closest('button') as HTMLButtonElement;
       expect(btn).toBeTruthy();
       fireEvent.click(btn);
       // O-字幕导入：解析后先出预览弹窗，确认后才写入时间线
@@ -298,9 +302,10 @@ describe('W07/TL-03: 导入 JSON 与代理切换以 local 来源写回（不误�
     );
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     try {
-      const { container } = render(<EditorToolbar />);
+      render(<EditorToolbar />);
+      fireEvent.click(screen.getByTestId('file-media-menu-trigger'));
       // 导入 Timeline JSON 按钮：Upload 图标（lucide-upload）
-      const btn = container.querySelector('button .lucide-upload')?.closest('button') as HTMLButtonElement;
+      const btn = document.body.querySelector('button .lucide-upload')?.closest('button') as HTMLButtonElement;
       expect(btn).toBeTruthy();
       fireEvent.click(btn);
       await waitFor(() => expect(stores.timeline.setTimeline).toHaveBeenCalled());
@@ -322,8 +327,9 @@ describe('W07/TL-03: 导入 JSON 与代理切换以 local 来源写回（不误�
     };
     mocks.switchToProxy.mockResolvedValueOnce(nextTl);
 
-    const { container } = render(<EditorToolbar />);
-    const btn = container.querySelector('button[aria-label="切换代理/原片"]') as HTMLButtonElement;
+    render(<EditorToolbar />);
+    fireEvent.click(screen.getByTestId('file-media-menu-trigger'));
+    const btn = document.body.querySelector('button[aria-label="切换代理/原片"]') as HTMLButtonElement;
     expect(btn).toBeTruthy();
     fireEvent.click(btn);
     await waitFor(() => expect(stores.timeline.setTimeline).toHaveBeenCalled());

@@ -30,6 +30,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import type { SelectionMode } from '@/stores/selectionStore';
 import { formatTimecode } from '@/lib/utils';
 import { secondsToFrame } from '@/lib/mediaTime';
+import { useEditorAiBadge } from '@/pages/editor/useEditorAiRuntime';
 
 /**
  * EditorLayout — Adaptive Premiere-style layout (WP-0.1 / D2)
@@ -67,7 +68,20 @@ export function EditorLayout() {
   const rightPanelContribs = usePluginSlots('editor.right-panel');
   const leftPanelContribs = usePluginSlots('editor.left-panel');
   const bottomPanelContribs = usePluginSlots('editor.bottom-panel');
-  const panelContext = { hasTimeline: true };
+  const activeBottomTab = useWorkspaceStore((s) => s.activeBottomTab ?? 'timeline');
+  const setActiveBottomTab = useWorkspaceStore((s) => s.setActiveBottomTab);
+  const selectedClipIds = useSelectionStore((s) => s.selectedClipIds ?? []);
+  const isPlaying = usePreviewStore((s) => s.isPlaying);
+  const tlTracks = useTimelineStore((s) => s.timeline.tracks);
+  const firstSelectedClip = selectedClipIds[0]
+    ? tlTracks.flatMap((tr) => tr.clips).find((c) => c.id === selectedClipIds[0])
+    : undefined;
+  const panelContext = {
+    hasTimeline: tlTracks.length > 0,
+    hasSelection: selectedClipIds.length > 0,
+    clipKind: firstSelectedClip?.kind,
+    playing: isPlaying,
+  };
   const withContent = (c: (typeof leftPanelContribs)[number]) =>
     Boolean(c.layout || c.payload?.bundle);
   const leftItems = usableContributions(leftPanelContribs, panelContext, withContent);
@@ -214,7 +228,7 @@ export function EditorLayout() {
             style={{ width: panelWidths.assets }}
           >
             <div className="h-full overflow-y-auto p-3 space-y-3">
-              <Slot name="editor.left-panel" context={{ hasTimeline: true }} />
+              <Slot name="editor.left-panel" context={panelContext} />
             </div>
           </div>
         )}
@@ -235,20 +249,48 @@ export function EditorLayout() {
             />
           )}
 
-          {/* D-3c：插件下栏 */}
-          {bottomItems.length > 0 && timelineVisible && isDesktop && (
-            <div className="shrink-0 max-h-[200px] overflow-y-auto border-t border-outline-variant/20 px-3 py-2">
-              <Slot name="editor.bottom-panel" context={{ hasTimeline: true }} />
-            </div>
-          )}
-
-          {/* Timeline */}
+          {/* Timeline (+ WP-3.1 folded editor.bottom-panel tab when plugin contributes) */}
           {timelineVisible && (
             <div
-              className="shrink-0 overflow-hidden relative"
+              className="shrink-0 overflow-hidden relative flex flex-col"
               style={{ height: timelineHeight }}
             >
-              <ErrorBoundary region={i18nT('editor.k_4f8ef925')}><TimelinePanel /></ErrorBoundary>
+              {bottomItems.length > 0 && isDesktop && (
+                <div className="flex items-center gap-1 border-b border-outline-variant/20 bg-surface-dim px-2 py-1 shrink-0" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeBottomTab !== 'plugins'}
+                    onClick={() => setActiveBottomTab?.('timeline')}
+                    className={cn(
+                      'rounded-cw-xs px-2 py-0.5 text-caption transition-colors cursor-pointer',
+                      activeBottomTab !== 'plugins' ? 'bg-primary-container text-on-primary-container font-medium' : 'text-on-surface-variant hover:text-on-surface',
+                    )}
+                  >
+                    {i18nT('editor.k_4f8ef925')}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeBottomTab === 'plugins'}
+                    onClick={() => setActiveBottomTab?.('plugins')}
+                    className={cn(
+                      'rounded-cw-xs px-2 py-0.5 text-caption transition-colors cursor-pointer',
+                      activeBottomTab === 'plugins' ? 'bg-primary-container text-on-primary-container font-medium' : 'text-on-surface-variant hover:text-on-surface',
+                    )}
+                  >
+                    {i18nT('feat_timeline.bottomTabPlugins')} ({bottomItems.length})
+                  </button>
+                </div>
+              )}
+              <div className={cn('flex-1 min-h-0 overflow-hidden relative', bottomItems.length > 0 && activeBottomTab === 'plugins' && 'hidden')}>
+                <ErrorBoundary region={i18nT('editor.k_4f8ef925')}><TimelinePanel /></ErrorBoundary>
+              </div>
+              {bottomItems.length > 0 && isDesktop && (
+                <div className={cn('flex-1 min-h-0 overflow-y-auto px-3 py-2', activeBottomTab !== 'plugins' && 'hidden')}>
+                  <Slot name="editor.bottom-panel" context={panelContext} />
+                </div>
+              )}
               {isNarrow && (
                 <div
                   role="note"
@@ -348,7 +390,7 @@ export function EditorLayout() {
               style={{ width: panelWidths.agent }}
             >
               <div className="h-full overflow-y-auto p-3 space-y-3">
-                <Slot name="editor.right-panel" context={{ hasTimeline: true }} />
+                <Slot name="editor.right-panel" context={panelContext} />
               </div>
             </div>
           </>
@@ -445,13 +487,14 @@ function StatusBar() {
   const undoLabel = useHistoryStore((s) => s.undoStack.length > 0 ? s.undoStack[s.undoStack.length - 1].label : '');
   const redoLabel = useHistoryStore((s) => s.redoStack.length > 0 ? s.redoStack[s.redoStack.length - 1].label : '');
   const [showFrames, setShowFrames] = useState(false);
+  const aiBadge = useEditorAiBadge();
 
-  let statusText = 'Ready';
+  let statusText = i18nT('editor.statusReady');
   if (isSaving) statusText = i18nT('settingsPanels.k_6644f061');
   else if (saveError) statusText = i18nT('settingsPanels.k_40525a73');
   else if (isDirty) statusText = i18nT('editor.k_f6f46d6c');
   else if (lastSavedAt) {
-    const t = new Date(lastSavedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    const t = new Date(lastSavedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
     statusText = i18nT('editor.k_009785e5', { v0: t });
   }
   const statusDirty = isDirty && !isSaving && !saveError;
@@ -466,6 +509,12 @@ function StatusBar() {
         {undoCount > 0 && <span className="text-on-surface-variant/60">{i18nT('shortcuts.undo')} {undoCount} ({undoLabel})</span>}
         {redoCount > 0 && <span className="text-on-surface-variant/60">{i18nT('shortcuts.redo')} {redoCount} ({redoLabel})</span>}
         <span className="text-primary font-medium">{toolLabel(toolMode)}</span>
+        {aiBadge.running && (
+          <span className="inline-flex items-center gap-1 text-primary" data-testid="statusbar-ai-running">
+            <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+            {i18nT('editor.aiRunningStatus')}
+          </span>
+        )}
         {isLooping && loopRegion && (
           <span className="text-track-video">
             {i18nT('editor.k_578a465f')} {formatTimecode(loopRegion.start, fps)} – {formatTimecode(loopRegion.end, fps)}
@@ -528,9 +577,9 @@ function StatusBarTimecode({
 
 function toolLabel(mode: SelectionMode): string {
   switch (mode) {
-    case 'select': return '选择';
-    case 'razor': return '剃刀';
-    case 'range': return '范围';
+    case 'select': return i18nT('editor.toolSelect');
+    case 'razor': return i18nT('editor.toolRazor');
+    case 'range': return i18nT('editor.toolRange');
     default: return mode;
   }
 }

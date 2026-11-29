@@ -14,7 +14,10 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { toast } from '@/stores/toastStore';
 import { Button, Tooltip } from '@/components/ui';
 import { uid } from '@/lib/utils';
-import { TimecodeDisplay } from '@/features/preview/components/TimecodeDisplay';
+import { FileMediaMenu } from './FileMediaMenu';
+import { AnchoredPortal } from '@/components/ui/AnchoredPortal';
+import { useEditorAiBadge } from '@/pages/editor/useEditorAiRuntime';
+import type { WorkspacePreset } from '@/stores/workspaceStore';
 import { usePluginSlots } from '@/features/plugins/usePluginSlots';
 import { usableContributions } from '@/features/plugins/slots';
 import { executePluginAction } from '@/features/plugins/executePluginAction';
@@ -28,11 +31,9 @@ import type { Clip } from '@/types/timeline';
 import type { ClipKind } from '@/types/timeline';
 import { createEmptyTimeline } from '@/types/timeline';
 import {
-  Play, Pause, SkipBack, SkipForward, StepBack, StepForward,
   Undo2, Redo2, Save, PanelLeft, PanelRight, Bot, Film,
-  FileText, ArrowLeft, Check, Loader2, Mic, Download,
-  Copy, ClipboardPaste, FileUp, Keyboard, FileJson, Upload,
-  History as HistoryIcon, Search, Settings,
+  ArrowLeft, Check, Keyboard,
+  History as HistoryIcon, Search, Settings, LayoutGrid, RotateCcw,
 } from 'lucide-react';
 import { openCommandPalette } from '@/layouts/AppSidebar';
 
@@ -64,7 +65,19 @@ function PluginToolbarButtons() {
   useTranslation();
   const items = usePluginSlots('editor.toolbar');
   // C4：与其他入口同一可见性集合——无 action 或 visibleWhen=false 的贡献不渲染。
-  const usable = usableContributions(items, {}, (c) => {
+  const selectedClipIds = useSelectionStore((s) => s.selectedClipIds ?? []);
+  const isPlaying = usePreviewStore((s) => s.isPlaying);
+  const tlTracks = useTimelineStore((s) => s.timeline.tracks);
+  const firstClip = selectedClipIds[0]
+    ? tlTracks.flatMap((tr) => tr.clips).find((c) => c.id === selectedClipIds[0])
+    : undefined;
+  const ctx = {
+    hasTimeline: tlTracks.length > 0,
+    hasSelection: selectedClipIds.length > 0,
+    clipKind: firstClip?.kind,
+    playing: isPlaying,
+  };
+  const usable = usableContributions(items, ctx, (c) => {
     const action = (c.payload as { action?: { endpoint?: string } } | undefined)?.action;
     return Boolean(action?.endpoint);
   });
@@ -107,13 +120,13 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
   const setProjectName = useProjectStore((s) => s.setProjectName);
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState('');
-  const isPlaying = usePreviewStore((s) => s.isPlaying);
-  const togglePlay = usePreviewStore((s) => s.togglePlay);
   const fps = usePreviewStore((s) => s.fps);
-  const stepForward = usePreviewStore((s) => s.stepForward);
-  const stepBackward = usePreviewStore((s) => s.stepBackward);
-  const seekToStart = usePreviewStore((s) => s.seekToStart);
-  const seekToEnd = usePreviewStore((s) => s.seekToEnd);
+  const aiBadge = useEditorAiBadge();
+  const activePreset = useWorkspaceStore((s) => s.activePreset ?? 'dual');
+  const applyPreset = useWorkspaceStore((s) => s.applyPreset);
+  const resetLayout = useWorkspaceStore((s) => s.resetLayout);
+  const [presetOpen, setPresetOpen] = useState(false);
+  const presetBtnRef = useRef<HTMLButtonElement>(null);
 
   const panels = useWorkspaceStore((s) => s.panels);
   const togglePanel = useWorkspaceStore((s) => s.togglePanel);
@@ -711,146 +724,87 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
         </Tooltip>
         {historyOpen && <HistoryPanel open anchorRef={historyBtnRef} onClose={() => setHistoryOpen(false)} />}
       </div>
-      <Tooltip side="bottom" content={i18nT('feat_timeline.k_1ec0ecbb')}>
-        <button onClick={handleCopy}
-          className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-          <Copy className="w-3.5 h-3.5" />
-        </button>
-      </Tooltip>
-      <Tooltip side="bottom" content={i18nT('feat_timeline.k_eec143e5')}>
-        <button onClick={handlePaste} disabled={readOnly || clipClipboard.clips.length === 0}
-          className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer">
-          <ClipboardPaste className="w-3.5 h-3.5" />
-        </button>
-      </Tooltip>
+      {/* File & Media unified dropdown (WP-3.1) */}
+      <FileMediaMenu
+        disabled={readOnly}
+        proxyMode={proxyMode}
+        proxyBusy={proxyBusy}
+        proxyNotice={proxyNotice}
+        onSrtImport={handleSrtImport}
+        onSrtExport={handleSrtExport}
+        onAudioTranscribe={handleAudioTranscribe}
+        onEdlImport={handleEdlImport}
+        onEdlExport={handleEdlExport}
+        onJsonImport={handleJsonImport}
+        onJsonExport={handleJsonExport}
+        onGenerateProxy={handleGenerateProxy}
+        onToggleProxy={handleToggleProxy}
+      />
 
-      <div className="w-px h-6 bg-outline-variant/40" />
-
-      {/* Transport controls (centered) */}
-      <div className="flex-1 flex items-center justify-center gap-1">
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_77aca0a6')}>
-          <button onClick={seekToStart}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <SkipBack className="w-4 h-4" />
+      {/* Center spacer + Workspace Presets (D1: Transport moved to PreviewControls) */}
+      <div className="flex-1 flex items-center justify-center">
+        <div className="relative">
+          <button
+            ref={presetBtnRef}
+            type="button"
+            data-testid="workspace-preset-trigger"
+            onClick={() => setPresetOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-cw-xs border border-outline-variant/30 bg-surface-container px-2.5 py-1 text-caption text-on-surface-variant hover:text-on-surface hover:border-primary/40 transition-colors cursor-pointer"
+          >
+            <LayoutGrid className="w-3.5 h-3.5 text-primary" />
+            <span>{i18nT(`feat_timeline.preset_${activePreset}`)}</span>
           </button>
-        </Tooltip>
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_80c36b8f')}>
-          <button onClick={stepBackward}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <StepBack className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <button
-          onClick={togglePlay}
-          className="w-10 h-10 rounded-cw-full bg-primary text-on-primary flex items-center justify-center
-            hover:scale-105 active:scale-95 transition-transform duration-short3 shadow-lg shadow-primary/25 cursor-pointer"
-        >
-          {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
-        </button>
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_3495d1cf')}>
-          <button onClick={stepForward}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <StepForward className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_147d1a97')}>
-          <button onClick={seekToEnd}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <SkipForward className="w-4 h-4" />
-          </button>
-        </Tooltip>
-
-        {/* Timecode (WP-2.1 独立叶子隔离 60Hz 更新) */}
-        <TimecodeDisplay
-          fps={fps}
-          showDuration
-          className="ml-3 font-mono text-body-sm text-on-surface bg-surface-container px-3 py-1 rounded-cw-xs border border-outline-variant/30"
-          currentClassName="text-primary"
-          durationClassName="text-on-surface-variant"
-        />
+          <AnchoredPortal
+            open={presetOpen}
+            onClose={() => setPresetOpen(false)}
+            anchorRef={presetBtnRef}
+            align="left"
+            width={200}
+            estimatedHeight={220}
+            testId="workspace-preset-menu"
+            ariaLabel={i18nT('feat_timeline.workspacePresets')}
+          >
+            <div className="p-1.5 space-y-0.5 text-label-sm">
+              {(['edit', 'dual', 'ai', 'focus'] as WorkspacePreset[]).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  data-preset={p}
+                  onClick={() => {
+                    applyPreset?.(p);
+                    setPresetOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-cw-xs px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                    activePreset === p ? 'bg-primary/15 text-primary font-medium' : 'text-on-surface hover:bg-surface-container-high'
+                  }`}
+                >
+                  <span>{i18nT(`feat_timeline.preset_${p}`)}</span>
+                  {activePreset === p && <Check className="w-3.5 h-3.5" />}
+                </button>
+              ))}
+              <div className="my-1 border-t border-outline-variant/25" />
+              <button
+                type="button"
+                onClick={() => {
+                  resetLayout?.();
+                  setPresetOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-cw-xs px-2.5 py-1.5 text-left text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{i18nT('feat_timeline.resetLayout')}</span>
+              </button>
+            </div>
+          </AnchoredPortal>
+        </div>
       </div>
 
-      {/* Panel toggles */}
+      {/* Right: Panel toggles + AI Badge + Plugins + Actions */}
       <div className="flex items-center gap-1">
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_374a575d')}>
-          <button onClick={handleSrtImport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <FileText className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_5e90e834')}>
-          <button onClick={handleSrtExport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <Download className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_ec279aa3')}>
-          <button onClick={handleAudioTranscribe}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <Mic className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_04a67800')}>
-          <button onClick={handleEdlImport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <FileUp className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_6efd3785')}>
-          <button onClick={handleEdlExport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <Download className="w-3.5 h-3.5" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_78aee1cd')}>
-          <button onClick={handleJsonExport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <FileJson className="w-3.5 h-3.5" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_2f6bc0c6')}>
-          <button onClick={handleJsonImport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <Upload className="w-3.5 h-3.5" />
-          </button>
-        </Tooltip>
-
-        {/* C7: 代理工作流 */}
-        <div className="flex items-center gap-0.5 px-1.5 py-1 rounded-cw-sm bg-surface-container border border-outline-variant/30 ml-1">
-          <Tooltip side="bottom" content={i18nT('feat_timeline.k_a57ef416')}>
-            <button onClick={handleGenerateProxy} disabled={proxyBusy}
-              className="p-1 rounded-cw-xs text-on-surface-variant hover:text-primary disabled:opacity-30 transition-colors cursor-pointer"
-              aria-label={i18nT('admin_videoEditor.k_0189e4ae')}>
-              {proxyBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Film className="w-3.5 h-3.5" />}
-            </button>
-          </Tooltip>
-          <Tooltip side="bottom" content={proxyMode === 'full' ? i18nT('feat_timeline.k_736f65be') : i18nT('feat_timeline.k_faddd8a9')}>
-            <button onClick={handleToggleProxy} disabled={proxyBusy}
-              className={`p-1 rounded-cw-xs transition-colors cursor-pointer disabled:opacity-30 ${
-                proxyMode === 'proxy' ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-primary'
-              }`}
-              aria-label={i18nT('feat_timeline.k_5e0f6f5d')}>
-              {proxyBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : (
-                <span className="text-caption font-mono px-0.5">{proxyMode === 'full' ? i18nT('feat_timeline.k_51d53273') : i18nT('feat_timeline.k_9c66e33d')}</span>
-              )}
-            </button>
-          </Tooltip>
-          {proxyNotice && (
-            <span className="max-w-[160px] truncate text-caption text-on-surface-variant/80 px-1" title={proxyNotice}>
-              {proxyNotice}
-            </span>
-          )}
-        </div>
         <Tooltip side="bottom" content={i18nT('feat_timeline.k_ddfcd3fb')}>
           <button onClick={() => handlePanelToggle('assets')}
             className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${panelActive('assets') ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
             <PanelLeft className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content={i18nT('feat_timeline.k_c7babf6b')}>
-          <button onClick={() => handlePanelToggle('agent')}
-            className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${panelActive('agent') ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
-            <Bot className="w-4 h-4" />
           </button>
         </Tooltip>
         <Tooltip side="bottom" content={i18nT('feat_timeline.k_c24b6d76')}>
@@ -865,8 +819,24 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
             <PanelRight className="w-4 h-4" />
           </button>
         </Tooltip>
+        <Tooltip side="bottom" content={i18nT('feat_timeline.k_c7babf6b')}>
+          <button
+            onClick={() => handlePanelToggle('agent')}
+            data-testid="header-ai-toggle"
+            className={`relative p-1.5 rounded-cw-xs transition-colors cursor-pointer ${panelActive('agent') ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}
+          >
+            <Bot className="w-4 h-4" />
+            {aiBadge.pendingApprovals + aiBadge.pendingQuestions > 0 ? (
+              <span data-testid="header-ai-attention" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-error" />
+            ) : aiBadge.diffReady ? (
+              <span data-testid="header-ai-diff" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-track-audio" />
+            ) : aiBadge.running ? (
+              <span data-testid="header-ai-running" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-primary animate-pulse" />
+            ) : null}
+          </button>
+        </Tooltip>
 
-        <div className="w-px h-6 bg-outline-variant/40 mx-1" />
+        <div className="w-px h-5 bg-outline-variant/40 mx-0.5" />
 
         <Tooltip side="bottom" content={i18nT('feat_timeline.k_c65a0e5e')}>
           <button onClick={() => useSettingsStore.getState().setCheatSheetOpen(true)}
@@ -875,11 +845,8 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
           </button>
         </Tooltip>
 
-        {/* D-3d：插件工具栏按钮（位于内核按钮之前） */}
+        {/* D-3d：插件工具栏按钮（带真实 SlotVisibilityContext） */}
         <PluginToolbarButtons />
-
-        {/* Save status indicator */}
-        <SaveStatusIndicator />
 
         <Button size="sm" variant="outline" onClick={() => useProjectStore.getState().requestSave()}
           disabled={readOnly || isSaving}>
@@ -959,28 +926,7 @@ function SrtImportPreview({
   );
 }
 
-function SaveStatusIndicator() {
-  useTranslation();
-  const isSaving = useProjectStore((s) => s.isSaving);
-  const lastSavedAt = useProjectStore((s) => s.lastSavedAt);
-  const saveError = useProjectStore((s) => s.saveError);
-
-  if (isSaving) {
-    return (
-      <span className="flex items-center gap-1 text-caption text-on-surface-variant">
-        <Loader2 className="w-3 h-3 animate-spin" />
-        {i18nT('settingsPanels.k_6644f061')} </span>
-    );
-  }
-  if (saveError) {
-    return <span className="text-caption text-error">{i18nT('settingsPanels.k_40525a73')}</span>;
-  }
-  if (lastSavedAt) {
-    const time = new Date(lastSavedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-    return <span className="text-caption text-on-surface-variant">{i18nT('feat_properties.k_cdfab96f')} {time}</span>;
-  }
-  return null;
-}
+/* SaveStatusIndicator removed from Header in WP-3.1 — StatusBar is single source of truth. */
 
 function formatSrtTime(sec: number): string {
   // P2-44: 先整体取整毫秒再拆分——旧实现分秒各自舍入，.9999 会产出 ",1000"

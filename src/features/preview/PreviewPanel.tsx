@@ -15,8 +15,9 @@ import { MotionSpecOverlay } from './motionSpecOverlay/MotionSpecOverlay';
 import { useOverlayStore } from './motionSpecOverlay/overlayStore';
 import { computePreviewFrameRect, xToScrubTime, type FrameRect } from './frameGeometry';
 import { mediaManager } from '@/services/media/mediaManager';
-import { Maximize, Minimize, Shield, Volume2, VolumeX, ZoomIn, ZoomOut, Camera, Repeat, Play, Pause, Gauge } from 'lucide-react';
-import { Tooltip, Slider } from '@/components/ui';
+import { Minimize, Volume2, VolumeX, ZoomIn, ZoomOut, Play, Pause } from 'lucide-react';
+import { Tooltip } from '@/components/ui';
+import { PreviewControls } from './components/PreviewControls';
 import { toast } from '@/stores/toastStore';
 import { resolveCanvasClickAction } from './canvasClickAction';
 import { getPreviewLayerCache } from './layerCache';
@@ -80,21 +81,12 @@ export function PreviewPanel() {
 
   const timeline = useTimelineStore((s) => s.timeline);
   const isPlaying = usePreviewStore((s) => s.isPlaying);
-  const showSafeArea = usePreviewStore((s) => s.showSafeArea);
   const isMuted = usePreviewStore((s) => s.isMuted);
-  const toggleMute = usePreviewStore((s) => s.toggleMute);
-  const toggleSafeArea = usePreviewStore((s) => s.toggleSafeArea);
   const setFullscreen = usePreviewStore((s) => s.setFullscreen);
   const zoomLevel = usePreviewStore((s) => s.zoomLevel);
   const setZoomLevel = usePreviewStore((s) => s.setZoomLevel);
   const playbackSpeed = usePreviewStore((s) => s.playbackSpeed);
-  const setPlaybackSpeed = usePreviewStore((s) => s.setPlaybackSpeed);
-  const isLooping = usePreviewStore((s) => s.isLooping);
-  const toggleLoop = usePreviewStore((s) => s.toggleLoop);
   const volume = usePreviewStore((s) => s.volume);
-  const setVolume = usePreviewStore((s) => s.setVolume);
-  const showPerfPanel = useSettingsStore((s) => s.showPerfPanel);
-  const continuousPlayback = useSettingsStore((s) => s.previewContinuousPlayback);
   const mgFidelityCount = useMgFidelityStore((s) => s.clipCount);
   const fidelityLabels = useMgFidelityStore((s) => s.labels);
   const selectedClipIds = useSelectionStore((s) => s.selectedClipIds);
@@ -629,113 +621,6 @@ export function PreviewPanel() {
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
           </Tooltip>
-          <div className="w-px h-4 bg-outline-variant/40 mx-0.5" />
-          <Tooltip content={i18nT('feat_preview.k_f8ef7f2a')}>
-            <button onClick={() => {
-              const speeds = [0.5, 1, 1.5, 2];
-              setPlaybackSpeed(nextPlaybackSpeed(playbackSpeed, speeds));
-            }}
-              className="px-1.5 py-0.5 rounded-cw-xs font-mono text-caption text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer min-w-[38px] text-center">
-              {playbackSpeed}×
-            </button>
-          </Tooltip>
-          <Tooltip content={isLooping ? i18nT('feat_preview.k_51f1de4d') : i18nT('feat_preview.k_e2e71769')}>
-            <button onClick={toggleLoop}
-              className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${isLooping ? 'text-track-video bg-track-video/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
-              <Repeat className="w-3.5 h-3.5" />
-            </button>
-          </Tooltip>
-          <div className="w-px h-4 bg-outline-variant/40 mx-0.5" />
-          <Slider label={i18nT('feat_preview.k_1aa999a5')} min={0} max={1} step={0.05} value={volume} onChange={setVolume} className="min-w-[80px] shrink-0" />
-          <Tooltip content={isMuted ? i18nT('feat_preview.k_59bc75ca') : i18nT('feat_preview.k_afdbd1dd')}>
-            <button onClick={toggleMute}
-              className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-              {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            </button>
-          </Tooltip>
-          <Tooltip content={i18nT('feat_preview.k_488aa39e')}>
-            <button onClick={toggleSafeArea}
-              className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${showSafeArea ? 'text-snap-guide bg-snap-guide/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
-              <Shield className="w-3.5 h-3.5" />
-            </button>
-          </Tooltip>
-          <Tooltip content={continuousPlayback ? i18nT('feat_preview.k_7614a2cd') : i18nT('feat_preview.k_7655db81')}>
-            <button
-              type="button"
-              onClick={() => useSettingsStore.getState().setPreviewContinuousPlayback(!continuousPlayback)}
-              aria-pressed={continuousPlayback}
-              aria-label={i18nT('feat_preview.k_77648917')}
-              data-testid="preview-continuous-playback"
-              className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${continuousPlayback ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
-              <Play className="w-3.5 h-3.5" />
-            </button>
-          </Tooltip>
-          <Tooltip content={i18nT('feat_preview.k_24362f7c')}>
-            <button
-              onClick={() => useSettingsStore.getState().setShowPerfPanel(!showPerfPanel)}
-              aria-pressed={showPerfPanel}
-              aria-label={i18nT('feat_preview.k_24362f7c')}
-              className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${showPerfPanel ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
-              <Gauge className="w-3.5 h-3.5" />
-            </button>
-          </Tooltip>
-          <Tooltip content={i18nT('feat_preview.k_93c44f6b')}>
-            <button onClick={() => {
-              wrapRef.current?.requestFullscreen?.()
-                .then(() => setFullscreen(true))
-                .catch(() => setFullscreen(false));
-            }}
-              className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-              <Maximize className="w-3.5 h-3.5" />
-            </button>
-          </Tooltip>
-          <Tooltip content={i18nT('feat_preview.k_5b77d456')}>
-            <button onClick={() => { void (async () => {
-              const tl = useTimelineStore.getState().timeline;
-              if (tl.width <= 0 || tl.height <= 0) return;
-              const t = tl.duration_sec > 0
-                ? Math.min(usePreviewStore.getState().currentTimeSec, tl.duration_sec - 0.001)
-                : 0;
-              const visibleClips = orderTracksForComposite(tl.tracks)
-                .filter((track) => !track.hidden)
-                .flatMap((track) => track.clips)
-                .filter((clip) => !clip.nested_timeline
-                  && clip.enabled !== false
-                  && t >= clip.start_sec && t < clip.start_sec + clip.duration_sec);
-              const prep = await mediaManager.prepareFrameAt(visibleClips, t);
-              if (!prep.ready) {
-                toast(i18nT('feat_preview.k_dccb91ed'), 'info');
-                return;
-              }
-              const off = document.createElement('canvas');
-              off.width = tl.width;
-              off.height = tl.height;
-              const ctx = off.getContext('2d');
-              if (!ctx) return;
-              ctx.fillStyle = '#0E101A';
-              ctx.fillRect(0, 0, off.width, off.height);
-              for (const track of orderTracksForComposite(tl.tracks)) {
-                if (track.hidden) continue;
-                if (track.muted && (track.kind === 'audio' || track.kind === 'waveform')) continue;
-                for (const clip of track.clips) {
-                  if (t < clip.start_sec || t >= clip.start_sec + clip.duration_sec) continue;
-                  if (clip.enabled === false) continue;
-                  if (clip.nested_timeline) {
-                    drawNestedTimeline(ctx, clip, track, 0, 0, off.width, off.height, t, 0);
-                    continue;
-                  }
-                  drawClipToPreview(ctx, clip, track, 0, 0, off.width, off.height, t);
-                }
-              }
-              const link = document.createElement('a');
-              link.download = `frame_${Math.floor(usePreviewStore.getState().currentTimeSec * 1000)}.png`;
-              link.href = off.toDataURL('image/png');
-              link.click();
-            })(); }}
-              className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-              <Camera className="w-3.5 h-3.5" />
-            </button>
-          </Tooltip>
         </div>
       </div>
 
@@ -774,14 +659,58 @@ export function PreviewPanel() {
         <FullscreenMiniBar />
       </div>
 
-      {/* Resolution / info bar */}
-      <div className="flex items-center justify-between px-3 py-1 border-t border-outline-variant/30 text-caption text-on-surface-variant font-mono shrink-0">
-        <div className="flex items-center gap-2">
-          <span>{timeline.width}×{timeline.height} · {timeline.fps}fps</span>
-          <AudioLevelMeter />
-        </div>
-        <TimecodeDisplay fps={timeline.fps} />
-      </div>
+      {/* D1: Single authoritative Monitor Transport & Controls bar */}
+      <PreviewControls
+        onFullscreen={() => {
+          wrapRef.current?.requestFullscreen?.()
+            .then(() => setFullscreen(true))
+            .catch(() => setFullscreen(false));
+        }}
+        onSnapshot={() => {
+          void (async () => {
+            const tl = useTimelineStore.getState().timeline;
+            if (tl.width <= 0 || tl.height <= 0) return;
+            const t = tl.duration_sec > 0
+              ? Math.min(usePreviewStore.getState().currentTimeSec, tl.duration_sec - 0.001)
+              : 0;
+            const visibleClips = orderTracksForComposite(tl.tracks)
+              .filter((track) => !track.hidden)
+              .flatMap((track) => track.clips)
+              .filter((clip) => !clip.nested_timeline
+                && clip.enabled !== false
+                && t >= clip.start_sec && t < clip.start_sec + clip.duration_sec);
+            const prep = await mediaManager.prepareFrameAt(visibleClips, t);
+            if (!prep.ready) {
+              toast(i18nT('feat_preview.k_dccb91ed'), 'info');
+              return;
+            }
+            const off = document.createElement('canvas');
+            off.width = tl.width;
+            off.height = tl.height;
+            const ctx = off.getContext('2d');
+            if (!ctx) return;
+            ctx.fillStyle = '#0E101A';
+            ctx.fillRect(0, 0, off.width, off.height);
+            for (const track of orderTracksForComposite(tl.tracks)) {
+              if (track.hidden) continue;
+              if (track.muted && (track.kind === 'audio' || track.kind === 'waveform')) continue;
+              for (const clip of track.clips) {
+                if (t < clip.start_sec || t >= clip.start_sec + clip.duration_sec) continue;
+                if (clip.enabled === false) continue;
+                if (clip.nested_timeline) {
+                  drawNestedTimeline(ctx, clip, track, 0, 0, off.width, off.height, t, 0);
+                  continue;
+                }
+                drawClipToPreview(ctx, clip, track, 0, 0, off.width, off.height, t);
+              }
+            }
+            const link = document.createElement('a');
+            link.download = `frame_${Math.floor(usePreviewStore.getState().currentTimeSec * 1000)}.png`;
+            link.href = off.toDataURL('image/png');
+            link.click();
+          })();
+        }}
+      />
     </div>
   );
 }

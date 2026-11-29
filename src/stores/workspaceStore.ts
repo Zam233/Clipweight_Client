@@ -15,30 +15,26 @@ type MobilePanelName = 'assets' | 'properties' | 'agent';
 /** D2：1024–1439px 单栏合并停靠时的右侧活跃标签 */
 export type RightDockTab = 'properties' | 'agent';
 
+/** WP-3.1：4 套工作区预设 */
+export type WorkspacePreset = 'edit' | 'dual' | 'ai' | 'focus';
+
 /** 桌面端中心预览 + 时间线区域不可压缩的最小宽度（WP-0.1） */
 export const CENTER_MIN_WIDTH = 480;
 
 interface WorkspaceState {
-  /** Panel visibility */
   panels: WorkspacePanel;
-  /** Panel widths in pixels */
   panelWidths: {
     assets: number;
     properties: number;
     agent: number;
   };
-  /** Timeline height in pixels */
   timelineHeight: number;
-  /** Whether the timeline is collapsed */
   timelineCollapsed: boolean;
-  /** Active bottom tab in timeline area */
-  activeBottomTab: 'timeline' | 'keyframes' | 'audio';
-  /** 轮69：<lg 视口下的折叠抽屉面板（桌面端恒为 null，不持久化） */
+  activeBottomTab: 'timeline' | 'keyframes' | 'audio' | 'plugins';
   mobilePanel: MobilePanelName | null;
-  /** D2：1024–1439px 单右栏模式下的当前标签 */
   rightActiveTab: RightDockTab;
+  activePreset: WorkspacePreset | 'custom';
 
-  // Actions
   togglePanel: (panel: keyof WorkspacePanel) => void;
   setMobilePanel: (panel: MobilePanelName | null) => void;
   setRightActiveTab: (tab: RightDockTab) => void;
@@ -46,7 +42,8 @@ interface WorkspaceState {
   setPanelWidth: (panel: keyof WorkspacePanel, width: number) => void;
   setTimelineHeight: (height: number) => void;
   toggleTimelineCollapsed: () => void;
-  setActiveBottomTab: (tab: 'timeline' | 'keyframes' | 'audio') => void;
+  setActiveBottomTab: (tab: 'timeline' | 'keyframes' | 'audio' | 'plugins') => void;
+  applyPreset: (preset: WorkspacePreset) => void;
   resetLayout: () => void;
 }
 
@@ -56,7 +53,6 @@ const DEFAULT_PANEL_WIDTHS = {
   agent: 340,
 };
 
-/** 各面板宽度上下限（Agent 放宽见 setPanelWidth 注释）。 */
 const PANEL_WIDTH_LIMITS: Record<string, [number, number]> = {
   assets: [200, 500],
   properties: [200, 500],
@@ -65,7 +61,6 @@ const PANEL_WIDTH_LIMITS: Record<string, [number, number]> = {
 
 const DEFAULT_TIMELINE_HEIGHT = 280;
 
-/** Safe layout loader — guards against malformed localStorage data. */
 function loadLayout() {
   try {
     const raw = loadPref('layout', {
@@ -76,7 +71,6 @@ function loadLayout() {
     return {
       panels: raw?.panels && typeof raw.panels === 'object'
         ? {
-          // 缺失的键视为默认可见（旧版本数据没有 agent 键时不应把面板永久隐藏）
           assets: raw.panels.assets === undefined ? true : Boolean(raw.panels.assets),
           properties: raw.panels.properties === undefined ? true : Boolean(raw.panels.properties),
           agent: raw.panels.agent === undefined ? true : Boolean(raw.panels.agent),
@@ -101,7 +95,6 @@ function loadLayout() {
   }
 }
 
-/** 计算给定面板在当前视口下允许的最大宽度，确保中心预览+时间线不少于 CENTER_MIN_WIDTH。 */
 function maxWidthForViewport(
   panel: 'assets' | 'properties' | 'agent',
   panels: WorkspacePanel,
@@ -114,7 +107,7 @@ function maxWidthForViewport(
   }
   const vw = window.innerWidth;
   const dualRight = vw >= 1440;
-  let otherWidth = 12; // 分隔条预留
+  let otherWidth = 12;
   if (panel !== 'assets' && panels.assets) {
     otherWidth += widths.assets;
   }
@@ -138,10 +131,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   activeBottomTab: 'timeline',
   mobilePanel: null,
   rightActiveTab: 'agent',
+  activePreset: 'dual',
 
   togglePanel: (panel) =>
     set((state) => ({
       panels: { ...state.panels, [panel]: !state.panels[panel] },
+      activePreset: 'custom',
     })),
 
   setMobilePanel: (panel) => set({ mobilePanel: panel }),
@@ -175,25 +170,54 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
 
   setActiveBottomTab: (tab) => set({ activeBottomTab: tab }),
 
+  applyPreset: (preset) => {
+    switch (preset) {
+      case 'edit':
+        set({
+          activePreset: 'edit',
+          panels: { assets: true, properties: false, agent: false, timeline: true },
+        });
+        break;
+      case 'ai':
+        set({
+          activePreset: 'ai',
+          rightActiveTab: 'agent',
+          panels: { assets: true, properties: false, agent: true, timeline: true },
+        });
+        break;
+      case 'focus':
+        set({
+          activePreset: 'focus',
+          panels: { assets: false, properties: false, agent: false, timeline: false },
+        });
+        break;
+      case 'dual':
+      default:
+        set({
+          activePreset: 'dual',
+          rightActiveTab: 'properties',
+          panels: { assets: true, properties: true, agent: true, timeline: true },
+        });
+        break;
+    }
+  },
+
   resetLayout: () =>
     set({
       panels: { assets: true, properties: true, agent: true, timeline: true },
       panelWidths: { ...DEFAULT_PANEL_WIDTHS },
       timelineHeight: DEFAULT_TIMELINE_HEIGHT,
       timelineCollapsed: false,
+      activeBottomTab: 'timeline',
       rightActiveTab: 'agent',
+      activePreset: 'dual',
     }),
 }));
 
-// Persist layout changes (debounced to avoid excessive localStorage writes)
-let _persistTimer: ReturnType<typeof setTimeout> | null = null;
 useWorkspaceStore.subscribe((state) => {
-  if (_persistTimer) clearTimeout(_persistTimer);
-  _persistTimer = setTimeout(() => {
-    savePref('layout', {
-      panels: state.panels,
-      panelWidths: state.panelWidths,
-      timelineHeight: state.timelineHeight,
-    });
-  }, 300);
+  savePref('layout', {
+    panels: state.panels,
+    panelWidths: state.panelWidths,
+    timelineHeight: state.timelineHeight,
+  });
 });

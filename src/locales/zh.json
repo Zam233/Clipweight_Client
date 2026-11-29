@@ -2351,7 +2351,19 @@
     "k_c4f662a5": "轨道已锁定，无法投放素材（请先解锁）",
     "k_3360eefe": "隐藏轨不可作为投放目标",
     "toggleClipEnabled": "启用 / 禁用片段",
-    "renameTrack": "重命名轨道"
+    "renameTrack": "重命名轨道",
+    "fileMediaMenu": "文件与媒体",
+    "menuGroupSubtitles": "字幕与转写",
+    "menuGroupExchange": "工程交换",
+    "menuGroupProxy": "代理媒体",
+    "workspacePresets": "工作区预设",
+    "preset_edit": "精简剪辑",
+    "preset_dual": "精修调参",
+    "preset_ai": "AI 协同",
+    "preset_focus": "全屏预览",
+    "preset_custom": "自定义布局",
+    "resetLayout": "重置默认布局",
+    "bottomTabPlugins": "插件扩展"
   },
   "feat_workspace": {
     "k_4da4ce72": "索引失败",
@@ -2417,7 +2429,12 @@
     "k_0cb82049": "发现未保存的本地草稿（",
     "k_f8312bef": "），比服务端版本新",
     "k_95ba0714": "恢复草稿",
-    "k_ea489946": "丢弃"
+    "k_ea489946": "丢弃",
+    "statusReady": "就绪",
+    "aiRunningStatus": "AI 执行中",
+    "toolSelect": "选择",
+    "toolRazor": "剃刀",
+    "toolRange": "范围"
   },
   "feat_agent": {
     "k_1a0db8dc": "待命",

@@ -107,7 +107,7 @@ describe('WP-2.1: Zero 60Hz React redraws & zero idle rAF', () => {
     expect(previewBodyRenders - previewBase).toBe(0);
     expect(toolbarBodyRenders - toolbarBase).toBe(0);
     // Verify the leaf TimecodeDisplay actually updated to 2.00s (00:00:02:00)
-    expect(screen.getAllByText('00:00:02:00').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('00:00:02:00').length).toBeGreaterThanOrEqual(1);
   });
 
   it('idle/paused PreviewPanel schedules 0 requestAnimationFrame callbacks and 0 AudioLevelMeter intervals', () => {
