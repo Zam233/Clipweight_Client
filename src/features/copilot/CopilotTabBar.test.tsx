@@ -87,4 +87,16 @@ describe('CopilotTabBar', () => {
     fireEvent.click(screen.getByRole('tab', { name: /轨迹/ }));
     expect(useCopilotStore.getState().activeId).toBe(TRACE_TAB.id);
   });
+
+  it('「+」菜单新增工作区与文档标签自动携带当前 projectId，且 Esc 可关闭菜单', () => {
+    render(<CopilotTabBar />);
+    fireEvent.click(screen.getByLabelText('新增标签'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('新增标签'));
+    fireEvent.click(screen.getByRole('button', { name: '工作区' }));
+    const ws = useCopilotStore.getState().tabs.find((t) => t.kind === 'workspace');
+    expect(ws?.payload?.projectId).toBe('p1');
+  });
 });

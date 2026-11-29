@@ -2715,7 +2715,8 @@
     "k_e37a7fa5": "Assistant Message",
     "k_3172b317": "Task",
     "k_3afaf9fd": "This event has no parameters.",
-    "k_e8868af6": "Started At"
+    "k_e8868af6": "Started At",
+    "maxTabsReached": "Up to {{v0}} tabs can be open at once; please close one first"
   },
   "feat_genui": {
     "k_b19fa653": "Ask Follow-Up",

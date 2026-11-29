@@ -1,16 +1,12 @@
 import { useState, useRef, useCallback } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from '@tanstack/react-router';
-import { applyProceedResult } from './proceedResult';
+import { confirmBriefAction, confirmPlanAction } from './confirmActions';
 import { useAgentStore } from '@/stores/agentStore';
 import { requirementsApi } from '@/services/api';
-import { useProjectStore } from '@/stores/projectStore';
-import { useTaskStore } from '@/stores/taskStore';
 import { Button } from '@/components/ui';
 import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import { Markdown } from '@/components/shared/Markdown';
-import { resolveMessageAttachments } from './requirementsAttachments';
 import { uid } from '@/lib/utils';
 import { asText, textList } from '@/lib/render';
 import { PlanReviewPanel, type PlanView } from '@/features/plan/PlanReviewPanel';
@@ -31,7 +27,6 @@ type AnnType = 'comment' | 'dislike' | 'like';
 
 export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: ReviewPanelProps) {
   useTranslation();
-  const navigate = useNavigate();
   const addAnnotation = useAgentStore((s) => s.addAnnotation);
   const removeAnnotation = useAgentStore((s) => s.removeAnnotation);
   const annotations = useAgentStore((s) => s.annotations);
@@ -131,70 +126,17 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
     // 立即关闭审阅界面并清理标注——LLM 生成转入后台执行，UI 不被阻塞
     onBack();
     useAgentStore.getState().clearAnnotations();
-    const st = useProjectStore.getState();
+    let keepBusyAsync = false;
     try {
       if (planMarkdown) {
-        // 轮71：与 AgentPanel.confirmPlan 统一走 /proceed（旧实现直连 /run-async，
-        // 会话停在 plan_ready、animation_intents/素材源等 user_inputs 全部丢失）
-        if (!sessionId) {
-          setStatus('plan_ready');
-          addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-            content: i18nT('feat_agent.k_2d8aacbf') });
-          return;
-        }
-        setStatus('pipeline_running');
-        useAgentStore.getState().setError(null);
-        addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-          content: i18nT('feat_agent.k_91ef5bf1') });
-        const res = await requirementsApi.proceed(
-          sessionId,
-          st.personaId ?? 'default',
-          st.pluginId ?? 'knowledge_longform',
-          // P8: dry-run 预览模式；后端 /proceed 会补齐超时公式与 owner/预算校验
-          // P2-04: 踩点剪辑透传（用户开关 + BPM，extra_params 用户优先）
-          {
-            dry_run: st.dryRun,
-            ...(st.cutOnBeat && st.beatBpm ? { cut_on_beat: true, bpm: st.beatBpm } : {}),
-          },
-          st.projectId ?? undefined,
-        ) as { pipeline_id?: string; task_id?: string; workspace_root?: string };
-        // 双轨（PRD workspace-prd §6.2）：agent_mode=on 时后端返回 task_id，
-        // 必须跳 /task/{id} 走 Task 事件流；否则才挂老管线 SSE。
-        const target = applyProceedResult(res);
-        if (target?.mode === 'task') {
-          // 与 AgentPanel 同一收口：新生产任务必须成为当前任务数据源。
-          void useTaskStore.getState().load(target.id);
-          useAgentStore.getState().updatePhase('structure', 5);
-          // PRD §19.3：不跳页——任务在编辑器右侧的「任务运行」标签里就地跑（applyProceedResult 已开标签）
-        } else if (target) {
-          useAgentStore.getState().setPipelineId(target.id);
-          useAgentStore.getState().updatePhase('structure', 5);
-        }
+        await confirmPlanAction({ sessionId });
       } else {
-        setStatus('brief_confirmed');
-        addMessage({ id: uid('m'), role: 'user', content: i18nT('feat_agent.k_f54f7d31'), timestamp: new Date().toISOString() });
-        if (sessionId) {
-          try {
-            const res = await requirementsApi.chat({ session_id: sessionId, message: i18nT('feat_agent.k_f54f7d31') });
-            const plan = res.production_plan ?? null;
-            if (plan) { setPlan(plan); setStatus('plan_ready'); }
-            // assistant 回复按统一附件规则挂载（规划书消息不再挂旧的创意简报，避免消息内容错配）
-            const att = resolveMessageAttachments(res.status, null, plan);
-            addMessage({ id: uid('m'), role: 'assistant', content: res.reply ?? i18nT('feat_agent.k_87c4822f'),
-              timestamp: new Date().toISOString(), creative_brief: att.creative_brief, production_plan: att.production_plan });
-          } catch {
-            addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-              content: i18nT('feat_agent.k_f18f95d8') });
-          }
-        }
+        keepBusyAsync = await confirmBriefAction({ sessionId });
       }
-    } catch {
-      // 启动失败：回滚状态并提示，避免卡在 pipeline_running 无法重试（仅 plan 分支走此路径）
-      setStatus('plan_ready');
-      addMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(),
-        content: i18nT('feat_agent.k_7203ae20') });
     } finally {
-      useAgentStore.getState().setRequirementsBusy(false);
+      if (!keepBusyAsync) {
+        useAgentStore.getState().setRequirementsBusy(false);
+      }
       setConfirming(false);
     }
   };
@@ -297,6 +239,7 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
                 plan={planView}
                 brief={(brief as unknown as Record<string, unknown>) ?? undefined}
                 readOnly
+                hideConfirm
               />
             </div>
           )}

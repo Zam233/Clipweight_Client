@@ -543,15 +543,25 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
     () => events.filter((e) => e.type === 'approval_request' || e.type === 'approval_result'),
     [events],
   );
+  const resolvedIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    for (const e of rows) {
+      const parsed = parseTaskEvent(e);
+      if (parsed.kind === 'approval_result' && parsed.approval.approval_id) {
+        ids.add(parsed.approval.approval_id);
+      }
+    }
+    return ids;
+  }, [rows]);
   const autoApproval = React.useMemo(() => {
     for (const e of rows) {
       const parsed = parseTaskEvent(e);
       if (parsed.kind !== 'approval_request' || parsed.approval.status) continue;
       const approval = _approvalOf(e, parsed);
-      if (approval.id && !dismissed.has(approval.id)) return approval;
+      if (approval.id && !dismissed.has(approval.id) && !resolvedIds.has(approval.id)) return approval;
     }
     return null;
-  }, [rows, dismissed]);
+  }, [rows, dismissed, resolvedIds]);
 
   if (!rows.length) return null;
   const submit = async (approvalId: string, risk: string, approve: boolean,
@@ -567,6 +577,7 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
           taskId, approvalId, first, secondConfirm || risk === 'critical',
         );
         setNote((n) => ({ ...n, [approvalId]: i18nT('feat_copilot.k_284cc0ba') }));
+        setDismissed((prev) => new Set(prev).add(approvalId));
         setDialog(null);
       } else {
         await supervisorApi.rejectExec(taskId, approvalId);
@@ -595,7 +606,8 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
           }
           const approvalId = parsed.approval.approval_id ?? '';
           const risk = parsed.approval.risk ?? '';
-          const pending = parsed.kind === 'approval_request' && !parsed.approval.status;
+          const pending = parsed.kind === 'approval_request' && !parsed.approval.status
+            && !resolvedIds.has(approvalId) && !dismissed.has(approvalId);
           return (
             <li key={e.seq} className="flex flex-wrap items-baseline gap-2 text-caption">
               <span className="w-16 shrink-0 text-on-surface-variant/70">
@@ -710,7 +722,7 @@ function DegradationRows({ events }: { events: Ev }) {
                 </span>
               )}
               {scope && <span className="mr-1 font-mono text-warning/80">{scope}</span>}
-              {detail}
+              {asText(detail)}
               {reason && <span className="ml-1 text-on-surface-variant/70">{i18nT('feat_copilot.k_f6d9ae0d')}{reason}</span>}
               {impact && <span className="ml-1 text-on-surface-variant/60">（{impact}）</span>}
             </li>
@@ -739,6 +751,8 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
   const loadEarlierEvents = useTaskStore((s) => s.loadEarlierEvents);
   const busy = useTaskStore((s) => s.loading);
   const error = useTaskStore((s) => s.error);
+  const start = useTaskStore((s) => s.start);
+  const replan = useTaskStore((s) => s.replan);
   const pause = useTaskStore((s) => s.pause);
   const resume = useTaskStore((s) => s.resume);
   const cancel = useTaskStore((s) => s.cancel);
@@ -806,7 +820,7 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
   }
 
   const status = task?.status ?? 'running';
-  const terminal = ['done', 'failed', 'cancelled', 'unknown_terminal'].includes(status);
+  const terminal = ['done', 'failed', 'cancelled', 'capped', 'unknown_terminal'].includes(status);
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="task-run-tab">
@@ -855,7 +869,14 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
 
       <ThinkingDisclosure events={events} />
       {/* PRD B6：Plan 是「初始假设」，真实进展只认事件——两块在视觉上分开 */}
-      {task && <PlanPanel task={task} busy={busy} />}
+      {task && (
+        <PlanPanel
+          task={task}
+          busy={busy}
+          onStart={() => void start?.(effectiveTaskId)}
+          onReplan={() => void replan?.(effectiveTaskId)}
+        />
+      )}
 
       {/* 视图切换：事件流（可点开详情）/ 日志（旧「执行日志」的内容） */}
       <div className="flex shrink-0 items-center gap-1 border-b border-outline-variant/20 px-3 py-1"

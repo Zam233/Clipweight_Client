@@ -195,7 +195,7 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
         <>
           <p className="text-on-surface-variant/70">{i18nT('feat_copilot.k_52d97a21')}</p>
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-cw-sm bg-surface-container p-2">
-            {snapshot.last_output}
+            {asText(snapshot.last_output)}
           </pre>
         </>
       )}

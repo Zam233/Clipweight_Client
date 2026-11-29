@@ -53,7 +53,7 @@ const _taskSubs = new Map<string, TaskSub>();
 
 function _terminal(): boolean {
   const st = useTaskStore.getState();
-  if (st.task && ['done', 'failed', 'cancelled', 'unknown_terminal'].includes(st.task.status)) {
+  if (st.task && ['done', 'failed', 'cancelled', 'capped', 'unknown_terminal'].includes(st.task.status)) {
     return true;
   }
   return st.events[st.events.length - 1]?.type === 'task_end';

@@ -11,7 +11,9 @@ import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useCopilotStore, type CopilotTab } from '@/stores/copilotStore';
+import { MAX_TABS, useCopilotStore, type CopilotTab } from '@/stores/copilotStore';
+import { useProjectStore } from '@/stores/projectStore';
+import { toast } from '@/stores/toastStore';
 
 const NEW_TAB_MENU: Array<{ kind: CopilotTab['kind']; title: string; id: string }> = [
   { kind: 'workspace', get title() { return i18nT('feat_assets.k_a1ff8da4'); }, id: 'workspace' },
@@ -26,9 +28,38 @@ export function CopilotTabBar() {
   const closeTab = useCopilotStore((s) => s.closeTab);
   const openTab = useCopilotStore((s) => s.openTab);
   const [menuOpen, setMenuOpen] = React.useState(false);
+  const menuWrapRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
 
   const addTab = (item: (typeof NEW_TAB_MENU)[number]) => {
-    openTab({ id: item.id, kind: item.kind, title: item.title, closable: true });
+    const projectId = useProjectStore.getState().projectId ?? useCopilotStore.getState().projectId ?? '';
+    const opened = openTab({
+      id: item.id,
+      kind: item.kind,
+      title: item.title,
+      closable: true,
+      ...(projectId ? { payload: { projectId } } : {}),
+    });
+    if (!opened && useCopilotStore.getState().tabs.length >= MAX_TABS) {
+      toast(i18nT('feat_copilot.maxTabsReached', { v0: MAX_TABS }), 'info');
+    }
     setMenuOpen(false);
   };
 
@@ -71,17 +102,21 @@ export function CopilotTabBar() {
           </div>
         ))}
       </div>
-      <div className="relative shrink-0">
+      <div ref={menuWrapRef} className="relative shrink-0">
         <button
           type="button"
           aria-label={i18nT('feat_copilot.k_71f86583')}
+          aria-expanded={menuOpen}
           className="rounded p-1 text-on-surface-variant hover:bg-surface-container"
           onClick={() => setMenuOpen((v) => !v)}
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
         {menuOpen && (
-          <div className="absolute right-0 top-full z-20 mt-1 w-32 rounded-cw-sm border border-outline-variant/40 bg-surface-container p-1 shadow-lg">
+          <div
+            role="menu"
+            className="absolute right-0 top-full z-30 mt-1 w-32 rounded-cw-sm border border-outline-variant/40 bg-surface-container p-1 shadow-lg"
+          >
             {NEW_TAB_MENU.map((item) => (
               <button
                 key={item.id}

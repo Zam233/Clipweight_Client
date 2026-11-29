@@ -117,7 +117,7 @@ export function TaskFinishSummary({
           <p className="text-caption text-on-surface-variant/70">{i18nT('feat_task.k_b9d18907')}{completed.length}）</p>
           <ul className="mt-0.5 space-y-0.5" data-testid="finish-completed">
             {completed.map((item, i) => (
-              <li key={`${item}-${i}`} className="text-caption text-primary">· {item}</li>
+              <li key={`${asText(item)}-${i}`} className="text-caption text-primary">· {asText(item)}</li>
             ))}
           </ul>
         </div>
@@ -130,7 +130,7 @@ export function TaskFinishSummary({
         {unfinished.length > 0 ? (
           <ul className="mt-0.5 space-y-0.5" data-testid="finish-unfinished">
             {unfinished.map((item, i) => (
-              <li key={`${item}-${i}`} className="text-caption text-error/90">· {item}</li>
+              <li key={`${asText(item)}-${i}`} className="text-caption text-error/90">· {asText(item)}</li>
             ))}
           </ul>
         ) : (

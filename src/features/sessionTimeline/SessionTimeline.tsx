@@ -21,6 +21,8 @@ import { ChevronDown, ChevronRight, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { asText, textList } from '@/lib/render';
 import { handleArtifactClick } from '@/features/copilot/artifactOpen';
+import { ExecPermissionDialog } from '@/features/supervisor/ExecPermissionDialog';
+import type { PendingExecApproval } from '@/types/supervisor';
 import {
   EMPTY_BUCKET,
   itemsOf,
@@ -124,6 +126,37 @@ function ThinkingRow({ item }: { item: SessionTimelineItem }) {
 type SubmittedMap = Record<string, string>;
 type OnSubmitted = (id: string, note: string) => void;
 
+const RESOLVED_APPROVAL_STATUSES = new Set([
+  'approved', 'rejected', 'denied', 'ok', 'done', 'error', 'expired', 'failed', 'cancelled',
+]);
+
+function _buildExecApproval(item: SessionTimelineItem, approvalId: string, riskRaw: string, tool: string): PendingExecApproval {
+  const m = (item.meta ?? {}) as Record<string, unknown>;
+  const risk = (['low', 'medium', 'high', 'critical'].includes(riskRaw)
+    ? riskRaw
+    : 'medium') as PendingExecApproval['riskLevel'];
+  const report = m.risk_report as { reasons?: unknown } | undefined;
+  const reported = Array.isArray(m.risk_reasons)
+    ? m.risk_reasons.map(String)
+    : Array.isArray(report?.reasons) ? report.reasons.map(String) : [];
+  const command = asText(m.command) || asText(m.cmd) || tool || itemText(item);
+  return {
+    id: approvalId,
+    command,
+    riskLevel: risk,
+    riskReasons: reported,
+    dangerExplanation: asText(m.danger_explanation) || asText(m.reason) || itemText(item),
+    requestedBy: asText(m.requested_by) || 'kernel',
+    expiresAt: typeof m.expires_at === 'string' ? m.expires_at : '',
+    exec_request_id: typeof m.exec_request_id === 'string' ? m.exec_request_id : undefined,
+    cwd: typeof m.cwd === 'string' ? m.cwd : undefined,
+    history: Array.isArray(m.history) ? (m.history as PendingExecApproval['history']) : undefined,
+    riskReport: m.risk_report as PendingExecApproval['riskReport'],
+    needsDoubleConfirm: Boolean(m.needs_double_confirm) || risk === 'critical',
+    hardFloor: Boolean(m.hard_floor),
+  };
+}
+
 function ApprovalRow({ item, submittedNote, onSubmitted }: {
   item: SessionTimelineItem;
   submittedNote?: string;
@@ -131,13 +164,15 @@ function ApprovalRow({ item, submittedNote, onSubmitted }: {
 }) {
   useTranslation();
   const taskId = typeof item.meta?.task_id === 'string' ? item.meta.task_id : '';
+  const rawStatus = asText(item.meta?.status ?? (item.state === 'streaming' ? 'pending' : '')).toLowerCase();
   const status = enumLabel(
     item.meta?.status ?? (item.state === 'streaming' ? 'pending' : 'done'), STATUS_CN);
   const tool = asText(item.meta?.tool);
   const riskRaw = asText(item.meta?.risk);
   const risk = enumLabel(riskRaw, RISK_CN);
   const approvalId = typeof item.meta?.approval_id === 'string' ? item.meta.approval_id : '';
-  const locked = !!submittedNote;
+  const serverResolved = RESOLVED_APPROVAL_STATUSES.has(rawStatus) || Boolean(item.meta?.result);
+  const locked = !!submittedNote || serverResolved;
   return (
     <div className="flex flex-wrap items-baseline gap-2 px-2 py-0.5 text-caption"
       data-testid="session-item-approval" data-seq={item.seq}>
@@ -146,30 +181,54 @@ function ApprovalRow({ item, submittedNote, onSubmitted }: {
       <span className="text-on-surface-variant/80" title={status.raw}>{status.label}</span>
       {riskRaw && <span className="text-on-surface-variant/60" title={riskRaw}>{risk.label}</span>}
       {locked
-        ? <span className="text-on-surface-variant/80">{submittedNote}</span>
+        ? (submittedNote ? <span className="text-on-surface-variant/80">{submittedNote}</span> : null)
         : (approvalId && taskId &&
-          <ApprovalButtons taskId={taskId} approvalId={approvalId} risk={riskRaw}
-            onSubmitted={(note) => onSubmitted(`approval:${approvalId}`, note)} />)}
+          <ApprovalButtons
+            item={item}
+            taskId={taskId}
+            approvalId={approvalId}
+            risk={riskRaw}
+            tool={tool}
+            onSubmitted={(note) => onSubmitted(`approval:${approvalId}`, note)}
+          />)}
     </div>
   );
 }
 
-function ApprovalButtons({ taskId, approvalId, risk, onSubmitted }: {
-  taskId: string; approvalId: string; risk: string;
+function ApprovalButtons({ item, taskId, approvalId, risk, tool, onSubmitted }: {
+  item: SessionTimelineItem;
+  taskId: string;
+  approvalId: string;
+  risk: string;
+  tool: string;
   onSubmitted: (note: string) => void;
 }) {
   useTranslation();
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState('');
-  const submit = async (approve: boolean) => {
+  const [dialog, setDialog] = React.useState<PendingExecApproval | null>(null);
+  const highRisk = risk === 'high' || risk === 'critical';
+
+  const submit = async (approve: boolean, confirmHigh = false, secondConfirm = false) => {
     if (busy) return;
-    const highRisk = risk === 'high' || risk === 'critical';
-    if (approve && highRisk && !window.confirm(i18nT('feat_sessionTimeline.k_dc3ed7a0', { v0: risk }))) return;
+    if (approve && highRisk && !confirmHigh) {
+      setDialog(_buildExecApproval(item, approvalId, risk, tool));
+      return;
+    }
     setBusy(true);
     try {
       const { supervisorApi } = await import('@/services/api');
-      if (approve) await supervisorApi.approveExec(taskId, approvalId, highRisk, risk === 'critical');
-      else await supervisorApi.rejectExec(taskId, approvalId);
+      if (approve) {
+        await supervisorApi.approveExec(
+          taskId,
+          approvalId,
+          confirmHigh || !highRisk,
+          secondConfirm || risk === 'critical',
+        );
+      } else {
+        await supervisorApi.rejectExec(taskId, approvalId);
+      }
+      setDialog(null);
       // 提交成功即锁定该条目的所有按钮，只留结果（T-03）
       onSubmitted(approve ? i18nT('feat_copilot.k_284cc0ba') : i18nT('feat_copilot.k_4c7c52c7'));
       return;
@@ -182,25 +241,52 @@ function ApprovalButtons({ taskId, approvalId, risk, onSubmitted }: {
   return (
     <>
       <button type="button" disabled={busy}
+        data-approval-detail={approvalId}
+        className="rounded-cw-xs border border-outline-variant/40 px-1.5 text-on-surface-variant hover:border-primary disabled:opacity-50"
+        onClick={() => setDialog(_buildExecApproval(item, approvalId, risk, tool))}>
+        {i18nT('admin_preprocess.k_4f55ee1e')}
+      </button>
+      <button type="button" disabled={busy}
         data-approval-approve={approvalId}
         className="rounded-cw-xs border border-primary/40 px-1.5 text-primary hover:bg-primary/10 disabled:opacity-50"
-        onClick={() => void submit(true)}>{i18nT('feat_copilot.k_3a6e607f')}</button>
+        onClick={() => void submit(true)}>
+        {i18nT('feat_copilot.k_3a6e607f')}
+      </button>
       <button type="button" disabled={busy}
         data-approval-reject={approvalId}
         className="rounded-cw-xs border border-error/40 px-1.5 text-error hover:bg-error/10 disabled:opacity-50"
-        onClick={() => void submit(false)}>{i18nT('feat_copilot.k_03e210a6')}</button>
+        onClick={() => void submit(false)}>
+        {i18nT('feat_copilot.k_03e210a6')}
+      </button>
       {note && <span className="text-on-surface-variant/80">{note}</span>}
+      <ExecPermissionDialog
+        approval={dialog}
+        busy={busy}
+        onApprove={(confirm, second) => { void submit(true, confirm, second); }}
+        onReject={() => {
+          setDialog(null);
+          void submit(false);
+        }}
+      />
     </>
   );
 }
 
 /** 问题条目上的作答入口（选项 + 可选自由文本）。提交走 requirementsApi.answer。 */
+function _fmtQuestionLeft(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, '0')}`;
+}
+
 function QuestionActions({
-  questionId, options, allowFreeText, onAnswer, submittedNote, onSubmitted,
+  questionId, options, allowFreeText, defaultOptionId, deadlineAt, onAnswer, submittedNote, onSubmitted,
 }: {
   questionId: string;
   options: { id?: string; label?: string; detail?: string }[];
   allowFreeText: boolean;
+  defaultOptionId?: string | null;
+  deadlineAt?: number | null;
   onAnswer?: (a: { questionId: string; optionId?: string | null; text?: string | null }) => Promise<void>;
   submittedNote?: string;
   onSubmitted: OnSubmitted;
@@ -209,12 +295,22 @@ function QuestionActions({
   const [busy, setBusy] = React.useState(false);
   const [freeText, setFreeText] = React.useState('');
   const [note, setNote] = React.useState('');
+  const [now, setNow] = React.useState(() => Date.now());
   // 提交结果按条目 id 存在父组件：本组件重挂载（窗口化 / 折叠）也仍锁定
   const done = !!submittedNote;
+  const leftMs = deadlineAt ? deadlineAt * 1000 - now : 0;
+  const expired = Boolean(deadlineAt) && leftMs <= 0;
+
+  React.useEffect(() => {
+    if (!deadlineAt || done || expired) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [deadlineAt, done, expired]);
+
   if (!onAnswer || !questionId) return null;
 
   const submit = async (optionId?: string | null, text?: string | null) => {
-    if (busy || done) return;
+    if (busy || done || expired) return;
     setBusy(true);
     try {
       await onAnswer({ questionId, optionId: optionId ?? null, text: text ?? null });
@@ -240,13 +336,16 @@ function QuestionActions({
           <button
             key={id || asText(opt.label)}
             type="button"
-            disabled={busy}
+            disabled={busy || expired}
             data-question-option={id}
             title={asText(opt.detail)}
             className="rounded-cw-xs border border-primary/40 px-2 py-0.5 text-primary hover:bg-primary/10 disabled:opacity-50"
             onClick={() => void submit(id, null)}
           >
             {asText(opt.label) || id}
+            {defaultOptionId && defaultOptionId === id && (
+              <span className="ml-1 text-on-surface-variant/60">{i18nT('feat_task.k_87ec3379')}</span>
+            )}
           </button>
         );
       })}
@@ -266,7 +365,7 @@ function QuestionActions({
           />
           <button
             type="button"
-            disabled={busy || !freeText.trim()}
+            disabled={busy || expired || !freeText.trim()}
             data-testid="session-question-submit"
             className="rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
             onClick={() => void submit(null, freeText.trim())}
@@ -274,6 +373,11 @@ function QuestionActions({
             {i18nT('feat_sessionTimeline.k_09cbc97a')} </button>
         </>
       )}
+      {deadlineAt ? (
+        <span data-question-countdown={questionId} className="text-on-surface-variant/60" aria-live="polite">
+          {expired ? i18nT('feat_task.k_45fd4550') : i18nT('feat_task.k_b56d4690', { v0: _fmtQuestionLeft(leftMs) })}
+        </span>
+      ) : null}
       </>}
       {note && !done && <span className="text-on-surface-variant/80">{note}</span>}
     </div>
@@ -360,6 +464,12 @@ function Row({
       const options = Array.isArray(obj.options) ? obj.options : [];
       const allowFreeText = obj.allow_free_text === true
         || item.meta?.allow_free_text === true;
+      const defaultOptionId = typeof obj.default_option_id === 'string'
+        ? obj.default_option_id
+        : (typeof item.meta?.default_option_id === 'string' ? item.meta.default_option_id : null);
+      const deadlineAt = typeof obj.deadline_at === 'number'
+        ? obj.deadline_at
+        : (typeof item.meta?.deadline_at === 'number' ? item.meta.deadline_at : null);
       return (
         <div className="px-2 py-1 text-caption" data-testid="session-item-question"
           data-seq={item.seq} data-answered={answered ? '1' : '0'}>
@@ -373,6 +483,8 @@ function Row({
               questionId={qid}
               options={options}
               allowFreeText={allowFreeText}
+              defaultOptionId={defaultOptionId}
+              deadlineAt={deadlineAt}
               onAnswer={onAnswer}
               submittedNote={submittedNote}
               onSubmitted={onSubmitted}

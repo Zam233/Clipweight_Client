@@ -60,6 +60,8 @@ interface Props {
   onBack?: () => void;
   /** 只读模式（例如 legacy 规划或已确认后的回看） */
   readOnly?: boolean;
+  /** 嵌入在已带确认按钮的外层容器（如 ReviewPanel）时隐藏重复确认按钮 */
+  hideConfirm?: boolean;
 }
 
 /**
@@ -71,7 +73,7 @@ interface Props {
  * 2. 自定义维度缺 `reason` → **禁止确认**（PRD §II.13.5）；
  * 3. 段落时间可编辑，但确认时把编辑后的 plan 交回去（不在组件里偷偷改源数据）。
  */
-export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Props) {
+export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly, hideConfirm }: Props) {
   useTranslation();
   const [draft, setDraft] = useState<PlanView>(() => ({
     ...plan,
@@ -125,9 +127,11 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly }: Pr
           {onBack && (
             <Button variant="outline" size="sm" onClick={onBack}>{i18nT('feat_plan.k_9a233f23')}</Button>
           )}
-          <Button size="sm" onClick={confirm} disabled={readOnly}>
-            {readOnly ? i18nT('feat_plan.k_ffc1d065') : i18nT('feat_plan.k_24a68aea')}
-          </Button>
+          {!hideConfirm && (
+            <Button size="sm" onClick={confirm} disabled={readOnly}>
+              {readOnly ? i18nT('feat_plan.k_ffc1d065') : i18nT('feat_plan.k_24a68aea')}
+            </Button>
+          )}
         </div>
       </div>
 

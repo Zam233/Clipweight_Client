@@ -414,3 +414,51 @@ describe('SessionTimeline · T-08 思考折叠', () => {
     expect(thinkingRow(1).querySelector('pre')).toBeTruthy();
   });
 });
+
+describe('SessionTimeline · WP-0.3 审批锁定、高风险弹窗与倒计时', () => {
+  it('服务端已决审批刷新后锁定，不再渲染可点击按钮', () => {
+    configure({
+      items: [item(1, {
+        type: 'approval',
+        meta: { task_id: 't1', approval_id: 'a_done', tool: 'run_cmd', status: 'approved', risk: 'high' },
+      })],
+    });
+    renderTimeline();
+    expect(document.querySelector('[data-approval-approve="a_done"]')).toBeNull();
+    expect(document.querySelector('[data-approval-reject="a_done"]')).toBeNull();
+  });
+
+  it('高风险审批点击授权打开 ExecPermissionDialog，不调 window.confirm', () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    configure({
+      items: [item(1, {
+        type: 'approval',
+        meta: { task_id: 't1', approval_id: 'a_hi', tool: 'rm -rf', status: 'pending', risk: 'high' },
+      })],
+    });
+    renderTimeline();
+    fireEvent.click(document.querySelector('[data-approval-approve="a_hi"]')!);
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+    confirmSpy.mockRestore();
+  });
+
+  it('提问条目展示默认选项标识与 deadline_at 倒计时', () => {
+    const futureSec = Math.floor(Date.now() / 1000) + 125;
+    configure({
+      items: [item(1, {
+        type: 'question',
+        meta: { question_id: 'q_dl' },
+        content: {
+          question: '选哪个节奏？',
+          options: [{ id: 'fast', label: '快节奏' }, { id: 'slow', label: '慢节奏' }],
+          default_option_id: 'fast',
+          deadline_at: futureSec,
+        },
+      })],
+    });
+    renderTimeline({ onAnswerQuestion: vi.fn(() => Promise.resolve()) });
+    expect(document.querySelector('[data-question-option="fast"]')?.textContent).toContain('默认');
+    expect(document.querySelector('[data-question-countdown="q_dl"]')).toBeTruthy();
+  });
+});

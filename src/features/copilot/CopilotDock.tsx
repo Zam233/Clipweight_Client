@@ -22,6 +22,7 @@ import { CopilotArtifactTab } from './CopilotArtifactTab';
 import { CopilotStageTab } from './CopilotStageTab';
 import { CopilotSubagentTab } from './CopilotSubagentTab';
 import { useCopilotStore } from '@/stores/copilotStore';
+import { useProjectStore } from '@/stores/projectStore';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 function Placeholder({ title, hint }: { title: string; hint: string }) {
@@ -38,15 +39,17 @@ export function CopilotDock() {
   useTranslation();
   const tabs = useCopilotStore((s) => s.tabs);
   const activeId = useCopilotStore((s) => s.activeId);
+  const currentProjectId = useProjectStore((s) => s.projectId);
   const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
+  const resolvedProjectId = active?.payload?.projectId || currentProjectId || '';
 
   const body = (() => {
     switch (active?.kind) {
       case 'requirements':
         return <RequirementsPane />;
       case 'workspace':
-        return active.payload?.projectId ? (
-          <WorkspaceMaterialsPanel projectId={active.payload.projectId} compact />
+        return resolvedProjectId ? (
+          <WorkspaceMaterialsPanel projectId={resolvedProjectId} compact />
         ) : (
           <Placeholder title="工作区" hint="尚未绑定项目：从「新建制作 → 04 工作区」进入，或打开一个项目。" />
         );
@@ -62,12 +65,12 @@ export function CopilotDock() {
       case 'stage':
         return (
           <CopilotStageTab
-            projectId={active.payload?.projectId}
+            projectId={resolvedProjectId || undefined}
             stage={active.payload?.stage}
           />
         );
       case 'docs':
-        return <CopilotDocsTab projectId={String(active.payload?.projectId || '')} />;
+        return <CopilotDocsTab projectId={resolvedProjectId} />;
       case 'artifact':
         return <CopilotArtifactTab path={String(active.payload?.path || '')} />;
       default:
@@ -88,4 +91,3 @@ export function CopilotDock() {
     </div>
   );
 }
-

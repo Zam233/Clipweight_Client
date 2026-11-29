@@ -44,15 +44,15 @@ function _fmtLeft(ms: number): string {
   return `${m}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** 从事件流重建：所有 question，去掉已经有 answer 的。 */
-function fromEvents(events: TaskEvent[]): TaskQuestionItem[] {
+/** 从事件流重建：所有 question，并返回已被 answer 事件解决的问题 id 集合。 */
+function fromEvents(events: TaskEvent[]): { pending: TaskQuestionItem[]; answeredIds: Set<string> } {
   const out: TaskQuestionItem[] = [];
-  const answered = new Set<string>();
+  const answeredIds = new Set<string>();
   for (const e of events) {
     const p = parseTaskEvent(e);
     if (p.kind === 'answer') {
       const qid = String((p.answer?.question_id) || '');
-      if (qid) answered.add(qid);
+      if (qid) answeredIds.add(qid);
       continue;
     }
     if (p.kind !== 'question') continue;
@@ -71,7 +71,7 @@ function fromEvents(events: TaskEvent[]): TaskQuestionItem[] {
       status: q.status || 'pending',
     });
   }
-  return out.filter((q) => !answered.has(q.question_id));
+  return { pending: out.filter((q) => !answeredIds.has(q.question_id)), answeredIds };
 }
 
 export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = [], askerLabel = i18nT('feat_copilot.k_bbc3017f'), className }: Props) {
@@ -96,21 +96,28 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
 
   useEffect(() => { void loadRemote(); }, [loadRemote]);
 
-  // 倒计时：只在有待答问题时走心跳
+  const { pending: eventPending, answeredIds } = useMemo(() => fromEvents(events), [events]);
+
   const shown = useMemo(() => {
     const byId = new Map<string, TaskQuestionItem>();
-    for (const q of fromEvents(events)) byId.set(q.question_id, q);
-    for (const q of [...questions, ...remote]) byId.set(q.question_id, { ...byId.get(q.question_id), ...q });
-    // 已回答的**保留在列表里**（要显示"已提交"回执）；只是交互被禁用。
-    // 从 `answer` 事件重建出来的问题已经在 fromEvents 里被剔除，这里不需要再去一遍。
+    for (const q of eventPending) byId.set(q.question_id, q);
+    for (const q of [...questions, ...remote]) {
+      // SSE answer 事件优先覆盖初始 remote/questions 列表（已答问题不再复活）
+      if (answeredIds.has(q.question_id) && !answered[q.question_id]) continue;
+      byId.set(q.question_id, { ...byId.get(q.question_id), ...q });
+    }
     return [...byId.values()];
-  }, [events, questions, remote, answered]);
+  }, [eventPending, answeredIds, questions, remote, answered]);
 
+  // 倒计时：仅存在未过期且未作答的 deadline_at 问题时才走 1Hz 心跳
+  const hasActiveDeadline = shown.some(
+    (q) => Boolean(q.deadline_at) && !answered[q.question_id] && (q.deadline_at as number) * 1000 > now,
+  );
   useEffect(() => {
-    if (!shown.length) return;
+    if (!hasActiveDeadline) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [shown.length]);
+  }, [hasActiveDeadline]);
 
   const submit = async (q: TaskQuestionItem, optionId?: string | null, text?: string | null) => {
     const qid = q.question_id;
@@ -175,6 +182,12 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
               data-question-id={qid}
               data-question-status={done ? 'answered' : expired ? 'expired' : 'pending'}
               onKeyDown={(e) => {
+                if (
+                  e.target instanceof HTMLElement
+                  && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)
+                ) {
+                  return;
+                }
                 const idx = Number(e.key) - 1;
                 const opt = q.options?.[idx];
                 if (opt && !locked) {
@@ -185,7 +198,7 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
             >
               <p id={`q-${qid}`} className="text-caption text-on-surface"
                 data-testid="task-question-prompt">
-                {q.question}
+                {asText(q.question)}
               </p>
 
               <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -212,6 +225,12 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
                   <input
                     value={draft[qid] ?? ''}
                     onChange={(e) => setDraft((d) => ({ ...d, [qid]: e.target.value }))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing && !locked) {
+                        e.preventDefault();
+                        void submit(q, null, draft[qid] ?? '');
+                      }
+                    }}
                     placeholder={i18nT('feat_task.k_363fd0d5')}
                     data-question-free-text={qid}
                     disabled={locked}
