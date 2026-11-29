@@ -148,7 +148,7 @@ export function AssetPanel() {
             role="tab"
             aria-selected={activeTab === id}
             onClick={() => setActiveTab(id)}
-            className={`flex-1 flex items-center justify-center gap-1 py-2.5 text-label font-medium
+            className={`flex-1 min-w-0 flex items-center justify-center gap-1 px-1.5 py-2.5 text-caption font-medium
               border-b-2 transition-colors duration-short3 cursor-pointer ${
                 activeTab === id
                   ? 'border-primary text-primary bg-primary/5'

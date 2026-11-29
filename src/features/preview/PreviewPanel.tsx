@@ -796,6 +796,7 @@ export function AudioLevelMeter() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef(0);
   const isPlaying = usePreviewStore((s) => s.isPlaying);
+  const theme = useSettingsStore((s) => s.theme);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -809,7 +810,8 @@ export function AudioLevelMeter() {
       const h = canvas.height;
 
       ctx.clearRect(0, 0, w, h);
-      ctx.fillStyle = '#1a1a24';
+      const bg = typeof window !== 'undefined' ? window.getComputedStyle(canvas).backgroundColor : '';
+      ctx.fillStyle = bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent' ? bg : '#1a1a24';
       ctx.fillRect(0, 0, w, h);
 
       const lw = Math.round(left * (w - 2));
@@ -832,14 +834,14 @@ export function AudioLevelMeter() {
     };
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [isPlaying]);
+  }, [isPlaying, theme]);
 
   return (
     <canvas
       ref={canvasRef}
       width={80}
       height={16}
-      className="rounded-cw-xs border border-outline-variant/20"
+      className="rounded-cw-xs border border-outline-variant/30 bg-surface-container"
       style={{ imageRendering: 'pixelated' }}
     />
   );

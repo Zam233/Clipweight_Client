@@ -51,8 +51,8 @@ export function AudioSection({
 
   return (
     <CollapsibleSection title={i18nT('admin_mgPreview.k_21925350')} icon={<Volume2 className="w-3 h-3" />} sectionKey="playback">
-      <div className="flex items-end gap-1">
-        <div className="flex-1">
+      <div className="flex items-center gap-1 min-w-0">
+        <div className="flex-1 min-w-0">
           <Slider
             label={i18nT('feat_properties.k_f2fdffbb')}
             min={0.25}
@@ -119,8 +119,8 @@ export function AudioSection({
         </Row>
       )}
 
-      <div className="flex items-end gap-1">
-        <div className="flex-1">
+      <div className="flex items-center gap-1 min-w-0">
+        <div className="flex-1 min-w-0">
           <Slider
             label={i18nT('feat_properties.k_b4efb6cd')}
             min={0}

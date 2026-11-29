@@ -445,13 +445,13 @@ function RequirementsView() {
         data-scroll-mode={unified ? 'inner' : 'outer'}
       >
         {!requirementsSessionId && messages.length === 0 && (
-          <div className="bg-agent-bubble/40 border border-primary-container/40 rounded-cw-md p-3">
+          <div className="bg-surface-container border border-outline-variant/40 rounded-cw-md p-3">
             <div className="flex items-center gap-2 mb-2">
               <Sparkles className="w-4 h-4 text-primary" />
               <span className="text-body-sm font-medium text-on-surface">{i18nT('feat_agent.k_50523df2')}</span>
             </div>
             <p className="text-label-sm text-on-surface-variant leading-relaxed">
-              {i18nT('feat_agent.k_7b704d92')}<b className="text-on-surface">{i18nT('feat_agent.k_64d2e094')}</b>{i18nT('feat_agent.k_070b525e')}<b className="text-on-surface">{i18nT('feat_agent.k_ccf4bfa9')}</b>{i18nT('feat_agent.k_73a47a57')}
+              {i18nT('feat_agent.k_7b704d92')} <b className="text-on-surface">{i18nT('feat_agent.k_64d2e094')}</b> {i18nT('feat_agent.k_070b525e')} <b className="text-on-surface">{i18nT('feat_agent.k_ccf4bfa9')}</b> {i18nT('feat_agent.k_73a47a57')}
             </p>
             <div className="mt-3">
               <input

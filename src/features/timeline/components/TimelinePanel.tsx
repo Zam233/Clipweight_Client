@@ -518,12 +518,12 @@ export function TimelinePanel() {
   return (
     <div className="flex flex-col h-full bg-surface-container-low">
       {/* Timeline toolbar */}
-      <div className="flex items-center gap-1 px-2 py-1.5 border-b border-outline-variant/30 shrink-0">
-        <span className="text-label font-medium text-on-surface-variant mr-2 uppercase tracking-wide">
-          {i18nT('admin_subtitleTools.k_b8c6cc90')} </span>
+      <div className="flex items-center gap-0.5 px-2 py-1.5 border-b border-outline-variant/30 shrink-0 overflow-x-auto">
+        <span className="text-label font-medium text-on-surface-variant mr-1.5 uppercase tracking-wide whitespace-nowrap shrink-0">
+          {i18nT('admin_subtitleTools.k_b8c6cc90')}</span>
 
         {/* Tool switcher */}
-        <div className="flex items-center bg-surface-container rounded-cw-sm p-0.5 mr-2">
+        <div className="flex items-center bg-surface-container rounded-cw-sm p-0.5 mr-1 shrink-0">
           <Tooltip content={i18nT('feat_keyboard.k_b665122f')}>
             <button
               onClick={() => setToolMode('select')}
@@ -720,7 +720,7 @@ export function TimelinePanel() {
         {/* Timecode readout (WP-2.1 独立叶子隔离 60Hz 更新) */}
         <TimecodeDisplay
           fps={fps}
-          className="font-mono text-mono text-primary bg-surface-container px-2 py-0.5 rounded-cw-xs mr-2"
+          className="font-mono text-caption text-primary bg-surface-container px-1.5 py-0.5 rounded-cw-xs mr-1 shrink-0 tabular-nums"
         />
 
         {/* Zoom controls */}

@@ -169,29 +169,29 @@ function TransformCard({
 
   return (
     <CollapsibleSection title={i18nT('feat_properties.k_95fca933')} icon={<Move className="w-3 h-3" />} sectionKey="transform">
-      <div className="flex items-end gap-1">
-        <div className="flex-1">
+      <div className="flex items-center gap-1 min-w-0">
+        <div className="flex-1 min-w-0">
           <Slider label={i18nT('feat_properties.k_2d5b76ab')} min={-1} max={1} step={0.01} value={round2(x)}
             onChange={(v) => setTransform({ x: v })} />
         </div>
         <KeyframeToggleBtn clip={clip} prop="position_x" value={round2(x)} />
       </div>
-      <div className="flex items-end gap-1">
-        <div className="flex-1">
+      <div className="flex items-center gap-1 min-w-0">
+        <div className="flex-1 min-w-0">
           <Slider label={i18nT('feat_properties.k_36a65867')} min={-1} max={1} step={0.01} value={round2(y)}
             onChange={(v) => setTransform({ y: v })} />
         </div>
         <KeyframeToggleBtn clip={clip} prop="position_y" value={round2(y)} />
       </div>
-      <div className="flex items-end gap-1">
-        <div className="flex-1">
+      <div className="flex items-center gap-1 min-w-0">
+        <div className="flex-1 min-w-0">
           <Slider label={i18nT('feat_properties.k_12e2ed4d')} min={0.1} max={3} step={0.05} value={round2(scale)}
             onChange={(v) => setTransform({ scale: v })} />
         </div>
         <KeyframeToggleBtn clip={clip} prop="scale" value={round2(scale)} />
       </div>
-      <div className="flex items-end gap-1">
-        <div className="flex-1">
+      <div className="flex items-center gap-1 min-w-0">
+        <div className="flex-1 min-w-0">
           <Slider label={i18nT('feat_properties.k_cbd21045')} min={-180} max={180} step={1} value={rotation}
             onChange={(v) => setTransform({ rotation: v })} />
         </div>
