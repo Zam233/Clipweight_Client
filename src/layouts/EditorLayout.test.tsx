@@ -12,6 +12,9 @@ const { mocks } = vi.hoisted(() => ({
     timelineHeight: 260,
     mobilePanel: null as string | null,
     setMobilePanel: vi.fn(),
+    rightActiveTab: 'agent' as 'properties' | 'agent',
+    setRightActiveTab: vi.fn(),
+    openRightTab: vi.fn(),
     timelineDirty: false,
   },
 }));
@@ -26,6 +29,9 @@ vi.mock('@/stores/workspaceStore', () => ({
       setTimelineHeight: mocks.setTimelineHeight,
       mobilePanel: mocks.mobilePanel,
       setMobilePanel: mocks.setMobilePanel,
+      rightActiveTab: mocks.rightActiveTab,
+      setRightActiveTab: mocks.setRightActiveTab,
+      openRightTab: mocks.openRightTab,
     };
     return sel ? sel(st) : st;
   },
@@ -221,5 +227,28 @@ describe('轮69: 响应式 3b 折叠抽屉', () => {
     const { container } = render(<EditorLayout />);
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(container.querySelectorAll('.panel-divider').length).toBe(3);
+  });
+
+  it('WP-0.1 / D2: 1024–1439px 视口合并右侧单栏双 Tab，属性面板不再消失且支持切换', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q.includes('768') || q.includes('1024'),
+      media: q,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    mocks.rightActiveTab = 'properties';
+    const { container, getByTestId } = render(<EditorLayout />);
+    // 左栏 assets + 右侧合并单栏 = 2 条分隔条
+    expect(container.querySelectorAll('.panel-divider').length).toBe(2);
+    const unified = getByTestId('right-unified-dock');
+    expect(unified.textContent).toContain('properties');
+    expect(unified.textContent).toContain('agent');
+    expect(getByTestId('right-dock-tab-properties').getAttribute('aria-selected')).toBe('true');
+    act(() => { fireEvent.click(getByTestId('right-dock-tab-agent')); });
+    expect(mocks.openRightTab).toHaveBeenCalledWith('agent');
   });
 });

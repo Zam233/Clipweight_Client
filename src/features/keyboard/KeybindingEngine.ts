@@ -121,12 +121,15 @@ export class KeybindingEngine {
     // Don't hijack typing in form fields (unless combo uses a modifier)
     const combo = this.match(e);
     if (!combo) return;
-    // P2-45: 只读模式（<768px）只放行「复制」这类不改数据的组合；粘贴/删除/撤销等
-    // 编辑动作必须停用——旧实现放行所有带修饰键的组合（Ctrl+V/D/Z 仍可改时间线）
+    // P2-45 & WP-0.1: 只读模式（<768px）放行播放/导航/复制/速查表等非编辑动作；
+    // 粘贴/删除/撤销/分割等修改时间线的动作保持停用。
     if (this.readOnly) {
-      const safeCopy = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
-        && normalizeKey(e) === 'c';
-      if (!safeCopy) return;
+      const key = normalizeKey(e);
+      const noMod = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+      const ctrlOnly = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+      const safePlayback = noMod && ['space', 'arrowleft', 'arrowright', 'home', 'end'].includes(key);
+      const safeCtrl = ctrlOnly && ['c', '/'].includes(key);
+      if (!safePlayback && !safeCtrl) return;
     }
     // P2-19: 模态打开时单键快捷键不触发（与其交互冲突）
     if (this.modalDepth > 0 && !(e.ctrlKey || e.metaKey || e.altKey)) return;

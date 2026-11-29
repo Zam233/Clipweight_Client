@@ -119,3 +119,16 @@ describe('M3 defaultBindings 冷启动可见性', () => {
     expect(list.some((b) => b.id === 'play' && b.combo === 'space')).toBe(true);
   });
 });
+
+describe('WP-0.1 readOnly narrow viewport guard', () => {
+  it('allows Space playback and blocks Delete editing when readOnly=true', () => {
+    const engine = new KeybindingEngine();
+    const onPlay = registerShortcut(engine, 'space');
+    const onDel = registerShortcut(engine, 'delete');
+    engine.setReadOnly(true);
+    fireKeyDown(engine, 'DIV', ' ');
+    fireKeyDown(engine, 'DIV', 'Delete');
+    expect(onPlay).toHaveBeenCalledTimes(1);
+    expect(onDel).not.toHaveBeenCalled();
+  });
+});

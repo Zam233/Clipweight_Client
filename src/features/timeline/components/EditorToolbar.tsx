@@ -89,7 +89,7 @@ function PluginToolbarButtons() {
   );
 }
 
-export function EditorToolbar() {
+export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {}) {
   useTranslation();
   const navigate = useNavigate();
   const projectName = useProjectStore((s) => s.projectName);
@@ -108,17 +108,51 @@ export function EditorToolbar() {
 
   const panels = useWorkspaceStore((s) => s.panels);
   const togglePanel = useWorkspaceStore((s) => s.togglePanel);
-  // 轮69 响应式 3b：<lg 时面板改为折叠抽屉，开关按钮转为抽屉开合
+  const rightActiveTab = useWorkspaceStore((s) => s.rightActiveTab ?? 'agent');
+  const setRightActiveTab = useWorkspaceStore((s) => s.setRightActiveTab);
+  const openRightTab = useWorkspaceStore((s) => s.openRightTab);
+  // 轮69 响应式 3b + WP-0.1 D2：<1024 折叠抽屉；1024–1439 右侧单栏双 Tab；>=1440 双右栏
   const mobilePanel = useWorkspaceStore((s) => s.mobilePanel);
   const setMobilePanel = useWorkspaceStore((s) => s.setMobilePanel);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
-  // B10：timeline 也是可切换面板（插件下栏随之显隐）
-  const panelActive = (p: 'assets' | 'properties' | 'agent' | 'timeline') =>
-    isDesktop ? panels[p] : mobilePanel === p;
+  const isDualRight = useMediaQuery('(min-width: 1440px)');
+  const panelActive = (p: 'assets' | 'properties' | 'agent' | 'timeline') => {
+    if (!isDesktop && p !== 'timeline') return mobilePanel === p;
+    if (isDesktop && !isDualRight && (p === 'properties' || p === 'agent')) {
+      const rightOpen = panels.properties || panels.agent;
+      const effectiveTab = panels.properties && panels.agent
+        ? rightActiveTab
+        : panels.properties ? 'properties' : 'agent';
+      return rightOpen && effectiveTab === p;
+    }
+    return panels[p];
+  };
   const handlePanelToggle = (p: 'assets' | 'properties' | 'agent' | 'timeline') => {
-    // 时间线没有抽屉形态：窄屏下也直接切可见性开关
-    if (isDesktop || p === 'timeline') togglePanel(p);
-    else setMobilePanel(mobilePanel === p ? null : p);
+    if (p === 'timeline') {
+      togglePanel('timeline');
+      return;
+    }
+    if (!isDesktop) {
+      setMobilePanel(mobilePanel === p ? null : p);
+      return;
+    }
+    if (!isDualRight && (p === 'properties' || p === 'agent')) {
+      const rightOpen = panels.properties || panels.agent;
+      const effectiveTab = panels.properties && panels.agent
+        ? rightActiveTab
+        : panels.properties ? 'properties' : 'agent';
+      if (rightOpen && effectiveTab === p) {
+        if (panels.properties) togglePanel('properties');
+        if (panels.agent) togglePanel('agent');
+      } else if (openRightTab) {
+        openRightTab(p);
+      } else {
+        setRightActiveTab?.(p);
+        if (!panels[p]) togglePanel(p);
+      }
+      return;
+    }
+    togglePanel(p);
   };
 
   const undo = useHistoryStore((s) => s.undo);
@@ -645,13 +679,13 @@ export function EditorToolbar() {
 
       {/* Undo / Redo */}
       <Tooltip side="bottom" content={i18nT('feat_timeline.k_a9ad21c6')}>
-        <button onClick={handleUndo} disabled={!canUndo}
+        <button onClick={handleUndo} disabled={readOnly || !canUndo}
           className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer">
           <Undo2 className="w-4 h-4" />
         </button>
       </Tooltip>
       <Tooltip side="bottom" content={i18nT('feat_timeline.k_61123d46')}>
-        <button onClick={handleRedo} disabled={!canRedo}
+        <button onClick={handleRedo} disabled={readOnly || !canRedo}
           className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer">
           <Redo2 className="w-4 h-4" />
         </button>
@@ -659,7 +693,7 @@ export function EditorToolbar() {
       {/* W7/O3: 历史面板 */}
       <div className="relative">
         <Tooltip side="bottom" content={i18nT('feat_history.k_19e0e3f3')}>
-          <button onClick={() => setHistoryOpen(!historyOpen)} disabled={!canUndo && !canRedo}
+          <button onClick={() => setHistoryOpen(!historyOpen)} disabled={readOnly || (!canUndo && !canRedo)}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer">
             <HistoryIcon className="w-4 h-4" />
           </button>
@@ -673,7 +707,7 @@ export function EditorToolbar() {
         </button>
       </Tooltip>
       <Tooltip side="bottom" content={i18nT('feat_timeline.k_eec143e5')}>
-        <button onClick={handlePaste} disabled={clipClipboard.clips.length === 0}
+        <button onClick={handlePaste} disabled={readOnly || clipClipboard.clips.length === 0}
           className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer">
           <ClipboardPaste className="w-3.5 h-3.5" />
         </button>
@@ -834,10 +868,10 @@ export function EditorToolbar() {
         <SaveStatusIndicator />
 
         <Button size="sm" variant="outline" onClick={() => useProjectStore.getState().requestSave()}
-          disabled={useProjectStore.getState().isSaving}>
+          disabled={readOnly || useProjectStore.getState().isSaving}>
           <Save className="w-3.5 h-3.5" />
           {i18nT('common.save')} </Button>
-        <Button size="sm" variant="default" onClick={() => {
+        <Button size="sm" variant="default" disabled={readOnly} onClick={() => {
           const pid = useProjectStore.getState().projectId;
           // §7.3：空时间线仍可点「导出」——先拦下并说明，避免到导出页才发现没有内容
           const hasClips = useTimelineStore.getState().timeline.tracks.some((t) => t.clips.length > 0);
