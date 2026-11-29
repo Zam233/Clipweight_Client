@@ -414,19 +414,19 @@ flowchart LR
 
 | 工作包 | 状态 | 对应提交 | 验证结果 |
 |---|---|---|---|
-| 基线确认（PRD v1.1 + Coding Plan v1.0） | 已完成 | `53e3d68` | 分支 `ref/zam_frontend_refresh` 干净，全量基线 187 suites / 1471 passed |
-| WP-0.1 · 布局黑洞修复与动态限幅（D2） | 待开始 | — | — |
-| WP-0.2 · 统一 Portal / Z-Index 协议与键盘锁 | 待开始 | — | — |
-| WP-0.3 · AI 审批 / 提问 / 确认 / 终态 P0 修复 | 待开始 | — | — |
-| WP-0.4 · 编辑器核心状态与数据正确性止血 | 待开始 | — | — |
-| WP-1.1 · SSE 传输底座升级（`sseStream v2` + `ssePost v2`） | 待开始 | — | — |
-| WP-1.2 · `useSessionTimeline` / `useTaskEvents` / Store 对账重构 | 待开始 | — | — |
-| WP-1.3 · Headless AI Runtime & 清理僵尸模块（D5） | 待开始 | — | — |
-| WP-1.4 · 右侧 AI 副驾驶 SSE 展示、子 Tab 与非盲审 Diff（D3） | 待开始 | — | — |
-| WP-2.1 · 根除 60Hz 重绘风暴 & 闲置 rAF + 拆解预览 | 待开始 | — | — |
-| WP-2.2 · 预览视觉保真与音频引擎升级 | 待开始 | — | — |
-| WP-2.3 · 时间线交互、历史精度与快捷键体系统一 | 待开始 | — | — |
-| WP-3.1 · 顶栏减负、监视器传输条、工作区预设与插件收编（D1） | 待开始 | — | — |
-| WP-3.2 · 左栏统一素材中心（D5） | 待开始 | — | — |
-| WP-3.3 · 右栏分标签可折叠属性检查器（D4 保留嵌套/EQ） | 待开始 | — | — |
-| WP-3.4 · 全量回归验收、实机巡检与台账收口 | 待开始 | — | — |
+| 基线确认（PRD v1.1 + Coding Plan v1.0） | 已完成 | `53e3d68` / `50c168c` | 分支 `ref/zam_frontend_refresh` 干净，全量基线 187 suites / 1471 passed |
+| WP-0.1 · 布局黑洞修复与动态限幅（D2） | 已完成 | `4c91785` | `1024–1439px` 单栏双 Tab、中心 480px 限幅与 `<768px` 导航放行通过 |
+| WP-0.2 · 统一 Portal / Z-Index 协议与键盘锁 | 已完成 | `692182a` | `zIndex.ts` + `AnchoredPortal` + 全弹层端口化与 Modal 键盘锁通过 |
+| WP-0.3 · AI 审批 / 提问 / 确认 / 终态 P0 修复 | 已完成 | `4233a37` | 审批/提问/capped/`asText` 与统一 `ReviewPanel` 确认收口通过 |
+| WP-0.4 · 编辑器核心状态与数据正确性止血 | 已完成 | `334fcb4` / `a304825` | 切项目 store 重置、锁轨全量守卫、Marker 层级与变换手柄修复通过 |
+| WP-1.1 · SSE 传输底座升级（`sseStream v2` + `ssePost v2`） | 已完成 | `e247ee1` | 动态 `url()`、`openEpoch`、退避抖动、30s `onStall` 与 WHATWG 帧解析通过 |
+| WP-1.2 · `useSessionTimeline` / `useTaskEvents` / Store 对账重构 | 已完成 | `014c1ba` | 共享订阅、`orderedSeqs` O(1) 索引、批量水合与 `ThinkingDisclosure` 通过 |
+| WP-1.3 · Headless AI Runtime & 清理僵尸模块（D5） | 已完成 | `6b6f6c4` | `useEditorAiRuntime` + `useEditorAiBadge`，清理 `BottomBar` 与 60s 轮询通过 |
+| WP-1.4 · 右侧 AI 副驾驶 SSE 展示、子 Tab 与非盲审 Diff（D3） | 已完成 | `5ddbe03` / `d38a5ba` / `23e76f4` | `LiveStreamBanner` / 简洁流式视图 / D3 非遮挡对比抽屉与画布差异高亮通过（M1 全门禁 190 suites / 1501 passed） |
+| WP-2.1 · 根除 60Hz 重绘风暴 & 闲置 rAF + 拆解预览 | 已完成 | `31ab33d` | `PreviewPanel` 2187→489 行、零 60Hz 父级重绘、闲置 0 rAF（`PreviewPanel.perf60hz.test.tsx` 通过） |
+| WP-2.2 · 预览视觉保真与音频引擎升级 | 已完成 | `1381cbc` | 视频原生音轨、0–200% WebAudio 立体声/淡入淡出、串行缩略图、全图形与画布点选（`PreviewWP22.test.ts` 通过） |
+| WP-2.3 · 时间线交互、历史精度与快捷键体系统一 | 已完成 | `1570c8e` | 响应式剪贴板、`historyStore.jumpTo` 修复、57 项快捷键与 J/K/L 变速、垂直滚动条与轨头直控（M2 全门禁 193 suites / 1514 passed） |
+| WP-3.1 · 顶栏减负、监视器传输条、工作区预设与插件收编（D1） | 已完成 | `5f0542e` | `PreviewControls`（D1 唯一传输条）、`EditorHeader` ≤12 控件、`FileMediaMenu`、4 工作区预设与底栏插件收编通过 |
+| WP-3.2 · 左栏统一素材中心（D5） | 已完成 | `eebdf92` | 左栏 4-Tab 保活、工作区筛选/排序/试听/拖拽上轴/旧库只读迁移区、`DubView` 修复与时间线 OS 拖放统一通过 |
+| WP-3.3 · 右栏分标签可折叠属性检查器（D4 保留嵌套/EQ） | 已完成 | `9911f5d` | `PropertiesPanel` 2149→298 行、分标签可折叠检查器、`NumericField`、`Mixed` 多选与秒表打帧通过（严格保留 D4 嵌套/EQ 现状） |
+| WP-3.4 · 全量回归验收、实机巡检与台账收口 | 已完成 | 本次提交 | `tsc --noEmit` 0 错误；`check:i18n` 3392 键 100% 对齐；全仓 **194/194 suites / 1521 passed (0 failed)**；`vite build` 绿灯（`en-BfBNYXbK.js` 独立异步 chunk 139.47 kB） |
