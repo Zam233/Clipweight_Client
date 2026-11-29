@@ -8,6 +8,8 @@ import { connectSseStream, type SseStreamHandle } from '@/services/api/sseStream
 import {
   workspaceApi, type WorkspaceStatus, type WorkspaceMaterial, type WorkspaceEvent,
 } from '@/services/api';
+import { useAssetStore } from '@/stores/assetStore';
+import { mediaManager } from '@/services/media/mediaManager';
 
 /**
  * 工作区素材面板（PRD docs/workspace-prd-2026-10-24.md；PRD B2 2026-10-29 增强）。
@@ -23,13 +25,6 @@ const KIND_ICON: Record<string, typeof Film> = { video: Film, image: ImageIcon, 
 /** 进度列表最多留这么多条（长扫描上千条，全渲染会卡） */
 const MAX_PROGRESS = 200;
 const PROGRESS_SHOWN = 8;
-
-function fmtSize(n: number): string {
-  if (!n) return '0B';
-  if (n > 1 << 30) return `${(n / (1 << 30)).toFixed(1)}GB`;
-  if (n > 1 << 20) return `${(n / (1 << 20)).toFixed(1)}MB`;
-  return `${Math.max(1, Math.round(n / 1024))}KB`;
-}
 
 /** 只认工作区事件形状（有 seq），其余丢弃——不猜。 */
 export function toWorkspaceEvent(raw: unknown): WorkspaceEvent | null {
@@ -109,6 +104,7 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
   // PRD B2：扫描/索引进度与失败项
   const [progress, setProgress] = useState<WorkspaceEvent[]>([]);
   const [failures, setFailures] = useState<ScanFailure[]>([]);
+  const [showAll, setShowAll] = useState(false);
   const lastSeqRef = useRef(0);
   const streamRef = useRef<SseStreamHandle | null>(null);
   /** M-03：reload 代际号——切项目后丢弃旧响应，避免旧项目数据覆盖新项目。 */
@@ -217,6 +213,9 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
     setNote(null);
     try {
       const res = await workspaceApi.upload(projectId, file);
+      const kindDir = res.kind || (file.type.startsWith('video') ? 'video' : file.type.startsWith('audio') ? 'audio' : 'image');
+      mediaManager.registerFile(`materials/${kindDir}/${file.name}`, file);
+      useAssetStore.setState((s) => ({ refreshCounter: (s.refreshCounter ?? 0) + 1 }));
       setNote(i18nT('feat_workspace.k_694adfc4', { v0: file.name, v1: res.kind, v2: res.scan.indexed }));
       setFailures(collectFailures(res.scan, []));
       await reload();
@@ -327,7 +326,7 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
               </tr>
             </thead>
             <tbody>
-              {items.slice(0, 50).map((m) => {
+              {(showAll ? items : items.slice(0, 50)).map((m) => {
                 // M-02（PRD §5B P1）：后端字段运行时可能不是声明的类型——
                 // 对象/数组直进 JSX 会抛 "Objects are not valid as a React child"，
                 // 整块面板白屏。所有展示字段在这里统一过 asText / textList。
@@ -375,6 +374,23 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
               })}
             </tbody>
           </table>
+          {items.length > 50 && (
+            <div className="flex items-center justify-between px-2 py-1.5 border-t border-outline-variant/20 bg-surface-container/50 text-caption text-on-surface-variant">
+              <span>
+                {showAll
+                  ? i18nT('feat_workspace.showingAll', { v0: items.length })
+                  : i18nT('feat_workspace.truncatedHint', { v0: 50, v1: items.length })}
+              </span>
+              <button
+                type="button"
+                data-testid="workspace-materials-expand"
+                onClick={() => setShowAll((v) => !v)}
+                className="text-primary hover:underline cursor-pointer"
+              >
+                {showAll ? i18nT('feat_workspace.collapseAll') : i18nT('feat_workspace.expandAll')}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -791,35 +791,64 @@ export function TimelinePanel() {
         onDragLeave={() => setDropActive(false)}
         onDrop={(e) => {
           setDropActive(false);
-          // P2-21: OS 文件拖入 → 上传 → 入轨（失败逐文件提示）
+          // WP-3.2: OS 文件拖入 → 统一 workspaceApi.upload 写入 materials/<kind>/ → 按序不重叠入轨 → 刷新工作区树
           const files = Array.from(e.dataTransfer.files ?? []);
           if (files.length > 0) {
             e.preventDefault();
+            const dropClientX = e.clientX;
+            const dropClientY = e.clientY;
             void (async () => {
               const pid = useProjectStore.getState().projectId;
-              for (const file of files) {
+              if (!pid) {
+                toast(i18nT('feat_assets.k_d15c9f67'), 'error');
+                return;
+              }
+              const { workspaceApi } = await import('@/services/api/workspace');
+              const { useAssetStore } = await import('@/stores/assetStore');
+              let uploaded = 0;
+              let offsetSec = 0;
+              const MAX_BYTES = 2 * 1024 ** 3;
+              for (let i = 0; i < files.length; i += 1) {
+                const file = files[i];
+                if (file.size > MAX_BYTES) {
+                  toast(i18nT('feat_assets.k_d8b72c4d', { v0: file.name }), 'error');
+                  continue;
+                }
                 try {
-                  const { assetApi } = await import('@/services/api');
-                  const res = await assetApi.upload(file, () => {}, pid ?? undefined);
-                  const assetId = res.id || res.asset_id || `asset_${Date.now().toString(36)}`;
-                  mediaManager.registerFile(assetId, file);
+                  toast(i18nT('feat_assets.k_86b0b935', { v0: i + 1, v1: files.length, v2: file.name }), 'info');
+                  const res = await workspaceApi.upload(pid, file);
                   const kind: ClipKind = file.type.startsWith('video')
                     ? 'video'
                     : file.type.startsWith('audio')
                       ? 'audio'
                       : 'image';
+                  const kindDir = res.kind || kind;
+                  const assetId = `materials/${kindDir}/${file.name}`;
+                  mediaManager.registerFile(assetId, file);
+                  const probed = mediaManager.getDuration(assetId);
+                  const dur = probed > 0 ? probed : 5;
                   const rect = containerRef.current?.getBoundingClientRect();
                   if (rect && engineRef.current) {
-                    engineRef.current.dropAssetAt(e.clientX - rect.left, e.clientY - rect.top, {
+                    engineRef.current.dropAssetAt(dropClientX - rect.left, dropClientY - rect.top, {
                       id: assetId,
                       kind,
                       filename: file.name,
-                      duration: res.duration_sec && res.duration_sec > 0 ? res.duration_sec : 5,
+                      duration: dur,
+                      local_path: res.saved || assetId,
+                      startOffsetSec: offsetSec,
                     });
                   }
-                } catch {
-                  toast(i18nT('feat_timeline.k_9b766c64', { v0: file.name }), 'error');
+                  offsetSec += dur;
+                  uploaded += 1;
+                } catch (err) {
+                  const status = (err as { response?: { status?: number } })?.response?.status;
+                  if (status === 409) toast(i18nT('feat_assets.k_0a63a133', { v0: file.name }), 'error');
+                  else toast(i18nT('feat_timeline.k_9b766c64', { v0: file.name }), 'error');
                 }
+              }
+              if (uploaded > 0) {
+                useAssetStore.setState((s) => ({ refreshCounter: (s.refreshCounter ?? 0) + 1 }));
+                toast(i18nT('feat_assets.k_572189ed', { v0: uploaded }), 'success');
               }
             })();
             return;

@@ -1767,7 +1767,17 @@
     "k_faa9a679": "No media files in workspace yet: upload files or run the Agent to see them organized here.",
     "k_2c607761": "(root)",
     "k_1cb39e38": "Plus",
-    "k_b822ebef": "more files (use search to narrow down)"
+    "k_b822ebef": "more files (use search to narrow down)",
+    "addedToTimeline": "Added \"{{v0}}\" to timeline",
+    "filterAll": "All",
+    "filterUsed": "Used",
+    "sortToggle": "Cycle sort order",
+    "sort_name": "Name",
+    "sort_mtime": "Modified",
+    "sort_size": "Size",
+    "inTimelineBadge": "Used",
+    "auditionAudio": "Preview audio",
+    "dropFilesToUpload": "Drop files to upload into workspace materials/"
   },
   "feat_chatforge": {
     "k_164b4a88": "Chat service unavailable; you can still write the prompt manually",
@@ -2390,7 +2400,11 @@
     "k_62e951a6": "Status",
     "k_ae0a7afe": "Tags",
     "k_8e7f636e": "Visual Description",
-    "k_1e2a0577": "Not analyzed"
+    "k_1e2a0577": "Not analyzed",
+    "truncatedHint": "Showing first {{v0}} of {{v1}} items",
+    "showingAll": "Showing all {{v0}} items",
+    "expandAll": "Show all",
+    "collapseAll": "Collapse"
   },
   "editor": {
     "k_f56ece25": "Narrow viewport read-only: use a viewport ≥ 768px to edit",

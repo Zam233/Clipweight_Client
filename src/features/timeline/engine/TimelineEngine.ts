@@ -26,7 +26,7 @@ import {
 } from './renderers';
 import { collectSnapTargets, applySnap } from './snap';
 import { clamp } from '@/lib/utils';
-import { mediaManager } from '@/services/media/mediaManager';
+import { mediaManager, withMediaToken } from '@/services/media/mediaManager';
 import { toast } from '@/stores/toastStore';
 
 export class TimelineEngine {
@@ -1274,17 +1274,41 @@ export class TimelineEngine {
   dropAssetAt(
     canvasX: number,
     canvasY: number,
-    asset: { id: string; kind: string; filename: string; duration: number },
+    asset: {
+      id: string;
+      kind: string;
+      filename: string;
+      duration: number;
+      local_path?: string;
+      url?: string;
+      startOffsetSec?: number;
+    },
   ) {
     const L = this.layout();
     const store = useTimelineStore.getState();
-    const dropTime = Math.max(0, xToTime(canvasX, L));
+    const dropTime = Math.max(0, xToTime(canvasX, L)) + (asset.startOffsetSec ?? 0);
     const dropTrackIdx = yToTrackIndex(canvasY, L);
 
     const clipKind = normalizeClipKind(asset.kind);
     const clipDuration = asset.duration || 5;
     // Snap drop time to a sensible grid (0.1s)
     const startSec = Math.round(dropTime * 10) / 10;
+    const clipMeta: Record<string, unknown> = {
+      title: asset.filename,
+      ...(asset.local_path ? { local_path: asset.local_path } : {}),
+      ...(asset.url ? { url: asset.url } : {}),
+    };
+    if ((clipKind === "video" || clipKind === "audio" || clipKind === "image") && !mediaManager.hasRealMedia(asset.id)) {
+      if (asset.url) {
+        mediaManager.registerUrl(asset.id, asset.url, clipKind);
+      } else if (asset.local_path) {
+        mediaManager.registerUrl(
+          asset.id,
+          withMediaToken(`/api/asset/by-path?path=${encodeURIComponent(asset.local_path)}`),
+          clipKind,
+        );
+      }
+    }
 
     // Find existing tracks of the same kind.
     // TL-04：锁定/隐藏轨既不作为投放目标，也不进入自动选轨候选（隐藏轨永不自动选）。
@@ -1322,7 +1346,7 @@ export class TimelineEngine {
         asset_id: asset.id,
         start_sec: lastEnd,
         duration_sec: clipDuration,
-        metadata: { title: asset.filename },
+        metadata: clipMeta,
       });
       if (clipId) useSelectionStore.getState().selectClip(clipId);
       this.requestRender();
@@ -1350,7 +1374,7 @@ export class TimelineEngine {
       asset_id: asset.id,
       start_sec: startSec,
       duration_sec: clipDuration,
-      metadata: { title: asset.filename },
+      metadata: clipMeta,
     });
     if (clipId) {
       useSelectionStore.getState().selectClip(clipId);

@@ -6,8 +6,7 @@ import { useAssetStore } from '@/stores/assetStore';
 import { useTimelineStore } from '@/stores/timelineStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useHistoryStore } from '@/stores/historyStore';
-import { usePreviewStore } from '@/stores/previewStore';
-import { assetApi, visionApi, toolApi } from '@/services/api';
+import { assetApi, visionApi } from '@/services/api';
 import { workspaceApi } from '@/services/api/workspace';
 import { mediaManager } from '@/services/media/mediaManager';
 import { toast } from '@/stores/toastStore';
@@ -19,10 +18,9 @@ import { PluginPanel } from './PluginPanel';
 import { WorkspaceMediaTree } from './WorkspaceMediaTree';
 import type { Asset, MaterialSearchResult } from '@/types/api';
 import type { MaterialAsset } from '@/services/api/asset';
-import type { ClipKind } from '@/types/timeline';
-import { Sparkles, FolderOpen, History, Upload, Search, Plus, Mic, Puzzle, X, Heart, Check, Info, Trash2, Wand2 } from 'lucide-react';
+import { Sparkles, FolderOpen, Upload, Search, Plus, Mic, Puzzle, X, Heart, Check, Info, Trash2, Wand2 } from 'lucide-react';
 
-type Tab = 'ai' | 'library' | 'workspace' | 'history' | 'dub' | 'plugins';
+type Tab = 'workspace' | 'ai' | 'dub' | 'plugins';
 
 /** 上传落到 materials/<kind>/（与后端 workspace.kind_of 同一套分类）。 */
 function kindFolderOf(file: File): 'video' | 'image' | 'audio' {
@@ -32,44 +30,41 @@ function kindFolderOf(file: File): 'video' | 'image' | 'audio' {
 }
 
 const TABS: { id: Tab; label: string; icon: typeof Sparkles }[] = [
-  { id: 'ai', get label() { return i18nT('feat_assets.k_addc0273'); }, icon: Sparkles },
-  { id: 'library', get label() { return i18nT('feat_assets.k_885200aa'); }, icon: FolderOpen },
   { id: 'workspace', get label() { return i18nT('feat_assets.k_a1ff8da4'); }, icon: FolderOpen },
-  { id: 'history', get label() { return i18nT('feat_assets.k_be78b205'); }, icon: History },
+  { id: 'ai', get label() { return i18nT('feat_assets.k_addc0273'); }, icon: Sparkles },
   { id: 'dub', get label() { return i18nT('components.k_0f10bb37'); }, icon: Mic },
   { id: 'plugins', get label() { return i18nT('commonExtra.k_76fcd732'); }, icon: Puzzle },
 ];
 
 /**
- * AssetPanel — three-tab asset browser (AI match / library / history).
- * Supports double-click or drag to add assets to the timeline.
+ * AssetPanel — 4-tab asset browser (WP-3.2 / D5):
+ * 工作区（含旧库只读迁移区）/ AI 检索 / 配音 / 扩展，
+ * 全部 Tab 面板用 CSS hidden 常驻保活，切 Tab 不丢失搜索结果与配音状态。
  */
 export function AssetPanel() {
   useTranslation();
-  const activeTab = useAssetStore((s) => s.activeTab);
+  const rawActiveTab = useAssetStore((s) => s.activeTab);
+  const activeTab: Tab = (rawActiveTab === 'ai' || rawActiveTab === 'dub' || rawActiveTab === 'plugins')
+    ? rawActiveTab
+    : 'workspace';
   const setActiveTab = useAssetStore((s) => s.setActiveTab);
-  const assets = useAssetStore((s) => s.assets);
   const setAssets = useAssetStore((s) => s.setAssets);
-  const history = useAssetStore((s) => s.history);
-  const isLoading = useAssetStore((s) => s.isLoading);
   const setLoading = useAssetStore((s) => s.setLoading);
   const uploadProgress = useAssetStore((s) => s.uploadProgress);
   const setUploadProgress = useAssetStore((s) => s.setUploadProgress);
   const refreshCounter = useAssetStore((s) => s.refreshCounter);
-  const [loadError, setLoadError] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
   // PRD B10：上传结果提示（含"已存在，已复用"）——toast 会消失，这里留一行常驻
   const [uploadNote, setUploadNote] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [dropActive, setDropActive] = useState(false);
 
   const projectId = useProjectStore((s) => s.projectId);
   /** M-06：loadAssets 代际号——切项目后丢弃旧响应。 */
   const loadGenRef = useRef(0);
   const loadAssets = useCallback(async () => {
-    // M-06（PRD §5B P2）：切项目后旧响应可能后到并覆盖新项目列表。
     const gen = ++loadGenRef.current;
     setLoading(true);
-    setLoadError(false);
     setDemoMode(false);
     try {
       const list = await assetApi.list(projectId ?? undefined);
@@ -77,13 +72,11 @@ export function AssetPanel() {
       setAssets(Array.isArray(list) ? list : []);
     } catch {
       if (gen !== loadGenRef.current) return;
-      // 轮 89：演示回退受设置开关控制（生产默认关——离线显示空列表而非假数据）
       if (useSettingsStore.getState().allowDemoFallback) {
         setAssets(demoAssets());
         setDemoMode(true);
       } else {
         setAssets([]);
-        setLoadError(true);
       }
     } finally {
       if (gen === loadGenRef.current) setLoading(false);
@@ -93,51 +86,6 @@ export function AssetPanel() {
   // Load on mount + reload on project change (refreshCounter bump)
   useEffect(() => { loadAssets(); }, [loadAssets, refreshCounter]);
 
-  // M9: 素材删除（移除素材库条目；离线时仅本地移除）
-  const handleDeleteAsset = async (asset: Asset) => {
-    if (!window.confirm(i18nT('feat_assets.k_4e05da80', { v0: asset.filename || asset.id }))) return;
-    try {
-      await assetApi.remove(asset.id, projectId ?? undefined);
-    } catch {
-      /* 离线/后端不可达：仅本地移除 */
-    }
-    setAssets(useAssetStore.getState().assets.filter((a) => a.id !== asset.id));
-  };
-
-  // P8: 特效工具（抠像/背景移除/稳定/水印）— 调用后端 tool 执行，产物重新注册到素材库
-  const handleAssetEffect = async (asset: Asset, effect: string) => {
-    const inputPath = asset.path || asset.id;
-    if (!inputPath) { toast(i18nT('feat_assets.k_1d4d6fd5'), 'error'); return; }
-    try {
-      toast(i18nT('feat_assets.k_2fc286e2', { v0: asText(asset.filename) }), 'info');
-      const res = await toolApi.execute(effect, { input_path: inputPath });
-      if (res.status !== 'success') {
-        toast(i18nT('residual.effectFailedDetail', { v0: res.error ?? i18nT('export.k_5f76edc5') }), 'error');
-        return;
-      }
-      const outPath = (res.output as Record<string, unknown> | undefined)?.output_path
-        ?? (res.output as Record<string, unknown> | undefined)?.processed_path
-        ?? (res.output as Record<string, unknown> | undefined)?.watermarked_path;
-      if (!outPath) { toast(i18nT('feat_assets.k_351ee2ba'), 'info'); return; }
-      toast(i18nT('feat_assets.k_2da00eb6'), 'success');
-      await loadAssets();
-    } catch {
-      toast(i18nT('feat_assets.k_650d8305'), 'error');
-    }
-  };
-
-  /**
-   * 上传（devplan T3.2）：**目标目录改为工作区** `materials/<kind>/`。
-   *
-   * 旧实现走 `assetApi.upload`（旧素材库 `assets/files` + `assets/index.json`），
-   * 于是同一批文件在“素材库”和“工作区目录树”里是两套身份。现在统一到工作区：
-   * 上传即写入 `<workspace>/materials/<kind>/`，目录树（唯一真相）立刻能看到。
-   *
-   * 三条前端侧的边界处理：
-   * - 超过 2 GiB 直接拦（后端也会 413，但没必要先传 2 GiB 再报错）；
-   * - 同名 409 时明确告诉用户“改名或覆盖”，不是静默失败；
-   * - 上传成功后把文件注册给 mediaManager，预览/缩略图/波形立刻可用。
-   */
   const UPLOAD_MAX_BYTES = 2 * 1024 ** 3;
 
   const handleUpload = async (files: FileList | null) => {
@@ -152,9 +100,6 @@ export function AssetPanel() {
     let ok = 0;
     const failures: string[] = [];
     const all = Array.from(files);
-    // M-05（PRD §5B P2）：旧实现整段上传从不 setUploadProgress，只有结尾置 null，
-    // 2 GiB 级文件时进度条永远不出现。这里按文件展示「正在上传 i/N：文件名」，
-    // 逐文件完成/失败都更新（不谎称字节级百分比——workspaceApi.upload 没有该回调）。
     for (let i = 0; i < all.length; i += 1) {
       const file = all[i];
       if (file.size > UPLOAD_MAX_BYTES) {
@@ -165,7 +110,6 @@ export function AssetPanel() {
       try {
         setUploadProgress(i18nT('feat_assets.k_86b0b935', { v0: i + 1, v1: all.length, v2: file.name }));
         await workspaceApi.upload(pid, file);
-        // 注册真实媒体：预览/缩略图/波形都靠它；asset_id 用文件名路径保证稳定
         const assetId = `materials/${kindFolderOf(file)}/${file.name}`;
         mediaManager.registerFile(assetId, file);
         ok += 1;
@@ -181,8 +125,7 @@ export function AssetPanel() {
     if (ok > 0) {
       setUploadNote(i18nT('feat_assets.k_c502af08', { v0: ok }));
       toast(i18nT('feat_assets.k_572189ed', { v0: ok }), 'success');
-      useAssetStore.setState((s) => ({ refreshCounter: s.refreshCounter + 1 }));
-      // 目录树是磁盘真相：bump refreshCounter 让 WorkspaceMediaTree 重新拉一次
+      useAssetStore.setState((s) => ({ refreshCounter: (s.refreshCounter ?? 0) + 1 }));
     }
     if (failures.length > 0) {
       toast(failures.slice(0, 3).join('；'), 'error');
@@ -194,65 +137,57 @@ export function AssetPanel() {
     setUploadProgress(null);
   };
 
-  const addToTimeline = (asset: Asset, opts?: { ripple?: boolean }) => {
-    const store = useTimelineStore.getState();
-    const kind: ClipKind = normalizeClipKind(asset.kind);
-    // Find or create a matching track
-    let track = store.timeline.tracks.find((t) => t.kind === kind);
-    if (!track) {
-      const tid = store.addTrack(kind);
-      track = useTimelineStore.getState().timeline.tracks.find((t) => t.id === tid);
-    }
-    if (!track) return;
-    // Prefer real media duration, but guard against zero (0 is falsy for ??)
-    const realDur = mediaManager.getDuration(asset.id);
-    const duration = realDur > 0 ? realDur : (asset.duration_sec != null && asset.duration_sec > 0 ? asset.duration_sec : 5);
-    // P1-08：写入 local_path——刷新后 resolveMediaUrl 靠它走 by-path 代理，否则片段全部「素材加载失败」
-    const clipData = { kind, asset_id: asset.id, duration_sec: duration, metadata: { title: asset.filename, ...(asset.path ? { local_path: asset.path } : {}) } };
-
-    useHistoryStore.getState().pushState(store.timeline, 'add-asset');
-    if (opts?.ripple) {
-      // Ripple insert at playhead: shift later clips right
-      const atSec = usePreviewStore.getState().currentTimeSec;
-      store.rippleInsert(track.id, clipData, atSec);
-    } else {
-      // Append after last clip on that track
-      const lastEnd = track.clips.reduce((m, c) => Math.max(m, c.start_sec + c.duration_sec), 0);
-      store.addClip(track.id, { ...clipData, start_sec: lastEnd });
-    }
-    useAssetStore.getState().addToHistory(asset);
-  };
-
-  const filtered = assets.filter((a) =>
-    a.filename.toLowerCase().includes(searchQuery.toLowerCase()),
-  );
-
   return (
-    <div className="flex flex-col h-full bg-surface-container-low">
-      {/* Tab bar */}
-      <div className="flex border-b border-outline-variant/30 shrink-0">
+    <div className="flex flex-col h-full bg-surface-container-low" data-testid="asset-panel">
+      {/* Tab bar — D5 收敛为 4 Tab（工作区 / AI 检索 / 配音 / 扩展） */}
+      <div className="flex border-b border-outline-variant/30 shrink-0" role="tablist">
         {TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === id}
             onClick={() => setActiveTab(id)}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-label font-medium
+            className={`flex-1 flex items-center justify-center gap-1 py-2.5 text-label font-medium
               border-b-2 transition-colors duration-short3 cursor-pointer ${
                 activeTab === id
                   ? 'border-primary text-primary bg-primary/5'
                   : 'border-transparent text-on-surface-variant hover:text-on-surface'
               }`}
           >
-            <Icon className="w-3.5 h-3.5" />
-            {label}
+            <Icon className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{label}</span>
           </button>
         ))}
       </div>
 
-      {/* Search + upload —— devplan T3.2（用户裁定 4）：**只属于「工作区」Tab**。
-          旧实现把这条渲染在 Tab 容器外层，于是 AI 匹配/配音/插件页顶部也挂着
-          "搜索素材 + 上传"，层级是错的：那些 Tab 各有自己的搜索与操作。
-          「素材库」Tab 保留只读搜索（它读旧的 assets 索引，待迁移完成后下线）。 */}
-      {(activeTab === 'workspace' || activeTab === 'library') && (
+      {/* Workspace pane (keep-alive + OS drag-and-drop upload) */}
+      <div
+        className={activeTab === 'workspace' ? 'flex-1 flex flex-col min-h-0 relative' : 'hidden'}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+            setDropActive(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropActive(false);
+        }}
+        onDrop={(e) => {
+          setDropActive(false);
+          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            e.preventDefault();
+            void handleUpload(e.dataTransfer.files);
+          }
+        }}
+      >
+        {dropActive && (
+          <div className="absolute inset-1 z-20 pointer-events-none flex items-center justify-center rounded-cw-sm border-2 border-dashed border-primary bg-primary/10 text-label-sm font-medium text-primary">
+            {i18nT('feat_assets.dropFilesToUpload')}
+          </div>
+        )}
+
         <div className="flex items-center gap-2 px-3 py-2 border-b border-outline-variant/20 shrink-0"
           data-testid="asset-search-bar">
           <div className="flex-1 flex items-center gap-2 bg-surface-container rounded-cw-sm px-2.5 py-1.5">
@@ -260,97 +195,84 @@ export function AssetPanel() {
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={activeTab === 'workspace' ? i18nT('feat_assets.k_2d491082') : i18nT('feat_assets.k_7d8acafd')}
+              placeholder={i18nT('feat_assets.k_2d491082')}
               className="flex-1 bg-transparent outline-none text-body-sm text-on-surface placeholder:text-on-surface-variant/50"
             />
             {searchQuery && (
-              <button onClick={() => setSearchQuery('')} className="p-0.5 text-on-surface-variant/50 hover:text-on-surface cursor-pointer">
+              <button type="button" onClick={() => setSearchQuery('')} className="p-0.5 text-on-surface-variant/50 hover:text-on-surface cursor-pointer">
                 <X className="w-3 h-3" />
               </button>
             )}
           </div>
-          {/* 上传只在工作区：上传目标就是 `<workspace>/materials/<kind>/` */}
-          {activeTab === 'workspace' && (
-            <label
-              className="p-2 rounded-cw-sm bg-primary-container text-on-primary-container hover:opacity-90 transition-opacity cursor-pointer"
-              title={i18nT('feat_assets.k_bdf34ba5')}
-              data-testid="workspace-upload-button"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <input id="asset-upload-input" type="file" multiple className="hidden"
-                onChange={(e) => { handleUpload(e.target.files); e.target.value = ''; }} />
-            </label>
-          )}
-        </div>
-      )}
-
-      {/* Upload progress —— M-05：文本态显示逐文件状态，数字态才是百分比条 */}
-      {uploadProgress !== null && (
-        <div className="px-3 py-1.5 shrink-0" data-testid="asset-upload-progress">
-          {typeof uploadProgress === 'number' ? (
-            <div className="h-1 bg-surface-container rounded-cw-full overflow-hidden">
-              <div className="h-full bg-primary transition-all duration-medium2" style={{ width: `${uploadProgress}%` }} />
-            </div>
-          ) : (
-            <p className="truncate text-caption text-on-surface-variant">{asText(uploadProgress)}</p>
-          )}
-        </div>
-      )}
-
-      {/* PRD B10：复用提示常驻一行（deduplicated=true 不是错误） */}
-      {uploadNote && (
-        <p
-          className="px-3 py-1.5 text-caption text-primary shrink-0"
-          data-testid="asset-upload-note"
-          data-dedup="true"
-        >
-          {uploadNote}
-        </p>
-      )}
-
-      {(demoMode || loadError) && (
-        <div className="flex items-center justify-between px-3 py-1.5 bg-warning/10 border-b border-outline-variant/20 shrink-0">
-          <span className="text-caption text-warning flex items-center gap-1">
-            <Sparkles className="w-3 h-3" />
-            {demoMode ? i18nT('home.demoBadge') : i18nT('admin_providers.k_f6b7a41e')}
-          </span>
-          <button
-            onClick={loadAssets}
-            className="text-caption text-primary hover:text-primary/80 cursor-pointer"
+          <label
+            className="p-2 rounded-cw-sm bg-primary-container text-on-primary-container hover:opacity-90 transition-opacity cursor-pointer"
+            title={i18nT('feat_assets.k_bdf34ba5')}
+            data-testid="workspace-upload-button"
           >
-            {i18nT('common.retry')} </button>
+            <Upload className="w-3.5 h-3.5" />
+            <input id="asset-upload-input" type="file" multiple className="hidden"
+              onChange={(e) => { void handleUpload(e.target.files); e.target.value = ''; }} />
+          </label>
         </div>
-      )}
 
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto p-2 min-h-0">
-        {activeTab === 'ai' && <AIMatchView />}
-
-        {activeTab === 'dub' && <DubView />}
-
-        {activeTab === 'workspace' && <div className="p-1"><WorkspaceMediaTree search={searchQuery} /></div>}
-
-        {activeTab === 'plugins' && <PluginPanel />}
-
-        {(activeTab === 'library' || activeTab === 'history') && (
-          <>
-            {isLoading ? (
-              <LoadingGrid />
-            ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {(activeTab === 'library' ? filtered : history).map((asset) => (
-                  <AssetCard key={asset.id} asset={asset}
-                    onAdd={(opts) => addToTimeline(asset, opts)}
-                    onDelete={handleDeleteAsset}
-                    onEffect={handleAssetEffect} />
-                ))}
+        {/* Upload progress —— M-05：文本态显示逐文件状态，数字态才是百分比条 */}
+        {uploadProgress !== null && (
+          <div className="px-3 py-1.5 shrink-0" data-testid="asset-upload-progress">
+            {typeof uploadProgress === 'number' ? (
+              <div className="h-1 bg-surface-container rounded-cw-full overflow-hidden">
+                <div className="h-full bg-primary transition-all duration-medium2" style={{ width: `${uploadProgress}%` }} />
               </div>
+            ) : (
+              <p className="truncate text-caption text-on-surface-variant">{asText(uploadProgress)}</p>
             )}
-            {!isLoading && (activeTab === 'library' ? filtered : history).length === 0 && (
-              <EmptyAssets onUpload={() => document.getElementById('asset-upload-input')?.click()} />
-            )}
-          </>
+          </div>
         )}
+
+        {/* PRD B10：复用/上传提示常驻一行 */}
+        {uploadNote && (
+          <p
+            className="px-3 py-1.5 text-caption text-primary shrink-0"
+            data-testid="asset-upload-note"
+            data-dedup="true"
+          >
+            {uploadNote}
+          </p>
+        )}
+
+        {demoMode && (
+          <div className="flex items-center justify-between px-3 py-1.5 bg-warning/10 border-b border-outline-variant/20 shrink-0">
+            <span className="text-caption text-warning flex items-center gap-1">
+              <Sparkles className="w-3 h-3" />
+              {i18nT('home.demoBadge')}
+            </span>
+            <button
+              type="button"
+              onClick={loadAssets}
+              className="text-caption text-primary hover:text-primary/80 cursor-pointer"
+            >
+              {i18nT('common.retry')}
+            </button>
+          </div>
+        )}
+
+        <div className="flex-1 overflow-y-auto p-2 min-h-0">
+          <div className="p-1"><WorkspaceMediaTree search={searchQuery} /></div>
+        </div>
+      </div>
+
+      {/* AI Match pane (keep-alive so search results survive tab switches) */}
+      <div className={activeTab === 'ai' ? 'flex-1 overflow-y-auto p-2 min-h-0' : 'hidden'}>
+        <AIMatchView />
+      </div>
+
+      {/* Dub pane (keep-alive so generated audio survives tab switches) */}
+      <div className={activeTab === 'dub' ? 'flex-1 overflow-y-auto p-2 min-h-0' : 'hidden'}>
+        <DubView />
+      </div>
+
+      {/* Plugins pane (keep-alive) */}
+      <div className={activeTab === 'plugins' ? 'flex-1 overflow-y-auto p-2 min-h-0' : 'hidden'}>
+        <PluginPanel />
       </div>
     </div>
   );
@@ -582,14 +504,18 @@ function AIMatchView() {
     try {
       const res = await assetApi.searchMaterials({ query: queryText, limit: 12, source: selSources.length > 0 ? selSources : undefined });
       if (seq !== searchSeqRef.current) return; // 忽略过期响应
-      setResults(Array.isArray(res) ? res : []);
+      const list = Array.isArray(res) ? res : [];
+      setResults(list);
+      useAssetStore.getState().setSearchResults?.(list);
     } catch {
       if (seq !== searchSeqRef.current) return;
       if (useSettingsStore.getState().allowDemoFallback) {
         // 演示回退必须**自报家门**：这些是本地伪造的占位结果，来源写 `demo`，
         // 不许标成 pexels——后端已删掉假素材源，前端也不能再造一个；详情/收藏
         // 也不该拿这些假 id 去请求后端。
-        setResults(demoMatches(queryText));
+        const demo = demoMatches(queryText);
+        setResults(demo);
+        useAssetStore.getState().setSearchResults?.(demo);
         setSearchDemo(true);
       }
     } finally {
@@ -717,12 +643,29 @@ function AIMatchView() {
             <span className="w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
             {i18nT('feat_assets.k_aff7b270')} </div>
         )}
-        {!searching && results.map((r) => (
-          <button key={r.id} onClick={() => addResult(r)}
+        {!searching && results.map((r) => {
+          const rawKind = (r as { kind?: unknown }).kind
+            ?? (r as { type?: unknown }).type
+            ?? guessKindFromUrl((r as { url?: unknown }).url);
+          const dragKind = normalizeClipKind(typeof rawKind === 'string' ? rawKind : 'video');
+          const mediaUrl = r.url || '';
+          const isHttp = /^https?:\/\//i.test(mediaUrl);
+          return (
+          <div key={r.id} role="button" tabIndex={0} onClick={() => addResult(r)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                addResult(r);
+              }
+            }}
             draggable
             onDragStart={(e) => {
               const payload = JSON.stringify({
-                id: r.id, kind: 'video', filename: r.title, duration: r.duration_sec != null && r.duration_sec > 0 ? r.duration_sec : 5,
+                id: r.id,
+                kind: dragKind,
+                filename: r.title,
+                duration: r.duration_sec != null && r.duration_sec > 0 ? r.duration_sec : 5,
+                ...(isHttp ? { url: mediaUrl } : mediaUrl ? { local_path: mediaUrl } : {}),
               });
               e.dataTransfer.setData('application/x-clipwright-asset', payload);
               e.dataTransfer.setData('text/plain', payload);
@@ -749,6 +692,7 @@ function AIMatchView() {
             <Plus className="w-3.5 h-3.5 text-on-surface-variant group-hover:text-primary shrink-0" />
             {/* 演示回退结果没有真实素材 id，详情接口必 404 → 直接禁用 */}
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 if (r.source === 'demo') return;
@@ -761,6 +705,7 @@ function AIMatchView() {
               <Info className="w-3.5 h-3.5" />
             </button>
             <button
+              type="button"
               onClick={(e) => toggleFavorite(r, e)}
               disabled={r.source === 'demo'}
               title={r.source === 'demo' ? i18nT('feat_assets.k_816e5316') : favorites.has(r.id) ? i18nT('feat_assets.k_2d2cdabf') : i18nT('feat_assets.k_bc5de922')}
@@ -772,8 +717,9 @@ function AIMatchView() {
                 ? <span className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin block" />
                 : favorites.has(r.id) ? <Check className="w-3 h-3" /> : <Heart className="w-3 h-3" />}
             </button>
-          </button>
-        ))}
+          </div>
+          );
+        })}
         {!searching && searched && results.length === 0 && (
           <p className="text-label-sm text-on-surface-variant text-center py-6">{i18nT('feat_assets.k_6a296671')}</p>
         )}
@@ -920,36 +866,6 @@ function demoMatches(query: string): MaterialSearchResult[] {
     // 来源写 `demo`：这是本地占位，不是任何真实素材源的结果
     source: 'demo', duration_sec: 4 + i * 2, reason: b.reason,
   }));
-}
-
-function LoadingGrid() {
-  useTranslation();
-  return (
-    <div className="grid grid-cols-2 gap-2">
-      {Array.from({ length: 6 }).map((_, i) => (
-        <div key={i} className="bg-surface-container rounded-cw-sm overflow-hidden animate-pulse">
-          <div className="h-16 bg-surface-container-high" />
-          <div className="px-2 py-1.5 space-y-1">
-            <div className="h-2 bg-surface-container-high rounded w-3/4" />
-            <div className="h-2 bg-surface-container-high rounded w-1/3" />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function EmptyAssets({ onUpload }: { onUpload: () => void }) {
-  useTranslation();
-  return (
-    <div className="flex flex-col items-center justify-center py-12 text-center">
-      <FolderOpen className="w-8 h-8 text-on-surface-variant/40 mb-2" />
-      <p className="text-body-sm text-on-surface-variant mb-3">{i18nT('feat_assets.k_2bcbf1a5')}</p>
-      <Button size="sm" onClick={onUpload}>
-        <Upload className="w-3.5 h-3.5" />
-        {i18nT('feat_assets.k_287d6fd3')} </Button>
-    </div>
-  );
 }
 
 /** Demo assets so the editor is usable without a backend. */

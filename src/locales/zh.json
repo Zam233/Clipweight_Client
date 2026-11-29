@@ -1767,7 +1767,17 @@
     "k_faa9a679": "工作区里还没有媒体文件：上传或让 Agent 跑一轮后，这里会按目录结构列出来。",
     "k_2c607761": "(根目录)",
     "k_1cb39e38": "还有",
-    "k_b822ebef": "个文件（用搜索缩小范围）"
+    "k_b822ebef": "个文件（用搜索缩小范围）",
+    "addedToTimeline": "已将「{{v0}}」加入时间线",
+    "filterAll": "全部",
+    "filterUsed": "已上轴",
+    "sortToggle": "切换排序方式",
+    "sort_name": "名称",
+    "sort_mtime": "时间",
+    "sort_size": "大小",
+    "inTimelineBadge": "已上轴",
+    "auditionAudio": "试听音频",
+    "dropFilesToUpload": "松开即可上传到工作区 materials/"
   },
   "feat_chatforge": {
     "k_164b4a88": "对话服务不可用，可继续手填提示词",
@@ -2390,7 +2400,11 @@
     "k_62e951a6": "状态",
     "k_ae0a7afe": "标签",
     "k_8e7f636e": "画面（视觉解读）",
-    "k_1e2a0577": "未读画面"
+    "k_1e2a0577": "未读画面",
+    "truncatedHint": "仅显示前 {{v0}} / {{v1}} 项",
+    "showingAll": "已显示全部 {{v0}} 项",
+    "expandAll": "展开全部",
+    "collapseAll": "收起"
   },
   "editor": {
     "k_f56ece25": "窄屏只读：请使用 768px 以上视口编辑",
