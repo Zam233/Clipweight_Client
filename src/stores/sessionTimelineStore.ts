@@ -1,14 +1,13 @@
 /**
- * 会话时间线 store（session-timeline PRD §6）。
+ * 会话时间线 store（session-timeline PRD §6 / WP-1.2）。
  *
  * 只有一件事必须做对：**位置 = 服务端 `seq`**。
  *
- * - `hydrate` 用 `GET /timeline` 拉一段（刷新/分页）；
- * - `applyFrame` 吃 SSE 的 `snapshot / append / chunk / patch / finish`；
- * - 同一 seq 只存在一份，`chunk` 增量追加到该 seq 的文本上——这就是流式渲染；
- * - **没有** dispatch 序号、没有 `Date.parse` 比较、没有临时条目（这些是 S4 删掉的东西）。
- *
- * 排序只发生在读取时（按 seq 数值升序），而且只是"把 map 摊平成数组"。
+ * WP-1.2 升级：
+ * - 维护 `orderedSeqs` 索引，`chunk` 增量更新仅原地替换单条引用，无需对全量 seq 重排（O(1)）；
+ * - `capBucket` 淘汰超限旧项时同步置位 `hasMore[sessionId] = true`，允许用户翻页取回；
+ * - `snapshot` 走 `upsert` 且保留已有的 `archivedUntil`；
+ * - `SessionLinkState` 支持 `'stalled'` 静默心跳态。
  */
 
 import { create } from 'zustand';
@@ -18,7 +17,7 @@ import type {
   SessionTimelineItem,
 } from '@/features/sessionTimeline/types';
 
-export type SessionLinkState = 'idle' | 'loading' | 'live' | 'retry' | 'down';
+export type SessionLinkState = 'idle' | 'loading' | 'live' | 'retry' | 'stalled' | 'down';
 
 export type SessionBucket = Record<number, SessionTimelineItem>;
 
@@ -33,13 +32,15 @@ export const MAX_ITEMS_PER_SESSION = 3000;
 interface SessionTimelineState {
   /** sessionId → (seq → item) */
   bySession: Record<string, SessionBucket>;
+  /** sessionId → 升序 seq 索引（chunk 更新不重建，避免 O(N log N)） */
+  orderedSeqs: Record<string, number[]>;
   /** sessionId → 已收到的最新 seq（重连用它补齐） */
   latestSeq: Record<string, number>;
   /** sessionId → 服务端还有更早的（has_more） */
   hasMore: Record<string, boolean>;
   /** sessionId → 归档边界（早于它的条目在服务端 archive/ 里） */
   archivedUntil: Record<string, number>;
-  /** sessionId → 连接状态（"重连中"要如实显示，不假装一切正常） */
+  /** sessionId → 连接状态（"重连中"/"静默"要如实显示，不假装一切正常） */
   link: Record<string, SessionLinkState>;
   /** sessionId → 上次失败原因（空态要能说出"为什么没有内容"） */
   lastError: Record<string, string>;
@@ -80,14 +81,34 @@ function upsert(bucket: SessionBucket, item: SessionTimelineItem): SessionBucket
   };
 }
 
-/** 超过上限时丢最老的若干条（服务端仍在，翻页可取回）。 */
-function capBucket(bucket: SessionBucket): SessionBucket {
+/** 超过上限时丢最老的若干条（服务端仍在，翻页可取回）。返回是否发生淘汰及有序 seqs。 */
+function capBucket(bucket: SessionBucket): { bucket: SessionBucket; seqs: number[]; evicted: boolean } {
   const seqs = Object.keys(bucket).map(Number);
-  if (seqs.length <= MAX_ITEMS_PER_SESSION) return bucket;
   seqs.sort((a, b) => a - b);
+  if (seqs.length <= MAX_ITEMS_PER_SESSION) {
+    return { bucket, seqs, evicted: false };
+  }
   const drop = seqs.length - MAX_ITEMS_PER_SESSION;
   const next: SessionBucket = { ...bucket };
   for (let i = 0; i < drop; i += 1) delete next[seqs[i]];
+  return { bucket: next, seqs: seqs.slice(drop), evicted: true };
+}
+
+function insertSeqSorted(seqs: number[] | undefined, seq: number): number[] {
+  if (!seqs || seqs.length === 0) return [seq];
+  // 常见路径：新 seq 追加在尾部，O(1)
+  if (seq > seqs[seqs.length - 1]) return [...seqs, seq];
+  // 二分查找，若已存在则原样返回（不新分配）
+  let lo = 0;
+  let hi = seqs.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (seqs[mid] === seq) return seqs;
+    if (seqs[mid] < seq) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const next = seqs.slice();
+  next.splice(lo, 0, seq);
   return next;
 }
 
@@ -98,9 +119,20 @@ function sortBucket(bucket: SessionBucket): SessionTimelineItem[] {
     .map((seq) => bucket[seq]);
 }
 
-/** 摊平并排序（组件用 `useMemo` 缓存，别每次渲染新建数组）。 */
-export function itemsOf(bucket: SessionBucket | undefined): SessionTimelineItem[] {
+/** 摊平并按 seq 升序返回；提供 orderedSeqs 时跳过重复排序（O(N)）。 */
+export function itemsOf(
+  bucket: SessionBucket | undefined,
+  orderedSeqs?: number[],
+): SessionTimelineItem[] {
   if (!bucket) return EMPTY_ITEMS;
+  if (orderedSeqs && orderedSeqs.length > 0) {
+    const out: SessionTimelineItem[] = [];
+    for (let i = 0; i < orderedSeqs.length; i += 1) {
+      const it = bucket[orderedSeqs[i]];
+      if (it) out.push(it);
+    }
+    if (out.length === orderedSeqs.length) return out;
+  }
   return sortBucket(bucket);
 }
 
@@ -112,6 +144,7 @@ export function maxSeqOf(bucket: SessionBucket | undefined): number {
 
 export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
   bySession: {},
+  orderedSeqs: {},
   latestSeq: {},
   hasMore: {},
   archivedUntil: {},
@@ -126,11 +159,17 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
       if (!item || typeof item.seq !== 'number') continue;
       bucket[item.seq] = { ...(bucket[item.seq] ?? {}), ...item, seq: item.seq };
     }
-    const latest = Math.max(s.latestSeq[sessionId] ?? 0, opts.latestSeq ?? 0, maxSeqOf(bucket));
+    const capped = capBucket(bucket);
+    const maxInBucket = capped.seqs.length ? capped.seqs[capped.seqs.length - 1] : 0;
+    const latest = Math.max(s.latestSeq[sessionId] ?? 0, opts.latestSeq ?? 0, maxInBucket);
+    const nextHasMore = capped.evicted
+      ? true
+      : (opts.hasMore ?? s.hasMore[sessionId] ?? false);
     return {
-      bySession: { ...s.bySession, [sessionId]: capBucket(bucket) },
+      bySession: { ...s.bySession, [sessionId]: capped.bucket },
+      orderedSeqs: { ...s.orderedSeqs, [sessionId]: capped.seqs },
       latestSeq: { ...s.latestSeq, [sessionId]: latest },
-      hasMore: { ...s.hasMore, [sessionId]: opts.hasMore ?? s.hasMore[sessionId] ?? false },
+      hasMore: { ...s.hasMore, [sessionId]: nextHasMore },
       archivedUntil: {
         ...s.archivedUntil,
         [sessionId]: opts.archivedUntil ?? s.archivedUntil[sessionId] ?? 0,
@@ -144,28 +183,35 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
   }),
 
   applyFrame: (sessionId, frame) => set((s) => {
-    const bucket: SessionBucket = { ...(s.bySession[sessionId] ?? {}) };
+    const prevBucket = s.bySession[sessionId] ?? {};
     const prevLatest = s.latestSeq[sessionId] ?? 0;
 
     switch (frame.op) {
       case 'snapshot': {
+        let bucket: SessionBucket = { ...prevBucket };
         for (const item of frame.items ?? []) {
           if (!item || typeof item.seq !== 'number') continue;
-          bucket[item.seq] = item;
+          bucket = upsert(bucket, item);
         }
-        const latest = Math.max(prevLatest, frame.latest_seq ?? 0, maxSeqOf(bucket));
+        const capped = capBucket(bucket);
+        const maxInBucket = capped.seqs.length ? capped.seqs[capped.seqs.length - 1] : 0;
+        const latest = Math.max(prevLatest, frame.latest_seq ?? 0, maxInBucket);
         return {
-          bySession: { ...s.bySession, [sessionId]: capBucket(bucket) },
+          bySession: { ...s.bySession, [sessionId]: capped.bucket },
+          orderedSeqs: { ...s.orderedSeqs, [sessionId]: capped.seqs },
           latestSeq: { ...s.latestSeq, [sessionId]: latest },
           hasMore: {
             ...s.hasMore,
             // 增量 snapshot 的 has_more 只代表“snapshot 内没有更多”，
-            // 不能覆盖首屏 REST 已经拿到的更早分页标记。
+            // 不能覆盖首屏 REST 已经拿到的更早分页标记；若发生淘汰也必须标 true。
             [sessionId]: Boolean(
-              s.hasMore[sessionId] || frame.has_more_before || frame.has_more
+              capped.evicted || s.hasMore[sessionId] || frame.has_more_before || frame.has_more,
             ),
           },
-          archivedUntil: { ...s.archivedUntil, [sessionId]: frame.archived_until_seq ?? 0 },
+          archivedUntil: {
+            ...s.archivedUntil,
+            [sessionId]: frame.archived_until_seq ?? s.archivedUntil[sessionId] ?? 0,
+          },
         };
       }
       case 'append':
@@ -173,18 +219,36 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
       case 'finish': {
         const item = frame.item;
         if (!item || typeof item.seq !== 'number') return s;
+        const existed = Boolean(prevBucket[item.seq]);
+        const nextBucket = upsert(prevBucket, item);
+        const prevSeqs = s.orderedSeqs[sessionId];
+        let nextSeqs = existed && prevSeqs ? prevSeqs : insertSeqSorted(prevSeqs, item.seq);
+        let finalBucket = nextBucket;
+        let evicted = false;
+        if (nextSeqs.length > MAX_ITEMS_PER_SESSION) {
+          const capped = capBucket(nextBucket);
+          finalBucket = capped.bucket;
+          nextSeqs = capped.seqs;
+          evicted = capped.evicted;
+        }
         return {
-          bySession: { ...s.bySession, [sessionId]: capBucket(upsert(bucket, item)) },
+          bySession: { ...s.bySession, [sessionId]: finalBucket },
+          orderedSeqs: { ...s.orderedSeqs, [sessionId]: nextSeqs },
           latestSeq: { ...s.latestSeq, [sessionId]: Math.max(prevLatest, item.seq) },
+          ...(evicted ? { hasMore: { ...s.hasMore, [sessionId]: true } } : {}),
         };
       }
       case 'chunk': {
-        const prev = bucket[frame.seq];
+        const prev = prevBucket[frame.seq];
         // 没占位就来的增量直接丢弃：它会随 snapshot 一起补齐，不能凭空造条目
         if (!prev) return s;
         const text = typeof prev.content === 'string' ? prev.content : '';
-        bucket[frame.seq] = { ...prev, content: text + (frame.delta ?? '') };
-        return { bySession: { ...s.bySession, [sessionId]: bucket } };
+        // O(1) 仅更新目标 seq 引用，orderedSeqs 保持不变
+        const nextBucket: SessionBucket = {
+          ...prevBucket,
+          [frame.seq]: { ...prev, content: text + (frame.delta ?? '') },
+        };
+        return { bySession: { ...s.bySession, [sessionId]: nextBucket } };
       }
       default:
         return s;
@@ -205,11 +269,12 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
   reset: (sessionId) => set((s) => {
     if (!sessionId) {
       return {
-        bySession: {}, latestSeq: {}, hasMore: {}, archivedUntil: {},
+        bySession: {}, orderedSeqs: {}, latestSeq: {}, hasMore: {}, archivedUntil: {},
         link: {}, lastError: {}, backfilled: {}, retryTick: {},
       };
     }
     const { [sessionId]: _d, ...rest } = s.bySession;
+    const { [sessionId]: _o, ...ordered } = s.orderedSeqs;
     const { [sessionId]: _l, ...latest } = s.latestSeq;
     const { [sessionId]: _h, ...hasMore } = s.hasMore;
     const { [sessionId]: _a, ...arch } = s.archivedUntil;
@@ -217,7 +282,9 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
     const { [sessionId]: _e, ...lastError } = s.lastError;
     const { [sessionId]: _b, ...backfilled } = s.backfilled;
     const { [sessionId]: _t, ...retryTick } = s.retryTick;
-    return { bySession: rest, latestSeq: latest, hasMore, archivedUntil: arch, link,
-             lastError, backfilled, retryTick };
+    return {
+      bySession: rest, orderedSeqs: ordered, latestSeq: latest, hasMore, archivedUntil: arch,
+      link, lastError, backfilled, retryTick,
+    };
   }),
 }));

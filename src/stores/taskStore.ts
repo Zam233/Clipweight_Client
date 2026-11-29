@@ -1,68 +1,65 @@
 /**
- * 任务 store（路线 C / C4）。
+ * 任务 store（路线 C / C4 / WP-1.2）。
  *
- * 与 `agentStore` 的差别不是"换了个字段名"，而是**语义换了**：
- * - 没有 `phase`（阶段是管线时代的产物）；用户看到的是 plan 里的 step 列表。
- * - 事件流是唯一事实来源：`applyEvent` 把事件折进 `events`，plan/step 状态由事件推导，
- *   不再依赖后端额外推一份"当前阶段"。
- *
- * 有界：事件留最近 400 条（长任务上千条，全量渲染会卡）。
+ * WP-1.2 升级：
+ * - 新增 `streamLink` / `streamRetryCount` / `streamError` / `reconnectStream()` 对接 `useTaskEvents`；
+ * - `hydrateEvents` 在内存中一次性合并去重与推导，单次 `set(...)` 提交（消除 2000 次同步 set 风暴）；
+ * - 修复 `sinceSeq === 0` 正常分页窗口被误报 `seqGap` 及重水合覆写更小 `oldestLoadedSeq`；
+ * - 新增 `historyExpanded`：用户手动翻页后，新 SSE 事件不再把刚翻出的历史一帧抹掉；
+ * - `thinking` 增量合并保留首帧稳定 `seq`（`detail._last_seq` 记录最新 seq），根除二次方文本重复与 React key 抖动。
  */
 
 import { create } from 'zustand';
 import { t as i18nT } from '@/i18n';
 
 import { taskApi } from '@/services/api/task';
-// 复用同一份任务事件规整（含 causation_id 等 trace 信封字段），避免 hydration 丢线索
 import { toTaskEvent } from '@/features/task/useTaskEvents';
 import type { PlanStep, Task, TaskEvent, TaskListItem } from '@/types/task';
 
 export const MAX_TASK_EVENTS = 400;
-/**
- * 子 Agent 生命周期事件单独保留（start/update/end）。
- *
- * 原始事件只留最近 400 条，长跑阶段能把 `agent_run_start` 挤出窗口——
- * RunningSubagents 随后会认为“没有在跑的子 agent”，chip 凭空消失。
- * 生命周期与原始日志的生命周期不同，必须单独有界存放。
- */
+/** 用户手动展开更早历史后提高窗口上限，避免实时事件到达立刻把翻出的历史挤掉 */
+export const MAX_EXPANDED_TASK_EVENTS = 4000;
 export const MAX_RUN_EVENTS = 600;
+const MAX_THINKING_CHARS = 8000;
+
+export type TaskStreamLink = 'idle' | 'loading' | 'live' | 'retry' | 'stalled' | 'down' | 'ended';
 
 export interface TaskState {
   task: Task | null;
-  /**
-   * 当前选中的任务 id。它先于 `task` 生效：切换任务时立刻改写，
-   * 用来挡住上一个任务尚未完成的请求/SSE 回调（否则旧响应会污染新任务）。
-   */
   activeTaskId: string;
   events: TaskEvent[];
-  /** 只含 agent_run_* 的长期窗口（不受 MAX_TASK_EVENTS 裁剪） */
   runEvents: TaskEvent[];
   lastSeq: number;
-  /** 当前窗口里最小的 seq；用来判断"还能不能往上翻" */
   oldestLoadedSeq: number;
-  /** 服务端是否还有更早的事件 */
   hasEarlierEvents: boolean;
-  /** 事件序号缺口（服务端这段读不到，例如 spilled 文件丢了） */
+  /** 用户是否已主动翻页展开更早历史 */
+  historyExpanded: boolean;
   seqGap: { from: number; to: number } | null;
   list: TaskListItem[];
   loading: boolean;
   error: string;
-  /** S-05：任务列表刷新的错误单独一槽，不与当前任务的操作错误互相污染 */
   listError: string;
-  /** S-06：最近一次成功插话（时间戳 + 原文），供运行条显示「已发送给主 Agent」 */
   injectedAt: number;
   injectedText: string;
+  /** WP-1.2：任务事件 SSE 连接状态 */
+  streamLink: TaskStreamLink;
+  streamRetryCount: number;
+  streamError: string;
+  streamReconnectTick: number;
 
   createTask: (body: Parameters<typeof taskApi.create>[0]) => Promise<Task | null>;
   load: (taskId: string) => Promise<void>;
-  /** 拉一段历史（订阅 SSE 前先水合；断线时也用它补段） */
   hydrateEvents: (
     taskId: string,
     opts?: number | { sinceSeq?: number; beforeSeq?: number; limit?: number },
   ) => Promise<void>;
-  /** 往前翻一页历史（M3） */
   loadEarlierEvents: (taskId: string, limit?: number) => Promise<void>;
   applyEvent: (event: TaskEvent, forTaskId?: string) => void;
+  setStreamLink: (
+    link: TaskStreamLink,
+    opts?: { retryCount?: number; error?: string },
+  ) => void;
+  reconnectStream: () => void;
   start: (taskId: string) => Promise<void>;
   pause: (taskId: string) => Promise<void>;
   resume: (taskId: string) => Promise<void>;
@@ -79,44 +76,36 @@ const EMPTY = {
   events: [] as TaskEvent[],
   runEvents: [] as TaskEvent[],
   lastSeq: 0,
-  // M3：恢复元数据也要随 reset 归零，否则切任务/重进会把上一个任务的历史范围带过来
   oldestLoadedSeq: 0,
   hasEarlierEvents: false,
-  seqGap: null,
+  historyExpanded: false,
+  seqGap: null as { from: number; to: number } | null,
   loading: false,
   error: '',
   listError: '',
   injectedAt: 0,
   injectedText: '',
+  streamLink: 'idle' as TaskStreamLink,
+  streamRetryCount: 0,
+  streamError: '',
+  streamReconnectTick: 0,
 };
 
-/**
- * 任务代际。每次切任务/重置自增，异步请求返回时据此丢弃过期结果。
- * 单靠 taskId 不够：同一任务快速 re-load 也会产生两条竞态响应。
- */
 let _taskEpoch = 0;
 
-/** 事件 → plan/step 状态推导（前端不向"后端已算好的状态"二次确认，双份状态必然漂移）。 */
 /** `task_end.detail.reason` → 前端 status（口径与后端 TaskFinish.reason 对齐）。 */
 export function terminalStatusOf(reason: string): Task['status'] {
   const r = String(reason || '').trim();
   if (r === 'cancelled' || r === 'cancel') return 'cancelled';
   if (r === 'paused') return 'paused';
-  // devplan 2026-11-02（用户裁定 3）：撞上限但已交付收尾报告 —— 独立终态，
-  // 既不能算 done（不能进成功率），也不能算 failed（它确实交付了）。
   if (r === 'capped') return 'capped';
-  // 成功：正式跑完 / 预览跑完（预览是"如实完成了一次预览"，不是失败）
   if (r === 'tool_loop_completed' || r === 'plan_completed'
       || r === 'dry_run_preview' || r === 'plan_only_completed'
       || r === 'task_completed') return 'done';
-  // 已知失败口径：触闸中止 / 循环报错 / provider 不可用 / 收尾守门没过 / 空原因
   if (r === '' || r.startsWith('gate:') || r.startsWith('step_failed')
       || r.startsWith('tool_loop_error') || r.startsWith('tool_loop_unavailable')
       || r === 'validation_failed' || r.includes('缺少可渲染时间线')) return 'failed';
-  // Kernel 把未捕获异常的类型名当 reason（`TimeoutError` / `ValueError` …）
   if (/Error$|Exception$|Timeout$/.test(r)) return 'failed';
-  // PRD B5：不认识的终态原因不再伪装成 failed——后端加了新 reason 时
-  // UI 显示"后端终态：<reason>"，而不是让用户以为这一轮真的失败了。
   return 'unknown_terminal';
 }
 
@@ -125,10 +114,6 @@ function _foldPlan(task: Task, event: TaskEvent): Task | null {
   const plan = task.plan;
   if (!plan) return null;
 
-  // PRD B6（2026-10-29 / G7）：主 agent 化之后 Plan 只是**初始假设**（后端
-  // `hypothesis_only=true`，默认）。真实执行由 tool_loop 现场决定，步骤状态可能永远
-  // 停在 pending；再用 step_*/tool_result 去改它，等于把"设想"渲染成"执行进度"。
-  // 所以：假设态下只有 plan/replan（假设本身被改写）会更新，进度类事件一律不碰。
   const hypothesis = plan.hypothesis_only !== false;
   if (hypothesis && !['plan', 'replan'].includes(event.type)) return null;
 
@@ -176,6 +161,101 @@ function _foldPlan(task: Task, event: TaskEvent): Task | null {
   return { ...task, plan: { ...plan, steps } };
 }
 
+function _canMergeThinking(prevEvent: TaskEvent | undefined, event: TaskEvent): boolean {
+  if (event.type !== 'thinking' || prevEvent?.type !== 'thinking') return false;
+  const prevRound = (prevEvent.detail as Record<string, unknown> | undefined)?.round;
+  const curRound = (event.detail as Record<string, unknown> | undefined)?.round;
+  // round 均缺省时：因为 prevEvent 紧邻前一条（中间无其他事件插入），允许合并；
+  // 任一方有 round 则必须严格相等。
+  if (prevRound === undefined && curRound === undefined) return true;
+  return prevRound !== undefined && curRound !== undefined && String(prevRound) === String(curRound);
+}
+
+interface FoldDraft {
+  events: TaskEvent[];
+  runEvents: TaskEvent[];
+  lastSeq: number;
+  oldestLoadedSeq: number;
+  hasEarlierEvents: boolean;
+  historyExpanded: boolean;
+  task: Task | null;
+}
+
+function _foldOneEvent(draft: FoldDraft, event: TaskEvent): boolean {
+  if (!event || typeof event.seq !== 'number' || typeof event.type !== 'string') return false;
+  if (event.seq <= draft.lastSeq) return false;
+
+  const prevEvent = draft.events[draft.events.length - 1];
+  if (_canMergeThinking(prevEvent, event)) {
+    const prevDetail = (prevEvent.detail || {}) as Record<string, unknown>;
+    const curDetail = (event.detail || {}) as Record<string, unknown>;
+    const combined = String(prevDetail.delta || '') + String(curDetail.delta || '');
+    const truncated = Boolean(prevDetail._truncated) || combined.length > MAX_THINKING_CHARS;
+    const merged: TaskEvent = {
+      ...prevEvent,
+      // 保留首个 thinking 的稳定 seq，避免 React key 抖动与下游重复拼接
+      seq: prevEvent.seq,
+      message: event.message || prevEvent.message,
+      detail: {
+        ...prevDetail,
+        ...curDetail,
+        _last_seq: event.seq,
+        _truncated: truncated,
+        delta: truncated ? combined.slice(-MAX_THINKING_CHARS) : combined,
+      },
+    };
+    draft.events = [...draft.events.slice(0, -1), merged];
+    draft.lastSeq = event.seq;
+    return true;
+  }
+
+  const maxCap = draft.historyExpanded ? MAX_EXPANDED_TASK_EVENTS : MAX_TASK_EVENTS;
+  const rawNext = [...draft.events, event];
+  const trimmed = rawNext.length > maxCap;
+  draft.events = trimmed ? rawNext.slice(-maxCap) : rawNext;
+
+  if (event.type.startsWith('agent_run_')) {
+    const nextRuns = [...draft.runEvents, event];
+    draft.runEvents = nextRuns.length > MAX_RUN_EVENTS ? nextRuns.slice(-MAX_RUN_EVENTS) : nextRuns;
+  }
+
+  if (trimmed && draft.events.length) {
+    draft.oldestLoadedSeq = draft.events[0].seq;
+    draft.hasEarlierEvents = true;
+  } else if (draft.oldestLoadedSeq === 0 && draft.events.length) {
+    draft.oldestLoadedSeq = draft.events[0].seq;
+  }
+
+  if (draft.task) {
+    const folded = _foldPlan(draft.task, event);
+    let nextTask = folded ?? draft.task;
+    if (event.type === 'task_end') {
+      const detail = event.detail || {};
+      const prevFinish = nextTask.finish;
+      nextTask = {
+        ...nextTask,
+        status: terminalStatusOf(String(detail.reason || '')),
+        finish: {
+          conclusion: event.message || prevFinish?.conclusion || '',
+          completed: Array.isArray(detail.completed)
+            ? (detail.completed as string[])
+            : (prevFinish?.completed ?? []),
+          unfinished: Array.isArray(detail.unfinished)
+            ? (detail.unfinished as string[])
+            : (prevFinish?.unfinished ?? []),
+          reason: String(detail.reason || prevFinish?.reason || ''),
+        },
+      };
+    } else if (event.type === 'gate_hit') {
+      nextTask = { ...nextTask };
+    }
+    draft.task = nextTask;
+  }
+
+  draft.lastSeq = event.seq;
+  return true;
+}
+
 export const useTaskStore = create<TaskState>((set, get) => ({
   list: [],
   ...EMPTY,
@@ -194,7 +274,11 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         lastSeq: 0,
         oldestLoadedSeq: 0,
         hasEarlierEvents: false,
+        historyExpanded: false,
         seqGap: null,
+        streamLink: 'idle',
+        streamRetryCount: 0,
+        streamError: '',
         loading: false,
       });
       return res.task;
@@ -214,8 +298,6 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       loading: true,
       error: '',
       activeTaskId: id,
-      // 切任务必须原子清空事件游标。seq 只在单个任务内单调，拿旧任务的 lastSeq
-      // 给新任务去重会把新任务的前 N 条事件整段吞掉。
       ...(switching
         ? {
           task: null,
@@ -224,7 +306,11 @@ export const useTaskStore = create<TaskState>((set, get) => ({
           lastSeq: 0,
           oldestLoadedSeq: 0,
           hasEarlierEvents: false,
+          historyExpanded: false,
           seqGap: null,
+          streamLink: 'idle' as TaskStreamLink,
+          streamRetryCount: 0,
+          streamError: '',
         }
         : {}),
     });
@@ -238,18 +324,11 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     }
   },
 
-  /**
-   * 拉一段历史事件（M3：订阅 SSE **之前**先水合，断线时也用它补段）。
-   *
-   * `sinceSeq` 语义 = 只要 seq 大于它的事件；入栈走 `applyEvent`（自带 seq 去重）。
-   * 缺口判定：返回里第一条的 seq 比"期望的下一个"大，说明中间一段服务端读不到
-   * （例如 spilled 文件丢了）——记 `seqGap`，UI 明说，不假装完整。
-   */
   hydrateEvents: async (taskId, opts = {}) => {
     const cfg = typeof opts === 'number' ? { sinceSeq: opts } : opts;
     const sinceSeq = cfg.sinceSeq ?? 0;
     const current = get().activeTaskId;
-    if (current && current !== taskId) return;   // 已经在看别的任务：这段历史不属于它
+    if (current && current !== taskId) return;
     if (!current) set({ activeTaskId: taskId });
     const epoch = _taskEpoch;
     try {
@@ -258,27 +337,58 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         beforeSeq: cfg.beforeSeq,
         limit: cfg.limit,
       });
-      // 请求期间可能已切任务/re-load：过期响应绝不能写进当前窗口。
       if (epoch !== _taskEpoch || get().activeTaskId !== taskId) return;
-      const items = res.items ?? [];
-      let expected = sinceSeq + 1;
+      const items = (res.items ?? []).map((raw) => toTaskEvent(raw) ?? (raw as TaskEvent));
+      const state = get();
+      const draft: FoldDraft = {
+        events: state.events,
+        runEvents: state.runEvents,
+        lastSeq: state.lastSeq,
+        oldestLoadedSeq: state.oldestLoadedSeq,
+        hasEarlierEvents: state.hasEarlierEvents,
+        historyExpanded: state.historyExpanded,
+        task: state.task,
+      };
+
+      // WP-1.2：sinceSeq === 0 时窗口起始 seq > 1 属于正常服务端分页窗口，不算缺口；
+      // 仅当 sinceSeq > 0 起始跳号，或本页返回内部存在不连续跳号时才标记 seqGap。
+      let expected = sinceSeq > 0
+        ? sinceSeq + 1
+        : (typeof items[0]?.seq === 'number' ? items[0].seq : 1);
       let gap: { from: number; to: number } | null = null;
-      for (const raw of items) {
-        const event = toTaskEvent(raw) ?? (raw as TaskEvent);
+      for (const event of items) {
         if (typeof event.seq === 'number' && event.seq > expected && !gap) {
           gap = { from: expected, to: event.seq - 1 };
         }
         if (typeof event.seq === 'number') expected = Math.max(expected, event.seq + 1);
-        get().applyEvent(event, taskId);
+        _foldOneEvent(draft, event);
       }
+
       const seqs = items.map((e) => e.seq).filter((n) => typeof n === 'number');
-      const oldest = seqs.length ? Math.min(...seqs) : 0;
+      const batchOldest = seqs.length ? Math.min(...seqs) : 0;
+      const windowOldest = draft.events.length ? draft.events[0].seq : 0;
+      // 重水合不得用更大的 seq 覆盖已经加载的更早 oldestLoadedSeq
+      const prevOldest = state.oldestLoadedSeq;
+      const candidateOldest = batchOldest > 0 && windowOldest > 0
+        ? Math.min(batchOldest, windowOldest)
+        : (windowOldest || batchOldest);
+      const nextOldest = prevOldest > 0 && candidateOldest > 0
+        ? Math.min(prevOldest, candidateOldest)
+        : (candidateOldest || prevOldest);
+
+      const hasEarlier = Boolean(res.has_more)
+        || draft.hasEarlierEvents
+        || (nextOldest > 0 && Number(res.oldest_available_seq ?? 0) > 0
+          && Number(res.oldest_available_seq) < nextOldest);
+
       set({
-        oldestLoadedSeq: oldest || get().oldestLoadedSeq,
-        hasEarlierEvents: Boolean(res.has_more)
-          || (oldest > 0 && Number(res.oldest_available_seq ?? 0) > 0
-            && Number(res.oldest_available_seq) < oldest),
-        seqGap: gap ?? get().seqGap,
+        events: draft.events,
+        runEvents: draft.runEvents,
+        lastSeq: draft.lastSeq,
+        task: draft.task,
+        oldestLoadedSeq: nextOldest,
+        hasEarlierEvents: hasEarlier,
+        seqGap: gap ?? state.seqGap,
       });
     } catch (e) {
       if (epoch !== _taskEpoch || get().activeTaskId !== taskId) return;
@@ -306,8 +416,6 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         const merged = new Map<number, TaskEvent>();
         for (const e of [...items, ...state.events]) merged.set(e.seq, e);
         const ordered = [...merged.values()].sort((a, b) => a.seq - b.seq);
-        // S-03：翻页拿到的历史里同样可能有 agent_run_*，旧实现只并 events，
-        // 导致刷新后较早启动、仍在运行的子 Agent 不出现（翻页也不出现）。
         const runMerged = new Map<number, TaskEvent>();
         for (const e of [...items.filter((x) => x.type.startsWith('agent_run_')),
           ...state.runEvents]) {
@@ -316,11 +424,16 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         const orderedRuns = [...runMerged.values()]
           .sort((a, b) => a.seq - b.seq)
           .slice(-MAX_RUN_EVENTS);
+        const nextOldest = ordered.length ? ordered[0].seq : state.oldestLoadedSeq;
+        // 若此前记录的 seqGap 已被向前翻页覆盖补齐，自动清除缺口提示
+        const nextGap = state.seqGap && nextOldest <= state.seqGap.from ? null : state.seqGap;
         return {
           events: ordered,
           runEvents: orderedRuns,
-          oldestLoadedSeq: ordered.length ? ordered[0].seq : state.oldestLoadedSeq,
+          oldestLoadedSeq: nextOldest,
           hasEarlierEvents: Boolean(res.has_more),
+          historyExpanded: true,
+          seqGap: nextGap,
         };
       });
     } catch (e) {
@@ -331,90 +444,46 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
   applyEvent: (event, forTaskId) => {
     if (!event || typeof event.seq !== 'number' || typeof event.type !== 'string') return;
-    // SSE 回调带着它订阅的 taskId；切任务后旧流再吐出的事件必须丢弃。
     if (forTaskId && get().activeTaskId !== forTaskId) return;
-    if (event.seq <= get().lastSeq) return;      // 重连回放会重发，按 seq 去重
-    // thinking 增量合并（2026-11-02）：一轮思考会发几百条 delta 事件，每条都入数组
-    // 意味着"上限 400 条里 300 条是思考碎片"——每次 set 复制整表 + 整表重渲染，
-    // 高频阶段（二次派发）足以把页面拖死甚至让标签页被回收。
-    // 同一 `round` 的连续 delta 就地合并成一条：信息等价，条数降一个量级。
-    const prevEvent = get().events[get().events.length - 1];
-    const curDetail = (event.detail || {}) as Record<string, unknown>;
-    const prevDetail = (prevEvent?.detail || {}) as Record<string, unknown>;
-    if (event.type === 'thinking' && prevEvent?.type === 'thinking'
-        && String(prevDetail.round) === String(curDetail.round)) {
-      const merged: TaskEvent = {
-        ...prevEvent,
-        seq: event.seq,
-        message: event.message || prevEvent.message,
-        detail: {
-          ...prevDetail,
-          ...curDetail,
-          // 只保留尾部 8000 字：思考是过程信息，撑大内存没有意义
-          delta: (String(prevDetail.delta || '') + String(curDetail.delta || '')).slice(-8000),
-        },
-      };
-      set({ events: [...get().events.slice(0, -1), merged], lastSeq: event.seq });
-      return;
-    }
-    const events = [...get().events, event].slice(-MAX_TASK_EVENTS);
-    const runEvents = event.type.startsWith('agent_run_')
-      ? [...get().runEvents, event].slice(-MAX_RUN_EVENTS)
-      : get().runEvents;
-    // S-02：窗口裁剪后必须同步最早游标，否则「加载更早」会以被裁掉的旧游标为
-    // beforeSeq，拿回比窗口还早得多的一段，中间被裁区域永远看不到（也不报缺口）。
-    const trimmed = get().events.length + 1 > MAX_TASK_EVENTS;
-    const oldestLoadedSeq = trimmed && events.length
-      ? events[0].seq
-      : get().oldestLoadedSeq;
-    const task = get().task;
-    let nextTask = task;
-    if (task) {
-      const folded = _foldPlan(task, event);
-      nextTask = folded ?? task;
-      if (event.type === 'task_end') {
-        // 收尾口径（modern agent）：后端已不再用 plan_completed 这一个名字。
-        // 现网会发 tool_loop_completed / dry_run_preview / plan_only_completed /
-        // cancelled / gate:* / tool_loop_error:*；只有"没跑成"的那几类才算失败。
-        const detail = event.detail || {};
-        const prevFinish = (nextTask as Task).finish;
-        nextTask = {
-          ...(nextTask as Task),
-          status: terminalStatusOf(String(detail.reason || '')),
-          finish: {
-            // 字段缺省时保留已有收尾信息，不能用空数组把后端刚写好的未完成项抹掉。
-            conclusion: event.message || prevFinish?.conclusion || '',
-            completed: Array.isArray(detail.completed)
-              ? (detail.completed as string[])
-              : (prevFinish?.completed ?? []),
-            unfinished: Array.isArray(detail.unfinished)
-              ? (detail.unfinished as string[])
-              : (prevFinish?.unfinished ?? []),
-            reason: String(detail.reason || prevFinish?.reason || ''),
-          },
-        };
-      } else if (event.type === 'gate_hit' && nextTask) {
-        // 触闸不是失败，但用户需要立刻看到"为什么停了"
-        nextTask = { ...(nextTask as Task) };
-      }
-    }
+    const state = get();
+    if (event.seq <= state.lastSeq) return;
+    const draft: FoldDraft = {
+      events: state.events,
+      runEvents: state.runEvents,
+      lastSeq: state.lastSeq,
+      oldestLoadedSeq: state.oldestLoadedSeq,
+      hasEarlierEvents: state.hasEarlierEvents,
+      historyExpanded: state.historyExpanded,
+      task: state.task,
+    };
+    if (!_foldOneEvent(draft, event)) return;
     set({
-      events,
-      runEvents,
-      lastSeq: event.seq,
-      task: nextTask,
-      oldestLoadedSeq,
-      // 裁剪发生了 → 本地一定有更早但未加载的记录，必须允许「加载更早」
-      ...(trimmed ? { hasEarlierEvents: true } : {}),
+      events: draft.events,
+      runEvents: draft.runEvents,
+      lastSeq: draft.lastSeq,
+      task: draft.task,
+      oldestLoadedSeq: draft.oldestLoadedSeq,
+      hasEarlierEvents: draft.hasEarlierEvents,
     });
   },
 
+  setStreamLink: (link, opts = {}) => set((s) => ({
+    streamLink: link,
+    streamRetryCount: opts.retryCount ?? (link === 'live' || link === 'ended' ? 0 : s.streamRetryCount),
+    streamError: opts.error ?? (link === 'live' || link === 'ended' ? '' : s.streamError),
+  })),
+
+  reconnectStream: () => set((s) => ({
+    streamReconnectTick: s.streamReconnectTick + 1,
+    streamLink: 'loading',
+    streamRetryCount: 0,
+    streamError: '',
+  })),
+
   start: async (taskId) => {
     try {
-      // S-01：resume 对终态任务返回 refused（后端 409），旧实现不看返回值直接
-      // load，界面像"点了没反应"。与 resume 同口径展示拒绝原因。
       set({ error: '' });
-      const res = await taskApi.resume(taskId);   // resume = 从当前检查点开跑
+      const res = await taskApi.resume(taskId);
       if (res?.refused) {
         set({ error: res.message || i18nT('runtime.k_428de392') });
         return;
@@ -437,8 +506,6 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   resume: async (taskId) => {
     try {
       const res = await taskApi.resume(taskId);
-      // PRD B11：终态任务被后端拒绝（409 → refused）。这不是"网络错误"，
-      // 而是明确结论——如实写进 error 让工具条/运行页都能显示，并且不重载状态。
       if (res?.refused) {
         set({ error: res.message || i18nT('runtime.k_5a254e83') });
         return;
@@ -460,10 +527,8 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
   inject: async (taskId, text) => {
     try {
-      // S-05：每次操作先清自身错误，避免上一次失败的红字一直挂着。
       set({ error: '' });
       await taskApi.inject(taskId, text);
-      // S-06：成功必须给反馈——旧实现成功后什么都不改，用户不知道插话是否送达。
       set({ injectedAt: Date.now(), injectedText: text });
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e) });
@@ -471,7 +536,6 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   },
 
   replan: async (taskId) => {
-    // S-04：与 load 同款代际校验——点了重新规划后立刻切任务，旧响应不得覆盖当前视图。
     if (get().activeTaskId !== taskId) return;
     const epoch = _taskEpoch;
     try {
@@ -487,7 +551,6 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
   loadList: async () => {
     try {
-      // S-05：列表错误与任务错误分槽，避免"刷新列表失败一次后任务视图永远挂红字"。
       set({ listError: '' });
       const res = await taskApi.list();
       set({ list: res.items });

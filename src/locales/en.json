@@ -2892,7 +2892,8 @@
     "k_ce9fd54c": "Processing…",
     "k_dc31a642": "Network disconnected",
     "k_319402e8": "Timeline stream interrupted",
-    "k_ee1dcc0d": "Live stream failed after multiple reconnects"
+    "k_ee1dcc0d": "Live stream failed after multiple reconnects",
+    "linkStalled": "Stream silent, click to sync"
   },
   "feat_supervisor": {
     "k_ea4c1bc7": "Auto-run low risk:",

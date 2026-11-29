@@ -1,12 +1,9 @@
 /**
- * 「正在思考」折叠条（PRD §19.4 / 需求 10）
+ * 「正在思考」折叠条（PRD §19.4 / 需求 10 / WP-1.2）
  *
- * - 有 `thinking` 事件时才出现；展开后显示模型推理内容（整段 done 帧，provider 支持
- *   token 流时同一控件按 delta 追加，接口不变）；
- * - provider 不返回 reasoning → 不撒谎：显示"该模型未提供思考内容"；
- * - 增量累积：thinking 事件每秒可能追加几十条，旧实现每次渲染都把**全部**片段重新
- *   join 一遍（O(n²)，长任务直接把主线程拖住）。现在按 seq 记住已累积的尾部，只拼接
- *   新增片段；事件被重置（seq 变小 / 数量归零）时整体重建。
+ * WP-1.2 修复：
+ * - `taskStore` 已对连续 `thinking` 增量采用稳定锚点 `seq` 原地聚合，本组件直接按
+ *   稳定思考块线性拼装文本，彻底消除旧实现因 `seq` 递增触发的二次方文本重复。
  */
 import React from 'react';
 import { t as i18nT } from '@/i18n';
@@ -21,10 +18,7 @@ const MAX_CHARS = 400_000;
 interface Acc {
   count: number;
   text: string;
-  lastSeq: number;
   truncated: boolean;
-  /** 首帧指纹（seq + 文本）：任务切换后 seq 会从头开始，靠它识别"不是同一条流" */
-  head: string;
 }
 
 function _deltaOf(e: TaskEvent): string {
@@ -36,47 +30,34 @@ function _deltaOf(e: TaskEvent): string {
   return String(e.message || '');
 }
 
-function _accumulate(prev: Acc | null, events: TaskEvent[]): Acc {
+function _accumulate(events: TaskEvent[]): Acc {
   const thoughts = events.filter((e) => e.type === 'thinking');
-  if (!thoughts.length) return { count: 0, text: '', lastSeq: -1, truncated: false, head: '' };
+  if (!thoughts.length) return { count: 0, text: '', truncated: false };
 
-  const lastSeq = thoughts[thoughts.length - 1].seq;
-  const head = `${thoughts[0].seq}:${thoughts[0].message ?? ''}`;
-  // 事件流重置（新任务 / 重新 hydrate）：首帧指纹或 seq 后退 → 整体重建
-  if (!prev || prev.count === 0 || lastSeq < prev.lastSeq || head !== prev.head) {
-    const fresh: Acc = { count: thoughts.length, text: '', lastSeq, truncated: false, head };
-    for (const e of thoughts) {
-      const d = _deltaOf(e);
-      if (!d) continue;
-      if (fresh.text.length + d.length > MAX_CHARS) { fresh.truncated = true; continue; }
-      fresh.text += d;
-    }
-    return fresh;
-  }
-  if (prev.count === thoughts.length && lastSeq === prev.lastSeq) return prev;
-
-  // 只拼接新增片段（正常追加）；乱序补齐时按 seq 判重
-  let text = prev.text;
-  let truncated = prev.truncated;
-  for (const e of thoughts) {
-    if (e.seq <= prev.lastSeq) continue;
+  let text = '';
+  let truncated = false;
+  for (let i = 0; i < thoughts.length; i += 1) {
+    const e = thoughts[i];
+    const raw = (e.detail ?? {}) as Record<string, unknown>;
+    if (raw._truncated) truncated = true;
     const d = _deltaOf(e);
     if (!d) continue;
-    if (text.length + d.length > MAX_CHARS) { truncated = true; continue; }
-    text += d;
+    const sep = text && i > 0 ? '\n' : '';
+    if (text.length + sep.length + d.length > MAX_CHARS) {
+      truncated = true;
+      const room = MAX_CHARS - text.length - sep.length;
+      if (room > 0) text += sep + d.slice(0, room);
+      break;
+    }
+    text += sep + d;
   }
-  return { count: thoughts.length, text, lastSeq, truncated, head };
+  return { count: thoughts.length, text, truncated };
 }
 
 export function ThinkingDisclosure({ events }: { events: TaskEvent[] }) {
   useTranslation();
   const [open, setOpen] = React.useState(false);
-  const accRef = React.useRef<Acc | null>(null);
-  const acc = React.useMemo(() => {
-    const next = _accumulate(accRef.current, events);
-    accRef.current = next;
-    return next;
-  }, [events]);
+  const acc = React.useMemo(() => _accumulate(events), [events]);
 
   return (
     <div className="border-b border-outline-variant/20 px-3 py-1.5" data-testid="thinking-disclosure">

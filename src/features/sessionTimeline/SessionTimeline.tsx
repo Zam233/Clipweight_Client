@@ -554,7 +554,12 @@ function Row({
 }
 
 const LINK_CN: Record<SessionLinkState, string> = {
-  idle: '', get loading() { return i18nT('feat_sessionTimeline.k_915d375a'); }, live: '', get retry() { return i18nT('feat_sessionTimeline.k_90fd6882'); }, get down() { return i18nT('feat_sessionTimeline.k_f7745630'); },
+  idle: '',
+  get loading() { return i18nT('feat_sessionTimeline.k_915d375a'); },
+  live: '',
+  get retry() { return i18nT('feat_sessionTimeline.k_90fd6882'); },
+  get stalled() { return i18nT('feat_sessionTimeline.linkStalled'); },
+  get down() { return i18nT('feat_sessionTimeline.k_f7745630'); },
 };
 
 /** 四支空态：把"同步中 / 旧会话已迁移 / 真没记录 / 接口坏了"分开说（T2） */
