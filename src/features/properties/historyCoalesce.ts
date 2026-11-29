@@ -58,7 +58,8 @@ export function shouldPush(
   return true;
 }
 
-/** Clear the internal per-clip timestamp map (tests / clip selection reset). */
+/** Clear the internal per-clip timestamp map and open windows (tests / clip selection reset). */
 export function clearHistoryCoalesce(): void {
   lastPushByClip.clear();
+  openWindows.clear();
 }

@@ -14,7 +14,7 @@ import {
   ANIMATION_PRESETS, presetKeyframes, backendPresetsToPresets, animationCategoryLabel,
   type AnimationCategory, type AnimationPreset, type BackendAnimationDef,
 } from './animationPresets';
-import { animationApi, personaApi } from '@/services/api';
+import { animationApi, personaApi, getApiClient } from '@/services/api';
 import {
   beginCoalesceWindow, endCoalesceWindow, isCoalesceWindowOpen, shouldPush,
 } from './historyCoalesce';
@@ -68,6 +68,8 @@ if (typeof window !== 'undefined') {
   if (prev) {
     window.removeEventListener('pointerdown', prev.down, true);
     window.removeEventListener('pointerup', prev.up, true);
+    window.removeEventListener('pointercancel', prev.up, true);
+    window.removeEventListener('blur', prev.up);
   }
   const onDown = () => { pointerIsDown = true; };
   const onUp = () => {
@@ -77,6 +79,8 @@ if (typeof window !== 'undefined') {
   };
   window.addEventListener('pointerdown', onDown, true);
   window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('pointercancel', onUp, true);
+  window.addEventListener('blur', onUp);
   g[POINTER_GUARD_KEY] = { down: onDown, up: onUp };
 }
 
@@ -520,8 +524,9 @@ export function PropertiesPanel() {
   const [assetPackError, setAssetPackError] = useState('');
   useEffect(() => {
     let alive = true;
-    fetch('/api/text-animation/style-packs')
-      .then((r) => (r.ok ? r.json() : null))
+    getApiClient()
+      .get('/api/text-animation/style-packs')
+      .then((r) => r.data)
       .then((data) => { if (alive && Array.isArray(data?.style_packs)) setTextStylePacks(data.style_packs); })
       .catch(() => { /* 后端未启动时不阻塞属性面板 */ });
     return () => { alive = false; };

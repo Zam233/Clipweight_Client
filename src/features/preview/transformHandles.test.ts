@@ -58,8 +58,40 @@ describe('transformHandleLayout', () => {
 
     const rotated = transformHandleLayout(FRAME, { ...IDENTITY, rotation: 90 });
     const rotatedHandle = rotated.handles.find((h) => h.anchor === 'rotate')!;
-    // 旋转 90° 后，原本"上方"的手柄跑到右侧
-    expect(rotatedHandle.x).toBeGreaterThan(rotated.center[0]);
+    // 旋转 90° 后，原本"上方"的手柄跑到右侧且精确位于中心水平线上（无二次旋转）
+    expect(rotatedHandle.x).toBeCloseTo(rotated.center[0] + FRAME.fh / 2 + ROTATE_OFFSET, 4);
+    expect(rotatedHandle.y).toBeCloseTo(rotated.center[1], 4);
+  });
+
+  it('WP-0.4：任意角度旋转后旋转手柄与顶边中点距离恒为 ROTATE_OFFSET', () => {
+    for (const deg of [30, 45, 90, 135, 180, -60]) {
+      const layout = transformHandleLayout(FRAME, { x: 0.1, y: -0.05, scale: 0.6, rotation: deg });
+      const topMid = layout.handles.find((h) => h.anchor === 'n')!;
+      const rot = layout.handles.find((h) => h.anchor === 'rotate')!;
+      expect(Math.hypot(rot.x - topMid.x, rot.y - topMid.y)).toBeCloseTo(ROTATE_OFFSET, 4);
+    }
+  });
+
+  it('WP-0.4：旋转 90° 后本体命中按旋转多边形判定，而非轴对齐框', () => {
+    // 800x450 宽矩形旋转 90° 后变成 450(宽) x 800(高)
+    const rotated = transformHandleLayout(FRAME, { x: 0, y: 0, scale: 0.5, rotation: 90 });
+    // 原水平外沿 (cx + 180, cy) 旋转后已超出新宽度的一半 (450*0.5/2 = 112.5) → 必须未命中
+    expect(hitTestTransform(rotated.center[0] + 180, rotated.center[1], rotated)).toBeNull();
+    // 新垂直方向内侧 (cx, cy + 160) 在新高度一半 (800*0.5/2 = 200) 内 → 必须命中 move
+    expect(hitTestTransform(rotated.center[0], rotated.center[1] + 160, rotated)).toEqual({
+      kind: 'move',
+      anchor: null,
+    });
+  });
+
+  it('WP-0.4：水平三分线吸附（y = ±1/6）生效并产出参考线', () => {
+    const topThird = snapTransform({ x: 0, y: -1 / 6 + 0.005, scale: 1, rotation: 0 }, FRAME);
+    expect(topThird.transform.y).toBeCloseTo(-1 / 6, 6);
+    expect(topThird.guides.some((g) => g.axis === 'h' && Math.abs(g.at - (FRAME.fy + FRAME.fh / 3)) < 1e-3)).toBe(true);
+
+    const botThird = snapTransform({ x: 0, y: 1 / 6 - 0.005, scale: 1, rotation: 0 }, FRAME);
+    expect(botThird.transform.y).toBeCloseTo(1 / 6, 6);
+    expect(botThird.guides.some((g) => g.axis === 'h' && Math.abs(g.at - (FRAME.fy + (FRAME.fh * 2) / 3)) < 1e-3)).toBe(true);
   });
 
   it('旋转 90° 后左上角跑到"右上"（与 canvas ctx.rotate 同为顺时针）', () => {

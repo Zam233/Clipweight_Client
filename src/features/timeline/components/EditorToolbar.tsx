@@ -93,6 +93,7 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
   useTranslation();
   const navigate = useNavigate();
   const projectName = useProjectStore((s) => s.projectName);
+  const isSaving = useProjectStore((s) => s.isSaving);
   const setProjectName = useProjectStore((s) => s.setProjectName);
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState('');
@@ -453,9 +454,10 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
         useHistoryStore.getState().pushState(store.timeline, `import ${isFcp ? 'fcpxml' : 'edl'}`);
         for (const c of clips) {
           const kind = (c.kind as ClipKind) || 'video';
-          let track = store.timeline.tracks.find((t) => t.kind === kind);
+          const liveStore = useTimelineStore.getState();
+          let track = liveStore.timeline.tracks.find((t) => t.kind === kind);
           if (!track) {
-            const tid = store.addTrack(kind);
+            const tid = liveStore.addTrack(kind);
             track = useTimelineStore.getState().timeline.tracks.find((t) => t.id === tid);
           }
           if (!track) continue;
@@ -869,7 +871,7 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
         <SaveStatusIndicator />
 
         <Button size="sm" variant="outline" onClick={() => useProjectStore.getState().requestSave()}
-          disabled={readOnly || useProjectStore.getState().isSaving}>
+          disabled={readOnly || isSaving}>
           <Save className="w-3.5 h-3.5" />
           {i18nT('common.save')} </Button>
         <Button size="sm" variant="default" disabled={readOnly} onClick={() => {

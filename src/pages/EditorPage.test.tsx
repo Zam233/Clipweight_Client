@@ -230,3 +230,19 @@ describe('decideFlushPayload (F3 payload-size guard)', () => {
     expect(d.payload).toBe(input);
   });
 });
+
+describe('WP-0.4: 切换项目重置 taskStore 与 sessionTimelineStore', () => {
+  it('进入项目时清空上一个项目残留的 taskStore 与 sessionTimelineStore', async () => {
+    const { useTaskStore } = await import('@/stores/taskStore');
+    const { useSessionTimelineStore } = await import('@/stores/sessionTimelineStore');
+    useTaskStore.setState({ activeTaskId: 'stale_task', lastSeq: 42 });
+    useSessionTimelineStore.getState().hydrate('stale_sess', [], { latestSeq: 12 });
+
+    render(<EditorPage />);
+    await waitFor(() => expect(mocks.projectLoad).toHaveBeenCalled());
+
+    expect(useTaskStore.getState().activeTaskId).toBe('');
+    expect(useTaskStore.getState().lastSeq).toBe(0);
+    expect(useSessionTimelineStore.getState().bySession['stale_sess']).toBeUndefined();
+  });
+});

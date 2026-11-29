@@ -22,6 +22,7 @@ import { useTimelineStore } from '@/stores/timelineStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useAgentStore, clearRequirementsDraft, loadRequirementsDraft } from '@/stores/agentStore';
 import { useTaskStore } from '@/stores/taskStore';
+import { useSessionTimelineStore } from '@/stores/sessionTimelineStore';
 import { useHistoryStore } from '@/stores/historyStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { usePreviewStore } from '@/stores/previewStore';
@@ -207,6 +208,8 @@ export function EditorPage() {
         useTimelineStore.getState().resetTimeline();
         useAgentStore.getState().resetPipeline();
         useAgentStore.getState().resetRequirements();
+        useTaskStore.getState().reset();
+        useSessionTimelineStore.getState().reset();
         // 仅在从 HomePage 启动（有 pendingTopic）时清除旧 draft；
         // 如果是页面刷新/直接导航，保留 24h 会话草稿让用户继续工作
         if (pendingTopic) clearRequirementsDraft();
@@ -457,41 +460,21 @@ export function EditorPage() {
     }
   }, []);
 
-  // 动画逐段落盘：任务运行期轮询项目时间线，让「完成一个动画」立刻出现在动画轴。
-  // 后端 AnimationAgent 每完成一段就 ProjectManager.save 一次；这里只在轨道/片段数
-  // 变化时覆盖 store（运行期编辑器内容来自 Agent，用户此时不可编辑）。
-  useEffect(() => {
-    if (!projectId) return;
-    let stopped = false;
-    const sigOf = (tl: { tracks?: Array<{ clips?: unknown[] }> } | null | undefined) =>
-      (tl?.tracks || []).map((t) => (t.clips || []).length).join(',');
-    const tick = async () => {
-      const status = useAgentStore.getState().requirementsStatus;
-      if (status !== 'pipeline_running' && status !== 'planning') return;
-      try {
-        const remote = await projectApi.load(projectId) as {
-          timeline?: { tracks?: Array<{ clips?: unknown[] }> } | null;
-        };
-        if (stopped || !remote?.timeline) return;
-        const nextSig = sigOf(remote.timeline);
-        const curSig = sigOf(useTimelineStore.getState().timeline);
-        if (nextSig && nextSig !== curSig) {
-          useTimelineStore.getState().setTimeline(remote.timeline as never);
-        }
-      } catch { /* 轮询失败静默：任务结束后还有最终时间线落盘 */ }
-    };
-    const timer = window.setInterval(tick, 4000);
-    void tick();
-    return () => { stopped = true; window.clearInterval(timer); };
-  }, [projectId]);
-
   // Server-side auto-save (debounced) + O5 本地草稿（立即写，不等网络）
   const serverSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const unsub = useTimelineStore.subscribe((state, prev) => {
+      if (state.isDirty !== prev.isDirty) {
+        dirtyRef.current = state.isDirty;
+        if (!state.isDirty && serverSaveTimer.current) {
+          clearTimeout(serverSaveTimer.current);
+          serverSaveTimer.current = null;
+        }
+      }
       if (state.timeline === prev.timeline) return;
-      dirtyRef.current = true;
+      dirtyRef.current = state.isDirty;
+      if (!state.isDirty) return;
       const st = useProjectStore.getState();
       // O5：先把草稿写进 IndexedDB（本地、无网络、1 秒防抖），刷新/崩溃也不再丢改动；
       // 服务端自动保存仍走下面的 5 秒防抖 + 网络。
@@ -519,9 +502,10 @@ export function EditorPage() {
       if (!useSettingsStore.getState().autoSave) return;
       if (!st.projectId) return;
       if (serverSaveTimer.current) clearTimeout(serverSaveTimer.current);
+      const delayMs = Math.max(5, useSettingsStore.getState().autoSaveIntervalSec || 30) * 1000;
       serverSaveTimer.current = setTimeout(() => {
         doSave();
-      }, 5000);
+      }, delayMs);
     });
     return () => {
       unsub();
@@ -600,13 +584,17 @@ export function EditorPage() {
   const clipCountOf = (tl: { tracks?: { clips?: unknown[] }[] } | null | undefined) =>
     (tl?.tracks || []).reduce((n, tr) => n + ((tr?.clips || []).length), 0);
 
+  const timelineFingerprint = (tl: { tracks?: Array<{ id?: string; clips?: Array<{ id?: string; start_sec?: number; duration_sec?: number; asset_id?: string }> }> } | null | undefined) =>
+    (tl?.tracks || [])
+      .map((tr) => `${tr.id ?? ''}:[${(tr.clips || []).map((c) => `${c.id ?? ''}@${Number(c.start_sec ?? 0).toFixed(3)}+${Number(c.duration_sec ?? 0).toFixed(3)}#${c.asset_id ?? ''}`).join(',')}]`)
+      .join('|');
+
   const syncTimelineFromProject = useCallback(async (pid: string) => {
     const project = await projectApi.load(pid);
     const tl = project?.timeline;
     if (!tl || !Array.isArray(tl.tracks) || tl.tracks.length === 0) return;
     const cur = useTimelineStore.getState().timeline;
-    const sameTracks = (tl.tracks || []).length === (cur?.tracks || []).length;
-    if (sameTracks && clipCountOf(tl) === clipCountOf(cur)) return;
+    if (timelineFingerprint(tl) === timelineFingerprint(cur)) return;
     useTimelineStore.getState().setTimeline(tl);
     mediaManager.registerTimeline(tl);
     // 防刷屏：两次提示至少间隔 1.5s（阶段回写可能很密）
@@ -635,7 +623,7 @@ export function EditorPage() {
   useEffect(() => {
     const runningTask = Boolean(taskId)
       && ['running', 'planning', 'waiting_user', 'paused'].includes(String(taskStatus));
-    const sessionRunning = String(reqStatus) === 'pipeline_running';
+    const sessionRunning = String(reqStatus) === 'pipeline_running' || String(reqStatus) === 'planning';
     if (!runningTask && !sessionRunning) return;
     const pid = useProjectStore.getState().projectId;
     if (!pid) return;

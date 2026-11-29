@@ -896,3 +896,66 @@ describe('MotionSpec bundle transaction', () => {
     expect((clip.metadata as Record<string, unknown>).x).toBeUndefined();
   });
 });
+
+describe('WP-0.4: 锁轨全量守卫、rippleDelete 编组选区与 source_offset 下限', () => {
+  beforeEach(() => {
+    useTimelineStore.getState().setTimeline(createEmptyTimeline());
+  });
+
+  it('锁定轨拦截 trim/rolling/slip/slide/updateTrackClips/keyframe/group/ungroup/rippleInsert', () => {
+    const tid = useTimelineStore.getState().addTrack('video', 'V1');
+    const c1 = useTimelineStore.getState().addClip(tid, { kind: 'video', start_sec: 0, duration_sec: 4, source_offset_sec: 2 });
+    const c2 = useTimelineStore.getState().addClip(tid, { kind: 'video', start_sec: 4, duration_sec: 4, source_offset_sec: 2 });
+    useTimelineStore.getState().addKeyframe(c1, 0.5, { opacity: 0.5 });
+    const grp = useTimelineStore.getState().groupClips([c1, c2]);
+    expect(grp).toBeTruthy();
+
+    useTimelineStore.getState().toggleTrackLock(tid);
+    const snapBefore = JSON.stringify(useTimelineStore.getState().timeline.tracks);
+
+    useTimelineStore.getState().trimClipStart(c2, 5);
+    useTimelineStore.getState().trimClipEnd(c2, 10);
+    useTimelineStore.getState().rollingTrim(c2, 1, 'start');
+    useTimelineStore.getState().slipClip(c1, 1);
+    useTimelineStore.getState().slideClip(c2, 0.5);
+    useTimelineStore.getState().updateTrackClips(tid, { opacity: 0.2 });
+    useTimelineStore.getState().addKeyframe(c1, 0.2, { opacity: 0.1 });
+    useTimelineStore.getState().removeKeyframe(c1, 0.5);
+    useTimelineStore.getState().ungroupClips([c1, c2]);
+    const inserted = useTimelineStore.getState().rippleInsert(tid, { kind: 'video', duration_sec: 2 }, 0);
+
+    expect(inserted).toBe('');
+    expect(JSON.stringify(useTimelineStore.getState().timeline.tracks)).toBe(snapBefore);
+  });
+
+  it('rippleDelete 同步清理编组内全部被删片段的 selectedClipIds', async () => {
+    const { useSelectionStore } = await import('./selectionStore');
+    const vid = useTimelineStore.getState().addTrack('video');
+    const aud = useTimelineStore.getState().addTrack('audio');
+    const c1 = useTimelineStore.getState().addClip(vid, { kind: 'video', start_sec: 0, duration_sec: 5 });
+    const c2 = useTimelineStore.getState().addClip(aud, { kind: 'audio', start_sec: 0, duration_sec: 5 });
+    useTimelineStore.getState().groupClips([c1, c2]);
+    useSelectionStore.setState({ selectedClipIds: [c1, c2] });
+
+    useTimelineStore.getState().rippleDelete(c1);
+    expect(useSelectionStore.getState().selectedClipIds).toEqual([]);
+  });
+
+  it('真实媒体片段 trimClipStart 不可拉出 source_offset_sec < 0', () => {
+    const tid = useTimelineStore.getState().addTrack('video');
+    const c = useTimelineStore.getState().addClip(tid, {
+      kind: 'video',
+      asset_id: 'media_1',
+      start_sec: 5,
+      duration_sec: 4,
+      source_offset_sec: 1,
+      speed: 1,
+    });
+    // 试图向左拉到 2s（需要 source_offset=-2），应被钳制到 4s（source_offset=0）
+    useTimelineStore.getState().trimClipStart(c, 2);
+    const after = useTimelineStore.getState().getClip(c)!;
+    expect(after.start_sec).toBeCloseTo(4, 5);
+    expect(after.duration_sec).toBeCloseTo(5, 5);
+    expect(after.source_offset_sec).toBeCloseTo(0, 5);
+  });
+});

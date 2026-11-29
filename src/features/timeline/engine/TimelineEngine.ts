@@ -68,6 +68,7 @@ export class TimelineEngine {
   private resizeObserver: ResizeObserver | null = null;
   /** C2: Alt 键当前是否按住（用于悬停光标切换） */
   private altKeyHeld = false;
+  private dragAnchorTrackId = '';
   private _keyHandler: ((e: KeyboardEvent) => void) | null = null;
   private _keyUnsubs: (() => void)[] | null = null;
 
@@ -114,10 +115,10 @@ export class TimelineEngine {
   private showDropFeedback(type: 'before' | 'after' | 'reject', clipId: string, trackId: string, time: number) {
     if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
     this.dropFeedback = { type, clipId, trackId, time };
-    this.dirty = true;
+    this.requestRender();
     this.feedbackTimer = setTimeout(() => {
       this.dropFeedback = null;
-      this.dirty = true;
+      this.requestRender();
     }, 600);
   }
 
@@ -144,7 +145,7 @@ export class TimelineEngine {
     this.canvas.style.width = `${this.cssW}px`;
     this.canvas.style.height = `${this.cssH}px`;
     this.clampScroll();
-    this.dirty = true;
+    this.requestRender();
   }
 
   private bindResizeObserver() {
@@ -265,12 +266,12 @@ export class TimelineEngine {
       }
     }
 
-    drawMarkers(ctx, L, this.markers);
-    drawMotionSpecMarkers(ctx, L, this.motionSpecMarkers);
     if (this.drag.snapX !== null) drawSnapGuide(ctx, L, this.drag.snapX);
     if (this.drag.marquee) drawMarquee(ctx, this.drag.marquee);
     drawTrackHeaders(ctx, L, tracks, selection.selectedTrackId, this.hoveredTrackId);
     drawRuler(ctx, L, timeline.fps);
+    drawMarkers(ctx, L, this.markers);
+    drawMotionSpecMarkers(ctx, L, this.motionSpecMarkers);
     drawPlayhead(ctx, L, playhead);
 
     // Drop feedback animation
@@ -464,6 +465,7 @@ export class TimelineEngine {
       } else {
         // Begin move for all selected clips (M2: 展开同组片段一起移动)
         this.drag.mode = 'move-clip';
+        this.dragAnchorTrackId = track.id;
         const tl = useTimelineStore.getState().timeline;
         const store = useTimelineStore.getState();
         const moveIds = new Set(useSelectionStore.getState().selectedClipIds);
@@ -573,7 +575,9 @@ export class TimelineEngine {
 
         // Vertical track delta (Shift constrains horizontal-only)
         if (!e.shiftKey) {
-          const startTrackIdx = this.trackIndexOf(this.drag.origClips.values().next().value?.track_id);
+          const startTrackIdx = this.trackIndexOf(
+            this.dragAnchorTrackId || this.drag.origClips.values().next().value?.track_id,
+          );
           const curTrackIdx = yToTrackIndex(y, L);
           this.drag.deltaTrack = curTrackIdx - startTrackIdx;
         }
@@ -1255,11 +1259,19 @@ export class TimelineEngine {
         this.requestRender();
       }
     };
+    const onBlur = () => {
+      if (this.altKeyHeld) {
+        this.altKeyHeld = false;
+        this.requestRender();
+      }
+    };
     window.addEventListener('keydown', this._keyHandler);
     window.addEventListener('keyup', this._keyHandler);
+    window.addEventListener('blur', onBlur);
     this._keyUnsubs = [
       () => window.removeEventListener('keydown', this._keyHandler!),
       () => window.removeEventListener('keyup', this._keyHandler!),
+      () => window.removeEventListener('blur', onBlur),
     ];
   }
   private removePointerEvents() {
