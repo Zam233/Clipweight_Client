@@ -2,7 +2,7 @@
 
 > **配套 PRD**：[frontpage-settings-and-navigation-refresh-prd-2026-11-28.md](frontpage-settings-and-navigation-refresh-prd-2026-11-28.md)（v1.1 已裁定定稿）  
 > **日期**：2026-11-28  
-> **工作分支**：`ref/zam_forntpage_refresh`（基于 `fix/zam_timeline_history@7e42d3e`）  
+> **工作分支**：`ref/zam_frontend_refresh`（基于 `fix/zam_timeline_history@7e42d3e`）  
 > **工作目录**：`J:\Clipweight-Client`（纯前端变更，不改后端契约）
 
 ---

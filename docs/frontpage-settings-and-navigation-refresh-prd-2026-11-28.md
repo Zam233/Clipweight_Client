@@ -2,7 +2,7 @@
 
 > **版本**：v1.1（已裁定定稿）  
 > **日期**：2026-11-28  
-> **分支**：`ref/zam_forntpage_refresh`  
+> **分支**：`ref/zam_frontend_refresh`  
 > **配套计划**：[Coding Plan](frontpage-settings-and-navigation-refresh-coding-plan-2026-11-28.md)  
 > **范围**：前端 `J:\Clipweight-Client\src`（i18n 动态语言包底座、路由壳、首页工作台、开始创作页、设置中心与系统控制台、跨页导航体验）  
 > **说明**：本文所有现状分析均基于当前分支代码逐行核实，附具体文件与行号证据；指标与方案为待执行的验收契约。
