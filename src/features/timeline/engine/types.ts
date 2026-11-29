@@ -68,6 +68,7 @@ export type DragMode =
   | 'trim-end'
   | 'pan'
   | 'scrollbar'
+  | 'vscrollbar'
   | 'motion-marker'
   /** C2: Alt+拖拽音频片段调整增益 */
   | 'gain';
@@ -146,6 +147,19 @@ export interface ScrollbarGeom {
  * width (timeline duration in px). The scrollbar spans the content area to
  * the right of the track headers, pinned to the bottom of the canvas.
  */
+/** WP-2.3: 右侧纵向滚动条几何计算（多轨溢出时可见）。 */
+export function vScrollbarGeom(L: TimelineLayout, totalTracksH: number) {
+  const w = 10;
+  const x = L.width - w;
+  const trackY = L.rulerH;
+  const trackH = Math.max(0, L.height - L.rulerH - L.scrollbarH);
+  const maxY = Math.max(0, totalTracksH - trackH);
+  const ratio = totalTracksH > 0 ? Math.min(1, trackH / totalTracksH) : 1;
+  const thumbH = maxY > 0 ? Math.max(24, trackH * ratio) : trackH;
+  const thumbY = maxY > 0 ? trackY + (L.scrollY / maxY) * (trackH - thumbH) : trackY;
+  return { x, w, trackY, trackH, thumbY, thumbH, maxY };
+}
+
 export function scrollbarGeom(L: TimelineLayout, contentW: number): ScrollbarGeom {
   const trackX = L.headerW;
   const trackW = Math.max(0, L.width - L.headerW);

@@ -50,9 +50,11 @@ export function isValidCombo(combo: string): boolean {
  */
 export function normalizeCombo(combo: string): string {
   const parts = combo.toLowerCase().split('+').map((p) => p.trim()).filter(Boolean);
-  const modifiers = ['ctrl', 'mod', 'meta', 'shift', 'alt'];
-  const mods = modifiers.filter((m) => parts.includes(m));
-  const keys = parts.filter((p) => !modifiers.includes(p));
+  const hasCtrl = parts.includes('ctrl') || parts.includes('mod') || parts.includes('meta');
+  const hasShift = parts.includes('shift');
+  const hasAlt = parts.includes('alt');
+  const keys = parts.filter((p) => !['ctrl', 'mod', 'meta', 'shift', 'alt'].includes(p));
+  const mods = [hasCtrl ? 'ctrl' : '', hasShift ? 'shift' : '', hasAlt ? 'alt' : ''].filter(Boolean);
   return [...mods, ...keys].join('+');
 }
 

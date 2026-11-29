@@ -9,6 +9,8 @@ import { useTimelineStore } from '@/stores/timelineStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { usePreviewStore } from '@/stores/previewStore';
 import { useHistoryStore } from '@/stores/historyStore';
+import { useClipboardStore } from '@/stores/clipboardStore';
+import { extractCopyableAttributes, filterFieldsForKind, useClipAttributeClipboard } from '@/features/properties/clipAttributeClipboard';
 import { keybindingEngine } from '@/features/keyboard/KeybindingEngine';
 import { Tooltip } from '@/components/ui';
 import { AnchoredPortal } from '@/components/ui/AnchoredPortal';
@@ -85,6 +87,10 @@ export function TimelinePanel() {
   const versionHistoryRef = useRef<HTMLDivElement>(null);
   // M8: 重命名标记弹层（{ time, name }）
   const [renamingMarker, setRenamingMarker] = useState<{ time: number; name: string } | null>(null);
+  // WP-2.3: 轨道头双击重命名弹层
+  const [renamingTrack, setRenamingTrack] = useState<{ id: string; name: string } | null>(null);
+  const clipboardCount = useClipboardStore((s) => s.clips.length);
+  const attrClipboard = useClipAttributeClipboard((s) => s.fields);
   // C5: 画布设置弹层（分辨率/帧率）
   const [canvasSettingsOpen, setCanvasSettingsOpen] = useState(false);
   const updateTimelineMeta = useTimelineStore((s) => s.updateTimelineMeta);
@@ -161,8 +167,12 @@ export function TimelinePanel() {
     const engine = new TimelineEngine(canvasRef.current);
     engineRef.current = engine;
 
-    // M8: 引擎标记变更 → 写回 store（随项目 autosave 持久化）
-    engine.onMarkersChange = (m) => useTimelineStore.getState().setTimelineMarkers(m);
+    // M8 + WP-2.3: 引擎标记变更补齐撤销点再写回 store
+    engine.onMarkersChange = (m) => {
+      useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, 'markers');
+      useTimelineStore.getState().setTimelineMarkers(m);
+    };
+    engine.onTrackRename = (id, name) => setRenamingTrack({ id, name });
     // M8: 双击已有标记 → 打开命名输入框
     engine.onMotionSpecMarkerClick = (marker) => {
       useSelectionStore.getState().selectClip(marker.clipId);
@@ -212,12 +222,14 @@ export function TimelinePanel() {
       }
     };
 
-    const handleResize = () => engine.resize();
-    const ro = new ResizeObserver(handleResize);
-    if (containerRef.current) ro.observe(containerRef.current);
-
+    // WP-2.3: 移除重复的 ResizeObserver（TimelineEngine 内部已持有单一 ResizeObserver）
+    const onZoomFit = () => {
+      const dur = useTimelineStore.getState().timeline.duration_sec;
+      engine.zoomToFit(dur > 0 ? dur : 10);
+    };
+    window.addEventListener('clipwright:zoom-fit', onZoomFit);
     return () => {
-      ro.disconnect();
+      window.removeEventListener('clipwright:zoom-fit', onZoomFit);
       engine.dispose();
       engineRef.current = null;
     };
@@ -250,11 +262,11 @@ export function TimelinePanel() {
   useEffect(() => {
     const unsub = keybindingEngine.registerMany([
       {
-        id: 'timeline-zoom-in', combo: '=', label: i18nT('shortcuts.zoomIn'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
+        id: 'timeline-zoom-in', combo: '=', label: i18nT('shortcuts.zoomIn'), category: i18nT('admin_subtitleTools.k_b8c6cc90'), allowRepeat: true,
         handler: () => engineRef.current?.zoomIn(),
       },
       {
-        id: 'timeline-zoom-out', combo: '-', label: i18nT('shortcuts.zoomOut'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
+        id: 'timeline-zoom-out', combo: '-', label: i18nT('shortcuts.zoomOut'), category: i18nT('admin_subtitleTools.k_b8c6cc90'), allowRepeat: true,
         handler: () => engineRef.current?.zoomOut(),
       },
       {
@@ -323,33 +335,34 @@ export function TimelinePanel() {
   };
 
   const handleSplitAtPlayhead = () => {
-    // 批C(P1) + WP-2.1：事件回调内按需读最新播放头，不再根级订阅 60Hz currentTimeSec
     const t = usePreviewStore.getState().currentTimeSec;
-    const within = useTimelineStore
-      .getState()
-      .timeline.tracks.some(
-        (tr) =>
-          tr.clips.some(
-            (c) => t > c.start_sec && t < c.start_sec + c.duration_sec,
-          ),
-      );
-    if (!within) {
+    const tl = useTimelineStore.getState().timeline;
+    const targetIds = selectedClipIds.filter((id) =>
+      tl.tracks.some((tr) => !tr.locked && tr.clips.some((c) => c.id === id && t > c.start_sec && t < c.start_sec + c.duration_sec)),
+    );
+    if (targetIds.length === 0) {
       toast(i18nT('feat_timeline.k_52f53af8'), 'info');
       return;
     }
-    useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, 'split');
-    selectedClipIds.forEach((id) => splitClip(id, t));
+    useHistoryStore.getState().pushState(tl, 'split');
+    targetIds.forEach((id) => splitClip(id, t));
   };
 
   const handleDelete = () => {
-    useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, 'delete');
-    selectedClipIds.forEach((id) => removeClip(id));
+    const tl = useTimelineStore.getState().timeline;
+    const targetIds = selectedClipIds.filter((id) => tl.tracks.some((tr) => !tr.locked && tr.clips.some((c) => c.id === id)));
+    if (targetIds.length === 0) return;
+    useHistoryStore.getState().pushState(tl, 'delete');
+    targetIds.forEach((id) => removeClip(id));
     useSelectionStore.getState().deselectAll();
   };
 
   const handleRippleDelete = () => {
-    useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, 'ripple-delete');
-    selectedClipIds.forEach((id) => rippleDelete(id));
+    const tl = useTimelineStore.getState().timeline;
+    const targetIds = selectedClipIds.filter((id) => tl.tracks.some((tr) => !tr.locked && tr.clips.some((c) => c.id === id)));
+    if (targetIds.length === 0) return;
+    useHistoryStore.getState().pushState(tl, 'ripple-delete');
+    targetIds.forEach((id) => rippleDelete(id));
     useSelectionStore.getState().deselectAll();
   };
 
@@ -386,6 +399,101 @@ export function TimelinePanel() {
       onSelect: handleSplitAtPlayhead,
     },
     {
+      label: i18nT('feat_keyboard.k_bd3f2eec'),
+      shortcut: 'Ctrl+X',
+      disabled: selectedClipIds.length === 0,
+      onSelect: () => { useClipboardStore.getState().cutSelected(); },
+    },
+    {
+      label: i18nT('feat_history.k_3ddc9c48'),
+      shortcut: 'Ctrl+C',
+      disabled: selectedClipIds.length === 0,
+      onSelect: () => { useClipboardStore.getState().copySelected(); },
+    },
+    {
+      label: i18nT('shortcuts.paste'),
+      shortcut: 'Ctrl+V',
+      disabled: clipboardCount === 0,
+      onSelect: () => { useClipboardStore.getState().pasteAt(); },
+    },
+    {
+      label: i18nT('feat_keyboard.k_02d866fb'),
+      shortcut: 'Ctrl+D',
+      disabled: selectedClipIds.length === 0,
+      onSelect: () => { useClipboardStore.getState().duplicateSelected(); },
+    },
+    {
+      label: i18nT('feat_keyboard.k_8b0534ea'),
+      shortcut: 'Ctrl+Shift+C',
+      disabled: selectedClipIds.length === 0,
+      onSelect: () => {
+        const first = useTimelineStore.getState().getClip(selectedClipIds[0]);
+        if (!first) return;
+        useClipAttributeClipboard.getState().set(extractCopyableAttributes(first), first.kind);
+        toast(i18nT('feat_keyboard.k_b978c924'), 'success');
+      },
+    },
+    {
+      label: i18nT('feat_history.k_8f96bfaf'),
+      shortcut: 'Ctrl+Shift+V',
+      disabled: selectedClipIds.length === 0 || !attrClipboard,
+      onSelect: () => {
+        if (!attrClipboard) return;
+        const store = useTimelineStore.getState();
+        useHistoryStore.getState().pushState(store.timeline, 'paste-attrs');
+        selectedClipIds.forEach((id) => {
+          const c = store.getClip(id);
+          if (!c) return;
+          const filtered = filterFieldsForKind(attrClipboard, c.kind);
+          if (Object.keys(filtered).length > 0) store.updateClip(id, filtered);
+        });
+      },
+    },
+    {
+      label: i18nT('feat_keyboard.k_19495d72'),
+      shortcut: 'Ctrl+G',
+      disabled: selectedClipIds.length < 2,
+      onSelect: () => {
+        useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, 'group');
+        useTimelineStore.getState().groupClips(selectedClipIds);
+      },
+    },
+    {
+      label: i18nT('feat_keyboard.k_065d8d84'),
+      shortcut: 'Ctrl+Shift+G',
+      disabled: selectedClipIds.length === 0,
+      onSelect: () => {
+        useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, 'ungroup');
+        useTimelineStore.getState().ungroupClips(selectedClipIds);
+      },
+    },
+    {
+      label: i18nT('feat_timeline.toggleClipEnabled'),
+      disabled: selectedClipIds.length === 0,
+      onSelect: () => {
+        const store = useTimelineStore.getState();
+        useHistoryStore.getState().pushState(store.timeline, 'toggle-enabled');
+        selectedClipIds.forEach((id) => {
+          const c = store.getClip(id);
+          if (c) store.updateClip(id, { enabled: c.enabled === false });
+        });
+      },
+    },
+    {
+      label: i18nT('feat_keyboard.k_c83d468d'),
+      shortcut: 'Ctrl+Shift+K',
+      disabled: selectedClipIds.length === 0,
+      onSelect: () => {
+        const store = useTimelineStore.getState();
+        const t = usePreviewStore.getState().currentTimeSec;
+        const c = store.getClip(selectedClipIds[0]);
+        if (!c || c.duration_sec <= 0 || t < c.start_sec || t > c.start_sec + c.duration_sec) return;
+        useHistoryStore.getState().pushState(store.timeline, 'add-keyframe');
+        const localT = Math.round(((t - c.start_sec) / c.duration_sec) * 1000) / 1000;
+        store.addKeyframe(c.id, localT, { opacity: c.opacity });
+      },
+    },
+    {
       label: i18nT('feat_timeline.k_42b7a0e0'),
       shortcut: 'Del',
       danger: true,
@@ -394,6 +502,7 @@ export function TimelinePanel() {
     },
     {
       label: i18nT('feat_timeline.k_935d0156'),
+      shortcut: 'Shift+Del',
       danger: true,
       disabled: selectedClipIds.length === 0,
       onSelect: handleRippleDelete,
@@ -538,14 +647,14 @@ export function TimelinePanel() {
           <button onClick={() => setMarkerIn()}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
             aria-label={i18nT('feat_timeline.k_a1b8e064')}>
-            <span className="w-3 h-3 rounded-sm bg-track-text inline-block" />
+            <span className="inline-flex h-4 w-4 items-center justify-center rounded-cw-xs border border-outline-variant/50 font-mono text-[10px] font-bold">I</span>
           </button>
         </Tooltip>
         <Tooltip content={i18nT('feat_keyboard.k_2b4f4dd7')}>
           <button onClick={() => setMarkerOut()}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
             aria-label={i18nT('feat_timeline.k_33909059')}>
-            <span className="w-3 h-3 rounded-sm bg-track-text/50 inline-block" />
+            <span className="inline-flex h-4 w-4 items-center justify-center rounded-cw-xs border border-outline-variant/50 font-mono text-[10px] font-bold">O</span>
           </button>
         </Tooltip>
         <Tooltip content={i18nT('feat_timeline.k_9cd96407')}>
@@ -573,7 +682,10 @@ export function TimelinePanel() {
               width={timeline.width}
               height={timeline.height}
               fps={timeline.fps}
-              onChange={(meta) => { updateTimelineMeta(meta); }}
+              onChange={(meta) => {
+                useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, 'canvas-meta');
+                updateTimelineMeta(meta);
+              }}
               onClose={() => setCanvasSettingsOpen(false)}
             />
           )}
@@ -737,6 +849,37 @@ export function TimelinePanel() {
             items={buildContextMenuItems()}
           />
         )}
+        {/* WP-2.3: 轨道名双击内联重命名 */}
+        {renamingTrack && (
+          <div className="absolute left-2 top-8 z-30 flex items-center gap-1 rounded-cw-sm border border-primary/50 bg-surface-container-high p-1.5 shadow-lg">
+            <input
+              autoFocus
+              defaultValue={renamingTrack.name}
+              aria-label={i18nT('feat_timeline.renameTrack')}
+              className="w-32 rounded-cw-xs border border-outline-variant/40 bg-surface px-1.5 py-0.5 text-caption text-on-surface outline-none focus:border-primary"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const val = (e.currentTarget.value || '').trim();
+                  if (val && val !== renamingTrack.name) {
+                    useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, 'track-state');
+                    useTimelineStore.getState().renameTrack(renamingTrack.id, val);
+                  }
+                  setRenamingTrack(null);
+                } else if (e.key === 'Escape') {
+                  setRenamingTrack(null);
+                }
+              }}
+              onBlur={(e) => {
+                const val = (e.currentTarget.value || '').trim();
+                if (val && val !== renamingTrack.name) {
+                  useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, 'track-state');
+                  useTimelineStore.getState().renameTrack(renamingTrack.id, val);
+                }
+                setRenamingTrack(null);
+              }}
+            />
+          </div>
+        )}
         {/* M8: 标记重命名输入框（定位在标尺对应 x） */}
         {renamingMarker && (
           <MarkerRenameInput
@@ -761,7 +904,7 @@ export function TimelinePanel() {
       {/* Add track bar */}
       <div className="flex items-center gap-1 px-2 py-1.5 border-t border-outline-variant/30 shrink-0">
         <span className="text-label-sm text-on-surface-variant mr-1">{i18nT('feat_timeline.k_d489328f')}</span>
-        {(['video', 'audio', 'text', 'image', 'caption', 'animation'] as ClipKind[]).map((kind) => (
+        {(['video', 'audio', 'text', 'image', 'caption', 'animation', 'shape', 'waveform'] as ClipKind[]).map((kind) => (
           <button
             key={kind}
             onClick={() => handleAddTrack(kind)}

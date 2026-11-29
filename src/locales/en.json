@@ -1833,7 +1833,17 @@
     "k_f79885c2": "{{v0}}s ago",
     "k_7de43be8": "{{v0}}m ago",
     "k_8ae6f191": "{{v0}}h ago",
-    "k_7eb3aff4": "{{v0}}d ago"
+    "k_7eb3aff4": "{{v0}}d ago",
+    "transform": "Transform clip",
+    "animation": "Apply animation",
+    "keyframe": "Edit keyframe",
+    "motionKeyframe": "Adjust motion keyframe",
+    "deleteKeyframe": "Delete keyframe",
+    "restoreVersion": "Restore snapshot",
+    "trackState": "Update track state",
+    "canvasMeta": "Update canvas settings",
+    "markers": "Edit markers",
+    "toggleEnabled": "Toggle clip enabled"
   },
   "feat_keyboard": {
     "k_bb62f17a": "Invalid JSON",
@@ -2339,7 +2349,9 @@
     "k_cd1bbb12": "Grid",
     "k_e188ebca": "Start",
     "k_c4f662a5": "Track is locked; unlock before dropping media",
-    "k_3360eefe": "Hidden tracks cannot receive dropped media"
+    "k_3360eefe": "Hidden tracks cannot receive dropped media",
+    "toggleClipEnabled": "Enable / Disable Clip",
+    "renameTrack": "Rename track"
   },
   "feat_workspace": {
     "k_4da4ce72": "Indexing failed",
@@ -3395,7 +3407,8 @@
     "ungroupClips": "Ungroup (Ctrl+Shift+G)",
     "moveClipUp": "Move Track Up",
     "moveClipDown": "Move Track Down",
-    "addKeyframe": "Add Keyframe at Playhead"
+    "addKeyframe": "Add Keyframe at Playhead",
+    "redoAlt": "Redo (Ctrl+Y)"
   },
   "httpError": {
     "s400": "Invalid request parameters",

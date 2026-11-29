@@ -8,7 +8,7 @@ import { TRACK_COLORS } from '@/types/timeline';
 import type { TimelineLayout, Marker } from './types';
 import type { MotionSpecMarker } from '@/features/textMotion/markers';
 import type { TimelineDiff } from '@/features/agent/timelineDiff';
-import { timeToX, trackToY, scrollbarGeom } from './types';
+import { timeToX, trackToY, scrollbarGeom, vScrollbarGeom } from './types';
 import { mediaManager } from '@/services/media/mediaManager';
 import { secondsToFrame } from '@/lib/mediaTime';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -102,10 +102,25 @@ export function drawTrackLanes(
     ctx.lineTo(L.width, y + L.trackH - 0.5);
     ctx.stroke();
 
-    // Muted overlay
-    if (track.muted) {
-      ctx.fillStyle = 'rgba(11,13,21,0.55)';
+    // Muted / hidden overlay（WP-2.3：隐藏轨绘制斜纹指示）
+    if (track.muted || track.hidden) {
+      ctx.fillStyle = track.hidden ? 'rgba(11,13,21,0.68)' : 'rgba(11,13,21,0.55)';
       ctx.fillRect(L.headerW, y, L.width - L.headerW, L.trackH);
+      if (track.hidden) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(L.headerW, y, L.width - L.headerW, L.trackH);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(141,141,153,0.16)';
+        ctx.lineWidth = 1;
+        for (let sx = L.headerW - L.trackH; sx < L.width; sx += 14) {
+          ctx.beginPath();
+          ctx.moveTo(sx, y + L.trackH);
+          ctx.lineTo(sx + L.trackH, y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
   }
 }
@@ -276,29 +291,36 @@ export function drawTrackHeaders(
     ctx.fillRect(0, y + 8, 3, L.trackH - 16);
 
     // Track name
-    ctx.fillStyle = track.muted ? '#5A5A66' : '#C4C4D0';
+    ctx.fillStyle = track.muted || track.hidden ? '#5A5A66' : '#C4C4D0';
     ctx.font = `500 10px ${SANS}`;
     ctx.textBaseline = 'middle';
-    ctx.fillText(track.name, 12, y + L.trackH / 2 - 6, L.headerW - 40);
+    ctx.fillText(track.name, 12, y + L.trackH / 2 - 6, L.headerW - 72);
 
     // Kind label
     ctx.fillStyle = rgba(color, 0.8);
     ctx.font = `500 8px ${SANS}`;
     ctx.fillText(track.kind.toUpperCase(), 12, y + L.trackH / 2 + 8);
 
-    // Lock / mute indicators
-    let ix = L.headerW - 22;
-    if (track.locked) {
-      ctx.fillStyle = '#8D8D99';
-      ctx.font = `400 10px ${SANS}`;
-      ctx.fillText('🔒', ix, y + L.trackH / 2);
-      ix -= 16;
-    }
-    if (track.muted) {
-      ctx.fillStyle = '#8D8D99';
-      ctx.font = `400 9px ${SANS}`;
-      ctx.fillText('M', ix + 4, y + L.trackH / 2);
-    }
+    // WP-2.3: 轨道头直接可点击的 静音(M) / 锁定(L) / 隐藏(H) 控件（右对齐 3 个 18x18 命中盒）
+    const btnY = y + L.trackH / 2 - 9;
+    const drawHeaderBtn = (bx: number, label: string, active: boolean, activeColor: string) => {
+      ctx.fillStyle = active ? rgba(activeColor, 0.24) : 'rgba(255,255,255,0.04)';
+      roundRect(ctx, bx, btnY, 18, 18, 4);
+      ctx.fill();
+      ctx.strokeStyle = active ? rgba(activeColor, 0.7) : 'rgba(141,141,153,0.18)';
+      ctx.lineWidth = 1;
+      roundRect(ctx, bx + 0.5, btnY + 0.5, 17, 17, 4);
+      ctx.stroke();
+      ctx.fillStyle = active ? activeColor : '#6B6B78';
+      ctx.font = `600 9px ${MONO}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, bx + 9, btnY + 9.5);
+      ctx.textAlign = 'left';
+    };
+    drawHeaderBtn(L.headerW - 60, 'M', !!track.muted, '#EF4444');
+    drawHeaderBtn(L.headerW - 40, track.locked ? '🔒' : 'L', !!track.locked, '#F59E0B');
+    drawHeaderBtn(L.headerW - 20, track.hidden ? '✕' : '👁', !!track.hidden, '#94A3B8');
 
     // Bottom border
     ctx.strokeStyle = 'rgba(70,70,79,0.25)';
@@ -903,4 +925,53 @@ export function drawTimelineDiffOverlay(
   for (const clip of diff.removedClips) {
     drawOutline(clip, '#EF4444', 0.18, true, true);
   }
+}
+
+/** WP-2.3：右侧纵向滚动条（仅多轨溢出视口时绘制）。 */
+export function drawVerticalScrollbar(
+  ctx: CanvasRenderingContext2D,
+  L: TimelineLayout,
+  totalTracksH: number,
+  state: 'idle' | 'hover' | 'drag',
+) {
+  const g = vScrollbarGeom(L, totalTracksH);
+  if (g.maxY <= 0 || g.trackH <= 0) return;
+  ctx.fillStyle = 'rgba(14,16,26,0.75)';
+  ctx.fillRect(g.x, g.trackY, g.w, g.trackH);
+  const pad = 2;
+  ctx.fillStyle = state === 'drag'
+    ? 'rgba(110,155,255,0.95)'
+    : state === 'hover'
+      ? 'rgba(150,165,205,0.85)'
+      : 'rgba(125,135,165,0.55)';
+  roundRect(ctx, g.x + pad, g.thumbY + pad, g.w - pad * 2, Math.max(16, g.thumbH - pad * 2), 3);
+  ctx.fill();
+}
+
+/** WP-2.3：实时交互 HUD（Alt+修剪滚动编辑 / Alt+拖音频增益 dB·%）。 */
+export function drawInteractionHud(
+  ctx: CanvasRenderingContext2D,
+  L: TimelineLayout,
+  x: number,
+  y: number,
+  text: string,
+) {
+  if (!text) return;
+  ctx.save();
+  ctx.font = `600 10px ${MONO}`;
+  const w = ctx.measureText(text).width + 14;
+  const h = 20;
+  const bx = Math.max(L.headerW + 4, Math.min(L.width - w - 6, x + 10));
+  const by = Math.max(L.rulerH + 4, Math.min(L.height - L.scrollbarH - h - 4, y - h - 8));
+  ctx.fillStyle = 'rgba(14,16,26,0.92)';
+  roundRect(ctx, bx, by, w, h, 4);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(79,140,255,0.65)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, bx + 0.5, by + 0.5, w - 1, h - 1, 4);
+  ctx.stroke();
+  ctx.fillStyle = '#E5E7EB';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, bx + 7, by + h / 2);
+  ctx.restore();
 }

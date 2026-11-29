@@ -7,6 +7,7 @@ import { usePreviewStore } from '@/stores/previewStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useHistoryStore } from '@/stores/historyStore';
 import { useTimelineStore } from '@/stores/timelineStore';
+import { useClipboardStore } from '@/stores/clipboardStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -40,7 +41,15 @@ import { openCommandPalette } from '@/layouts/AppSidebar';
  */
 
 /** In-memory clip clipboard (shared with keyboard shortcuts). */
-export const clipClipboard: { clips: Clip[] } = { clips: [] };
+/** WP-2.3: 兼容代理，底层已收敛为响应式 useClipboardStore。 */
+export const clipClipboard: { clips: Clip[] } = {
+  get clips() {
+    return useClipboardStore.getState().clips;
+  },
+  set clips(v: Clip[]) {
+    useClipboardStore.getState().setClips(v);
+  },
+};
 
 /** 导入类操作错误归类：400 → 格式错误，422 → 数据校验失败，其他 → 后端不可达。 */
 export function extractImportError(err: unknown, actionLabel: string): string {

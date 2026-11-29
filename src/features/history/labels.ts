@@ -41,6 +41,17 @@ export const HISTORY_LABELS: Record<string, string> = {
   get 'edit-text'() { return i18nT('feat_history.k_6528fc46'); },
   get 'accept-agent'() { return i18nT('feat_history.k_db9e43d8'); },
   get 'merge-agent'() { return i18nT('feat_history.k_912e3494'); },
+  // WP-2.3 补齐缺失动作标签
+  get transform() { return i18nT('feat_history.transform'); },
+  get animation() { return i18nT('feat_history.animation'); },
+  get keyframe() { return i18nT('feat_history.keyframe'); },
+  get 'motion keyframe'() { return i18nT('feat_history.motionKeyframe'); },
+  get 'delete keyframe'() { return i18nT('feat_history.deleteKeyframe'); },
+  get 'restore version'() { return i18nT('feat_history.restoreVersion'); },
+  get 'track-state'() { return i18nT('feat_history.trackState'); },
+  get 'canvas-meta'() { return i18nT('feat_history.canvasMeta'); },
+  get markers() { return i18nT('feat_history.markers'); },
+  get 'toggle-enabled'() { return i18nT('feat_history.toggleEnabled'); },
 };
 
 /** 前缀规则（动态标签，如 `import edl` / `import fcpxml`） */

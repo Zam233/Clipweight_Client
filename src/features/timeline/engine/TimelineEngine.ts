@@ -16,13 +16,13 @@ import { normalizeClipKind } from '@/lib/utils';
 import { useHistoryStore } from '@/stores/historyStore';
 import {
   makeLayout, xToTime, yToTrackIndex, timeToX, trackToY,
-  makeDragState, scrollbarGeom, MIN_ZOOM, MAX_ZOOM, DEFAULT_ZOOM, TRIM_HANDLE_PX,
+  makeDragState, scrollbarGeom, vScrollbarGeom, MIN_ZOOM, MAX_ZOOM, DEFAULT_ZOOM, TRIM_HANDLE_PX,
   type TimelineLayout, type DragState, type Marker,
 } from './types';
 import {
   drawBackground, drawTrackLanes, drawRuler, drawTrackHeaders,
   drawClip, drawPlayhead, drawMarkers, drawMotionSpecMarkers, drawSnapGuide, drawMarquee, drawEmptyState,
-  drawHorizontalScrollbar, drawTimelineDiffOverlay,
+  drawHorizontalScrollbar, drawVerticalScrollbar, drawInteractionHud, drawTimelineDiffOverlay,
 } from './renderers';
 import { collectSnapTargets, applySnap } from './snap';
 import { clamp } from '@/lib/utils';
@@ -46,8 +46,12 @@ export class TimelineEngine {
   private hoveredClipId: string | null = null;
   private hoveredTrackId: string | null = null;
   private scrollbarHover = false;
+  private vScrollbarHover = false;
+  private manualScrollUntil = 0;
   private lastClickTime = 0;
   private lastClickX = 0;
+  private lastHeaderClickTime = 0;
+  private lastHeaderTrackId = '';
   markers: Marker[] = [];
   motionSpecMarkers: MotionSpecMarker[] = [];
   /** M14: 范围工具点击回调（面板接线：两击设置 In/Out 区间） */
@@ -56,6 +60,8 @@ export class TimelineEngine {
   onMarkersChange: ((markers: Marker[]) => void) | null = null;
   /** M8: 双击已有标记触发重命名（面板接线弹出命名输入框） */
   onMarkerRename: ((time: number) => void) | null = null;
+  /** WP-2.3: 双击轨道头轨名触发重命名 */
+  onTrackRename: ((trackId: string, name: string) => void) | null = null;
   onMotionSpecMarkerClick: ((marker: MotionSpecMarker) => void) | null = null;
   onMotionSpecMarkerDrag: ((marker: MotionSpecMarker, time: number) => void) | null = null;
   private motionDrag: MotionSpecMarker | null = null;
@@ -164,10 +170,23 @@ export class TimelineEngine {
   // ── store subscriptions ──────────────────────────────
   private bindStoreSubscriptions() {
     const mark = () => this.requestRender();
-    this.unsubscribers.push(useTimelineStore.subscribe(mark));
-    this.unsubscribers.push(useSelectionStore.subscribe(mark));
-    this.unsubscribers.push(usePreviewStore.subscribe(mark));
-    this.unsubscribers.push(useSettingsStore.subscribe(mark));
+    this.unsubscribers.push(useTimelineStore.subscribe((s, prev) => {
+      if (s.timeline !== prev.timeline) mark();
+    }));
+    this.unsubscribers.push(useSelectionStore.subscribe((s, prev) => {
+      if (s.selectedClipIds !== prev.selectedClipIds || s.selectedTrackId !== prev.selectedTrackId || s.toolMode !== prev.toolMode) mark();
+    }));
+    this.unsubscribers.push(usePreviewStore.subscribe((s, prev) => {
+      if (s.currentTimeSec !== prev.currentTimeSec || s.loopRegion !== prev.loopRegion) {
+        if (s.isPlaying && Date.now() > this.manualScrollUntil) {
+          this.scrollToPlayhead(s.currentTimeSec);
+        }
+        mark();
+      }
+    }));
+    this.unsubscribers.push(useSettingsStore.subscribe((s, prev) => {
+      if (s.showFramesInRuler !== prev.showFramesInRuler || s.snapEnabled !== prev.snapEnabled || s.snapToGrid !== prev.snapToGrid) mark();
+    }));
     this.unsubscribers.push(useAgentStore.subscribe((s, prev) => {
       if (s.agentTimeline !== prev.agentTimeline) mark();
     }));
@@ -328,9 +347,30 @@ export class TimelineEngine {
       }
     }
 
-    // Horizontal scrollbar — drawn last so it sits on top
+    // WP-2.3: 滚动修剪与音频增益实时 HUD
+    if (this.drag.mode === 'gain' && this.drag.gainClipId) {
+      const gClip = useTimelineStore.getState().getClip(this.drag.gainClipId);
+      if (gClip) {
+        const pct = Math.round(gClip.volume * 100);
+        const db = gClip.volume > 0.001 ? `${(20 * Math.log10(gClip.volume)).toFixed(1)} dB` : '-∞ dB';
+        drawInteractionHud(ctx, L, this.lastMouse.x, this.lastMouse.y, `${db} · ${pct}%`);
+      }
+    } else if ((this.drag.mode === 'trim-start' || this.drag.mode === 'trim-end') && this.drag.trimOrig && this.altKeyHeld) {
+      const ghost = this.computeTrimGhost();
+      if (ghost) {
+        const delta = this.drag.mode === 'trim-start'
+          ? ghost.start_sec - this.drag.trimOrig.start_sec
+          : ghost.duration_sec - this.drag.trimOrig.duration_sec;
+        const sign = delta >= 0 ? '+' : '';
+        drawInteractionHud(ctx, L, this.lastMouse.x, this.lastMouse.y, `Rolling · ${sign}${delta.toFixed(2)}s`);
+      }
+    }
+
+    // Horizontal & vertical scrollbars — drawn last so they sit on top
     const sbState = this.drag.mode === 'scrollbar' ? 'drag' : this.scrollbarHover ? 'hover' : 'idle';
     drawHorizontalScrollbar(ctx, L, timeline.duration_sec * L.zoom, sbState);
+    const vsbState = this.drag.mode === 'vscrollbar' ? 'drag' : this.vScrollbarHover ? 'hover' : 'idle';
+    drawVerticalScrollbar(ctx, L, tracks.length * L.trackH, vsbState);
   }
 
   // ── pointer interactions ─────────────────────────────
@@ -388,11 +428,52 @@ export class TimelineEngine {
       return;
     }
 
-    // Header → select track
+    // Header → direct M/L/H toggle buttons, double-click rename, or select track (WP-2.3)
     if (x < L.headerW) {
       const tIdx = yToTrackIndex(y, L);
       if (tIdx >= 0 && tIdx < timeline.tracks.length) {
-        selection.selectTrack(timeline.tracks[tIdx].id);
+        const tr = timeline.tracks[tIdx];
+        const rowY = trackToY(tIdx, L);
+        const btnY = rowY + L.trackH / 2 - 9;
+        const inBtnY = y >= btnY && y <= btnY + 18;
+        if (inBtnY && x >= L.headerW - 60 && x <= L.headerW - 42) {
+          useHistoryStore.getState().pushState(timeline, 'track-state');
+          useTimelineStore.getState().toggleTrackMute(tr.id);
+          return;
+        }
+        if (inBtnY && x >= L.headerW - 40 && x <= L.headerW - 22) {
+          useHistoryStore.getState().pushState(timeline, 'track-state');
+          useTimelineStore.getState().toggleTrackLock(tr.id);
+          return;
+        }
+        if (inBtnY && x >= L.headerW - 20 && x <= L.headerW - 2) {
+          useHistoryStore.getState().pushState(timeline, 'track-state');
+          useTimelineStore.getState().toggleTrackHidden(tr.id);
+          return;
+        }
+        selection.selectTrack(tr.id);
+        const now = performance.now();
+        if (now - this.lastHeaderClickTime < 400 && this.lastHeaderTrackId === tr.id) {
+          this.onTrackRename?.(tr.id, tr.name);
+          this.lastHeaderClickTime = 0;
+        } else {
+          this.lastHeaderClickTime = now;
+          this.lastHeaderTrackId = tr.id;
+        }
+      }
+      return;
+    }
+
+    // Vertical scrollbar → drag to scroll tracks (WP-2.3)
+    const vg = vScrollbarGeom(L, timeline.tracks.length * L.trackH);
+    if (vg.maxY > 0 && x >= vg.x && y >= vg.trackY && y < vg.trackY + vg.trackH) {
+      this.drag.mode = 'vscrollbar';
+      this.manualScrollUntil = Date.now() + 2500;
+      if (y >= vg.thumbY && y <= vg.thumbY + vg.thumbH) {
+        this.drag.scrollbarGrabOffset = y - vg.thumbY;
+      } else {
+        this.drag.scrollbarGrabOffset = vg.thumbH / 2;
+        this.applyVScrollbarScroll(y);
       }
       return;
     }
@@ -561,7 +642,14 @@ export class TimelineEngine {
       }
       case 'scrollbar': {
         this.canvas.style.cursor = 'grabbing';
+        this.manualScrollUntil = Date.now() + 2500;
         this.applyScrollbarScroll(x);
+        break;
+      }
+      case 'vscrollbar': {
+        this.canvas.style.cursor = 'grabbing';
+        this.manualScrollUntil = Date.now() + 2500;
+        this.applyVScrollbarScroll(y);
         break;
       }
       case 'marquee': {
@@ -926,6 +1014,17 @@ export class TimelineEngine {
   private updateCursor(x: number, y: number) {
     const L = this.layout();
     // Scrollbar hover → brighten thumb + grab cursor
+    const tlH = useTimelineStore.getState().timeline.tracks.length * L.trackH;
+    const vg = vScrollbarGeom(L, tlH);
+    const inVScroll = vg.maxY > 0 && x >= vg.x && y >= vg.trackY && y < vg.trackY + vg.trackH;
+    if (inVScroll !== this.vScrollbarHover) {
+      this.vScrollbarHover = inVScroll;
+      this.requestRender();
+    }
+    if (inVScroll) {
+      this.canvas.style.cursor = 'grab';
+      return;
+    }
     const inScrollbar = y >= L.height - L.scrollbarH && x >= L.headerW && this.hScrollbar().maxX > 0;
     if (inScrollbar !== this.scrollbarHover) {
       this.scrollbarHover = inScrollbar;
@@ -983,6 +1082,7 @@ export class TimelineEngine {
       if (e.deltaX) this.scrollX = Math.max(0, this.scrollX + e.deltaX);
       if (e.deltaY) this.scrollY = Math.max(0, this.scrollY + e.deltaY);
     }
+    this.manualScrollUntil = Date.now() + 2500;
     this.clampScroll();
     this.requestRender();
   };
@@ -1010,6 +1110,18 @@ export class TimelineEngine {
     if (free <= 0 || g.maxX <= 0) return;
     const thumbX = mouseX - this.drag.scrollbarGrabOffset - g.trackX;
     this.scrollX = clamp((thumbX / free) * g.maxX, 0, g.maxX);
+    this.clampScroll();
+    this.requestRender();
+  }
+
+  private applyVScrollbarScroll(mouseY: number) {
+    const L = this.layout();
+    const totalH = useTimelineStore.getState().timeline.tracks.length * L.trackH;
+    const g = vScrollbarGeom(L, totalH);
+    const free = g.trackH - g.thumbH;
+    if (free <= 0 || g.maxY <= 0) return;
+    const thumbY = mouseY - this.drag.scrollbarGrabOffset - g.trackY;
+    this.scrollY = clamp((thumbY / free) * g.maxY, 0, g.maxY);
     this.clampScroll();
     this.requestRender();
   }
@@ -1248,12 +1360,12 @@ export class TimelineEngine {
     this.requestRender();
   }
 
-  scrollToPlayhead() {
+  scrollToPlayhead(explicitT?: number) {
     const L = this.layout();
-    const t = usePreviewStore.getState().currentTimeSec;
+    const t = explicitT ?? usePreviewStore.getState().currentTimeSec;
     const x = timeToX(t, L);
-    if (x < L.headerW || x > L.width) {
-      this.scrollX = Math.max(0, t * this.zoom - (L.width - L.headerW) / 3);
+    if (x < L.headerW || x > L.width - 24) {
+      this.scrollX = Math.max(0, t * this.zoom - (L.width - L.headerW) * 0.2);
       this.clampScroll();
       this.requestRender();
     }

@@ -1,14 +1,12 @@
 /**
  * KeybindingEngine — a centralized shortcut system.
  *
- * Bindings declare a combo string ("ctrl+z", "space", "shift+delete", "s"),
- * a human-readable label (for the cheat sheet), and an optional `when`
- * guard. The engine normalizes keydown events and dispatches to handlers.
- *
- * C4: 支持快捷键自定义 — 匹配时通过 keybindingStore 解析「生效 combo」
- * （用户覆盖优先，否则用注册时的默认 combo）。
+ * WP-2.3 升级：
+ * - 统一走 `normalizeCombo`；
+ * - 修复 `Shift+[` / `Shift+]`（匹配浏览器上报的 `{`/`}` 与 `BracketLeft`/`BracketRight`）；
+ * - 支持 `allowRepeat?: boolean`（步进/缩放/微调允许长按连续触发，其余默认防连击）。
  */
-import { useKeybindingStore } from './keybindingStore';
+import { normalizeCombo, useKeybindingStore } from './keybindingStore';
 import { DEFAULT_KEYBINDINGS, type KeybindingMeta } from './defaultBindings';
 
 export interface KeyBinding {
@@ -20,21 +18,27 @@ export interface KeyBinding {
   handler: () => void;
   /** Optional guard — binding only fires when this returns true */
   when?: () => boolean;
+  /** WP-2.3: 是否允许长按重复触发（默认 false；步进/缩放/微调开放为 true） */
+  allowRepeat?: boolean;
 }
 
 /** Parse a combo string into a normalized matcher. */
 function parseCombo(combo: string) {
-  const parts = combo.toLowerCase().split('+').map((p) => p.trim());
+  const norm = normalizeCombo(combo);
+  const parts = norm.split('+').filter(Boolean);
   return {
-    ctrl: parts.includes('ctrl') || parts.includes('mod') || parts.includes('meta'),
+    ctrl: parts.includes('ctrl'),
     shift: parts.includes('shift'),
     alt: parts.includes('alt'),
-    key: parts.filter((p) => !['ctrl', 'mod', 'meta', 'shift', 'alt'].includes(p))[0] ?? '',
+    key: parts.filter((p) => !['ctrl', 'shift', 'alt'].includes(p))[0] ?? '',
   };
 }
 
-/** Normalize a KeyboardEvent key name to match combo keys. */
-function normalizeKey(e: KeyboardEvent): string {
+/** Normalize a KeyboardEvent key name to match combo keys (fixes Shift+[ -> { and Shift+] -> }). */
+export function normalizeKey(e: KeyboardEvent): string {
+  // Shift+[ / Shift+] 在美式键盘上 e.key 为 '{' / '}'，统一归一为 '[' / ']' 以便匹配 shift+[ / shift+]
+  if (e.code === 'BracketLeft' || e.key === '{') return '[';
+  if (e.code === 'BracketRight' || e.key === '}') return ']';
   const k = e.key.toLowerCase();
   const map: Record<string, string> = {
     ' ': 'space', spacebar: 'space',
@@ -45,14 +49,15 @@ function normalizeKey(e: KeyboardEvent): string {
 }
 
 function isTypingTarget(e: KeyboardEvent): boolean {
-  const el = e.target as HTMLElement;
+  const el = e.target as HTMLElement | null;
+  if (!el) return false;
   const tag = el.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
-/** Interactive controls (buttons/links) — single-key shortcuts should not fire while focused. */
 function isInteractiveControl(e: KeyboardEvent): boolean {
-  const el = e.target as HTMLElement;
+  const el = e.target as HTMLElement | null;
+  if (!el) return false;
   const tag = el.tagName;
   return tag === 'BUTTON' || tag === 'A';
 }
@@ -60,9 +65,7 @@ function isInteractiveControl(e: KeyboardEvent): boolean {
 export class KeybindingEngine {
   private bindings: KeyBinding[] = [];
   private attached = false;
-  /** P2-45: 只读模式（<768px 窄屏）——编辑类快捷键整体停用 */
   private readOnly = false;
-  /** P2-19: 模态打开计数——弹层存在时单键快捷键不触发 */
   private modalDepth = 0;
 
   setReadOnly(flag: boolean): void {
@@ -87,20 +90,14 @@ export class KeybindingEngine {
     this.bindings = this.bindings.filter((b) => b.id !== id);
   }
 
-  /** 生效 combo：用户覆盖（C4）优先，否则注册默认值。 */
   effectiveCombo(binding: Pick<KeyBinding, 'id' | 'combo'>): string {
     return useKeybindingStore.getState().getCombo(binding.id, binding.combo);
   }
 
-  /** All registered bindings (for the cheat sheet). */
   list(): KeyBinding[] {
     return [...this.bindings];
   }
 
-  /**
-   * 合并默认快捷键元数据表与当前运行时动态注册项（含插件快捷键）：
-   * 设置页冷启动未打开编辑器时也能浏览、搜索与自定义全部快捷键。
-   */
   listAllWithDefaults(): KeybindingMeta[] {
     const map = new Map<string, KeybindingMeta>();
     for (const item of DEFAULT_KEYBINDINGS) {
@@ -118,11 +115,8 @@ export class KeybindingEngine {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
-    // Don't hijack typing in form fields (unless combo uses a modifier)
     const combo = this.match(e);
     if (!combo) return;
-    // P2-45 & WP-0.1: 只读模式（<768px）放行播放/导航/复制/速查表等非编辑动作；
-    // 粘贴/删除/撤销/分割等修改时间线的动作保持停用。
     if (this.readOnly) {
       const key = normalizeKey(e);
       const noMod = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
@@ -131,29 +125,21 @@ export class KeybindingEngine {
       const safeCtrl = ctrlOnly && ['c', '/'].includes(key);
       if (!safePlayback && !safeCtrl) return;
     }
-    // P2-19: 模态打开时单键快捷键不触发（与其交互冲突）
     if (this.modalDepth > 0 && !(e.ctrlKey || e.metaKey || e.altKey)) return;
     const hasModifier = e.ctrlKey || e.metaKey || e.altKey;
     if (isTypingTarget(e) && !hasModifier) return;
-    // In text inputs, let native browser shortcuts (cut/copy/paste/undo/redo/save) pass through
     if (isTypingTarget(e) && hasModifier) {
       const rawKey = normalizeKey(e);
       const inUndoScope = !!(e.target as HTMLElement).closest?.('[data-app-undo]');
-      if ((e.ctrlKey || e.metaKey) && ['z', 'c', 'v', 'x', 'a', 's'].includes(rawKey)) {
-        // 属性面板里的 Ctrl/Cmd+Z 必须撤销应用时间线，而不是只撤销输入框文字；
-        // 文本内容编辑（textarea）仍交给浏览器原生撤销。
-        if (inUndoScope && rawKey === 'z') {
+      if ((e.ctrlKey || e.metaKey) && ['z', 'y', 'c', 'v', 'x', 'a', 's'].includes(rawKey)) {
+        if (inUndoScope && (rawKey === 'z' || rawKey === 'y')) {
           // fall through to app binding
         } else {
           return;
         }
       }
     }
-    // 轮73：输入中 Alt 组合一律不触发（Alt+S 切换吸附、Alt+←/→ slip、Ctrl+Alt+←/→ slide）
-    // ——此前只拦「无修饰键」组合，导致在聊天输入框里按 Alt+S 会切换吸附并 preventDefault
     if (isTypingTarget(e) && e.altKey) return;
-    // Don't fire single-key shortcuts while a button/link is focused (Space would re-click it),
-    // but keep modifier combos (Ctrl/Cmd/Alt) working — e.g. Ctrl+S with a button focused.
     if (isInteractiveControl(e) && !hasModifier) return;
 
     const binding = this.bindings.find((b) => {
@@ -167,8 +153,7 @@ export class KeybindingEngine {
     });
 
     if (binding) {
-      // 长按不重复触发（避免 Space 反复播放/暂停、s 重复切分、历史栈被刷屏）
-      if (e.repeat) return;
+      if (e.repeat && !binding.allowRepeat) return;
       e.preventDefault();
       e.stopPropagation();
       binding.handler();
@@ -192,5 +177,4 @@ export class KeybindingEngine {
   }
 }
 
-/** Singleton engine for the app. */
 export const keybindingEngine = new KeybindingEngine();

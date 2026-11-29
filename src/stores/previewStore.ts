@@ -117,8 +117,22 @@ export const usePreviewStore = create<PreviewState>((set, get) => ({
         : state.durationSec,
     })),
   toggleLoop: () => set((state) => ({ isLooping: !state.isLooping })),
-  shuttleReverse: () => set({ isPlaying: true, shuttleSpeed: -1 }),
-  shuttleForward: () => set({ isPlaying: true, shuttleSpeed: 1 }),
+  shuttleReverse: () =>
+    set((state) => {
+      // WP-2.3：多档 J/K/L 倒放变速（-1× → -2× → -4× → -8×）
+      const next = state.isPlaying && state.shuttleSpeed < 0
+        ? Math.max(-8, state.shuttleSpeed * 2)
+        : -1;
+      return { isPlaying: true, shuttleSpeed: next };
+    }),
+  shuttleForward: () =>
+    set((state) => {
+      // WP-2.3：多档 J/K/L 快进变速（+1× → +2× → +4× → +8×）
+      const next = state.isPlaying && state.shuttleSpeed > 0
+        ? Math.min(8, state.shuttleSpeed * 2)
+        : 1;
+      return { isPlaying: true, shuttleSpeed: next };
+    }),
   shuttleStop: () => set({ isPlaying: false, shuttleSpeed: 0 }),
   setMarkerIn: () => {
     const { currentTimeSec, loopRegion, durationSec } = get();

@@ -1833,7 +1833,17 @@
     "k_f79885c2": "{{v0}} 秒前",
     "k_7de43be8": "{{v0}} 分钟前",
     "k_8ae6f191": "{{v0}} 小时前",
-    "k_7eb3aff4": "{{v0}} 天前"
+    "k_7eb3aff4": "{{v0}} 天前",
+    "transform": "调整变换",
+    "animation": "应用动画",
+    "keyframe": "编辑关键帧",
+    "motionKeyframe": "调整动效关键帧",
+    "deleteKeyframe": "删除关键帧",
+    "restoreVersion": "恢复版本快照",
+    "trackState": "调整轨道状态",
+    "canvasMeta": "修改画布设置",
+    "markers": "编辑标记",
+    "toggleEnabled": "切换片段启用"
   },
   "feat_keyboard": {
     "k_bb62f17a": "不是合法 JSON",
@@ -2339,7 +2349,9 @@
     "k_cd1bbb12": "网格",
     "k_e188ebca": "起点",
     "k_c4f662a5": "轨道已锁定，无法投放素材（请先解锁）",
-    "k_3360eefe": "隐藏轨不可作为投放目标"
+    "k_3360eefe": "隐藏轨不可作为投放目标",
+    "toggleClipEnabled": "启用 / 禁用片段",
+    "renameTrack": "重命名轨道"
   },
   "feat_workspace": {
     "k_4da4ce72": "索引失败",
@@ -3395,7 +3407,8 @@
     "ungroupClips": "解组 (Ctrl+Shift+G)",
     "moveClipUp": "上移轨道",
     "moveClipDown": "下移轨道",
-    "addKeyframe": "在播放头添加关键帧"
+    "addKeyframe": "在播放头添加关键帧",
+    "redoAlt": "重做 (Ctrl+Y)"
   },
   "httpError": {
     "s400": "请求参数不合法",
