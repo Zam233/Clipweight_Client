@@ -25,7 +25,12 @@
     "backWorkspace": "Back to Workspace",
     "viewAll": "View All",
     "searchPlaceholder": "Search…",
-    "noResults": "No matching results"
+    "noResults": "No matching results",
+    "invalidJson": "Invalid JSON: {{v0}}",
+    "expectedJsonObject": "Please enter a JSON object (e.g. {})",
+    "expectedJsonArray": "Please enter a JSON array (e.g. [])",
+    "showSecret": "Show secret",
+    "hideSecret": "Hide secret"
   },
   "nav": {
     "startCreate": "New Production",
@@ -746,7 +751,10 @@
     "k_20feecea": "Validate",
     "k_6644f061": "Saving…",
     "k_be017f78": "Save Spec",
-    "k_dfeb31df": "Cannot reach backend type service"
+    "k_dfeb31df": "Cannot reach backend type service",
+    "configSaved": "Configuration saved",
+    "configReset": "Restored default configuration",
+    "clearErrorsFailed": "Failed to clear plugin errors"
   },
   "commonExtra": {
     "k_76fcd732": "Plugins",
@@ -2939,7 +2947,10 @@
     "k_e9134bb3": "This control type is not supported in this frontend version; shown as placeholder.",
     "k_62a76b64": "Installation did not start",
     "k_1250e49d": "Plugin shortcut failed: {{v0}} — {{v1}}",
-    "k_2aba4d3f": "Unable to load plugin UI"
+    "k_2aba4d3f": "Unable to load plugin UI",
+    "emptyOptionSource": " (source {{v0}} is empty)",
+    "chooseFile": "Choose file",
+    "clearSelectedFile": "Clear selected file"
   },
   "feat_sessionTimeline": {
     "k_d162da4e": "Internal",

@@ -3,11 +3,11 @@ import { t as i18nT } from '@/i18n';
 import { Link, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import {
-  Activity, ArrowUpRight, Captions, ChevronDown, Film, Puzzle, Search,
-  SlidersHorizontal, Sparkles, Type, Wrench, X,
+  ArrowUpRight, ChevronDown, Puzzle, Search, X,
 } from 'lucide-react';
 import { usePluginSlots } from '@/features/plugins/usePluginSlots';
 import { safePluginPath, usableContributions } from '@/features/plugins/slots';
+import { resolveSlotIcon } from '@/features/plugins/SlotIcon';
 import {
   SETTINGS_GROUPS,
   SETTINGS_NAV_ITEMS,
@@ -27,10 +27,6 @@ import { asText } from '@/lib/render';
  * 旧 `ConsoleShell` 检测到此上下文后自动透传 `children`，避免双层外壳与重复轮询。
  */
 export const InsideSettingsLayoutContext = createContext(false);
-
-const PLUGIN_NAV_ICONS: Record<string, typeof Puzzle> = {
-  Activity, Wrench, SlidersHorizontal, Puzzle, Sparkles, Type, Film, Captions,
-};
 
 function SettingsContentSkeleton() {
   useTranslation();
@@ -213,11 +209,11 @@ export function SettingsLayout() {
           {filteredPluginNav.map((c) => {
             const to = safePluginPath((c.payload as { to?: unknown } | undefined)?.to);
             if (!to) return null;
-            const Icon = PLUGIN_NAV_ICONS[c.icon ?? ''] ?? Puzzle;
+            const Icon = resolveSlotIcon(c.icon, Puzzle);
             const active = location.pathname === to;
             return (
               <Link
-                key={c.id}
+                key={`${c.owner ?? ''}:${c.id}`}
                 to={to as never}
                 preload="intent"
                 onClick={() => setMobileNavOpen(false)}

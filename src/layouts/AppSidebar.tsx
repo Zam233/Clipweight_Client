@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { usePluginSlots } from '@/features/plugins/usePluginSlots';
 import { safePluginPath, usableContributions } from '@/features/plugins/slots';
+import { resolveSlotIcon } from '@/features/plugins/SlotIcon';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useCreationDraftStore } from '@/stores/creationDraftStore';
@@ -235,9 +236,9 @@ export function AppSidebar({ autoCompact = false, drawerMode = false, onNavigate
             if (!to) return null;
             return (
               <SidebarLink
-                key={c.id}
+                key={`${c.owner ?? ''}:${c.id}`}
                 to={to}
-                icon={Puzzle}
+                icon={resolveSlotIcon(c.icon, Puzzle)}
                 label={asText(c.title)}
                 active={isActive(to)}
                 collapsed={collapsed}

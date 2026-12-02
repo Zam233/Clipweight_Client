@@ -1,3 +1,4 @@
+import { asText } from '@/lib/render';
 import type { PluginHealthItem } from '@/services/api/project';
 
 /** 插件列表项（UI 形态）——由 `/api/plugin/list` + `/api/plugin/discover` + `/api/plugin/health` 合并。 */
@@ -23,32 +24,40 @@ export interface PluginItem {
  *
  * 兼容两种形态：新格式 `{manifest:{...}, enabled}` 与旧格式直接把 manifest 摊平。
  * 抽到独立文件是因为首页与插件管理页都要用——两份 normalize 必然漂移。
+ * 全部展示文本统一过 `asText()`，避免脏对象变成 `[object Object]`（P12）。
  */
 export function normalizePluginList(data: unknown): PluginItem[] {
   if (!Array.isArray(data)) return [];
   return data.map((d) => {
-    const o = d as Record<string, unknown>;
-    const m = (o.manifest ?? o) as Record<string, unknown>;
+    const o = (d && typeof d === 'object' ? d : {}) as Record<string, unknown>;
+    const m = ((o.manifest && typeof o.manifest === 'object' ? o.manifest : o) ?? {}) as Record<string, unknown>;
+    const id = asText(m.id ?? o.id).trim();
+    const name = asText(m.name ?? o.name ?? id).trim() || id;
+    const desc = asText(m.description ?? o.description).trim();
+    const version = asText(m.version ?? o.version).trim();
+    const kind = asText(m.kind ?? o.kind).trim();
+    const hasUiRaw = o.has_ui ?? m.has_ui;
     return {
-      id: String(m.id ?? o.id ?? ''),
-      name: String(m.name ?? o.name ?? m.id ?? ''),
-      description: m.description ? String(m.description) : undefined,
-      version: m.version ? String(m.version) : undefined,
-      kind: m.kind ? String(m.kind) : undefined,
+      id,
+      name,
+      description: desc || undefined,
+      version: version || undefined,
+      kind: kind || undefined,
       loaded: Boolean(o.enabled ?? o.loaded ?? true),
-      agents: Array.isArray(o.agents) ? o.agents.map(String) : undefined,
+      has_ui: typeof hasUiRaw === 'boolean' ? hasUiRaw : undefined,
+      agents: Array.isArray(o.agents) ? o.agents.map((a) => asText(a)).filter(Boolean) : undefined,
       // B2：已注册贡献与「声明未注册」——让「已加载但零能力」可见
       contributions: Array.isArray(o.contributions)
         ? (o.contributions as Array<Record<string, unknown>>).map((c) => ({
-          kind: String(c.kind ?? ''),
-          id: String(c.id ?? ''),
+          kind: asText(c?.kind),
+          id: asText(c?.id),
         }))
         : undefined,
       declaredOnly: Array.isArray(o.declared_only)
-        ? (o.declared_only as unknown[]).map(String)
+        ? (o.declared_only as unknown[]).map((x) => asText(x)).filter(Boolean)
         : undefined,
     };
-  }).filter((p) => p.id);
+  }).filter((p) => Boolean(p.id));
 }
 
 /** 把健康聚合的结果挂到对应插件上（按 plugin_id 对齐，找不到就留空）。 */

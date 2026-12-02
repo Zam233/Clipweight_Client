@@ -25,7 +25,12 @@
     "backWorkspace": "返回工作台",
     "viewAll": "查看全部",
     "searchPlaceholder": "搜索…",
-    "noResults": "没有匹配项"
+    "noResults": "没有匹配项",
+    "invalidJson": "JSON 格式无效：{{v0}}",
+    "expectedJsonObject": "请输入 JSON 对象（例如 {}）",
+    "expectedJsonArray": "请输入 JSON 数组（例如 []）",
+    "showSecret": "显示密钥",
+    "hideSecret": "隐藏密钥"
   },
   "nav": {
     "startCreate": "开始创作",
@@ -746,7 +751,10 @@
     "k_20feecea": "校验",
     "k_6644f061": "保存中…",
     "k_be017f78": "保存规范",
-    "k_dfeb31df": "无法连接后端类型服务"
+    "k_dfeb31df": "无法连接后端类型服务",
+    "configSaved": "配置已保存",
+    "configReset": "已恢复默认配置",
+    "clearErrorsFailed": "清空插件错误失败"
   },
   "commonExtra": {
     "k_76fcd732": "插件",
@@ -2939,7 +2947,10 @@
     "k_e9134bb3": "此控件类型暂不支持（本版本前端未实现），已在插件 UI 中占位。",
     "k_62a76b64": "安装未启动",
     "k_1250e49d": "插件快捷键执行失败：{{v0}} — {{v1}}",
-    "k_2aba4d3f": "无法加载插件界面"
+    "k_2aba4d3f": "无法加载插件界面",
+    "emptyOptionSource": "（数据源 {{v0}} 为空）",
+    "chooseFile": "选择文件",
+    "clearSelectedFile": "清除已选文件"
   },
   "feat_sessionTimeline": {
     "k_d162da4e": "内部",

@@ -82,8 +82,9 @@ export function EditorLayout() {
     clipKind: firstSelectedClip?.kind,
     playing: isPlaying,
   };
+  // P19：与 Slot.tsx 保持同一 bundle 判定（bundle === true 且必须具备 owner），避免空面板占位
   const withContent = (c: (typeof leftPanelContribs)[number]) =>
-    Boolean(c.layout || c.payload?.bundle);
+    Boolean(c.layout || ((c.payload as { bundle?: unknown } | undefined)?.bundle === true && c.owner));
   const leftItems = usableContributions(leftPanelContribs, panelContext, withContent);
   const bottomItems = usableContributions(bottomPanelContribs, panelContext, withContent);
   const rightItems = usableContributions(rightPanelContribs, panelContext, withContent);

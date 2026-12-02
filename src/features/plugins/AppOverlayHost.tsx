@@ -7,15 +7,18 @@
  * （probe 端点 / install 端点 / 文案），这里就能画出「缺失提示 + 一键安装」，
  * 且同一套代码对 ffmpeg、模型权重、任何可选二进制一视同仁。
  *
- * 关闭策略：`稍后再说` 只写 sessionStorage（本次会话不再自动弹），
- * 导出页等页面内的内联入口仍然保留，用户随时能装。
+ * P12 / P17：
+ * - 所有来自插件的 copy / state 文案统一过 `asText()`；
+ * - 稳定 memo 化 `payload` 避免重渲染触发重复 probe；
+ * - FIFO 队列保证同一时刻只弹一个全局浮层，关闭后再展示下一个。
  */
-import { useEffect, useId, useRef } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { asText } from '@/lib/render';
 import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 
 import { usePluginSlots } from './usePluginSlots';
@@ -63,6 +66,9 @@ export function InstallableDependencyDialog({ gate, contributionId, className }:
     'fixed inset-0 z-[60] flex items-center justify-center bg-black/50',
     className,
   );
+  const safeId = asText(contributionId);
+  const safeVersion = asText(state.version);
+  const safeMessage = asText(state.message);
 
   if (showSuccess) {
     return (
@@ -70,20 +76,21 @@ export function InstallableDependencyDialog({ gate, contributionId, className }:
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        data-contribution={contributionId}
+        data-contribution={safeId}
         className={dialogClass}
       >
         <div className="w-[560px] max-w-[92vw] rounded-cw-md border border-outline-variant/40 bg-surface-container p-4 space-y-3">
           <h2 id={titleId} className="text-body-sm font-semibold text-on-surface">
-            {copy.successTitle ?? i18nT('feat_plugins.k_79a649b3')}
+            {copy.successTitle ? asText(copy.successTitle) : i18nT('feat_plugins.k_79a649b3')}
           </h2>
           <p className="text-caption text-on-surface-variant">
-            {copy.successBody ?? i18nT('feat_plugins.k_f0755822')}
-            {state.version ? i18nT('feat_plugins.k_9e4ce2d9', { v0: state.version }) : ''}
+            {copy.successBody ? asText(copy.successBody) : i18nT('feat_plugins.k_f0755822')}
+            {safeVersion ? i18nT('feat_plugins.k_9e4ce2d9', { v0: safeVersion }) : ''}
           </p>
           <footer className="flex justify-end">
             <Button size="sm" onClick={dismissSuccess} autoFocus>
-              {i18nT('feat_plugins.k_cb63c62e')} </Button>
+              {i18nT('feat_plugins.k_cb63c62e')}
+            </Button>
           </footer>
         </div>
       </div>
@@ -96,48 +103,53 @@ export function InstallableDependencyDialog({ gate, contributionId, className }:
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descId}
-      data-contribution={contributionId}
+      data-contribution={safeId}
       className={dialogClass}
     >
       <div className="w-[600px] max-w-[92vw] rounded-cw-md border border-outline-variant/40 bg-surface-container p-4 space-y-3">
         <h2 id={titleId} className="text-body-sm font-semibold text-on-surface">
-          {copy.title ?? i18nT('feat_plugins.k_c388da16', { v0: contributionId })}
+          {copy.title ? asText(copy.title) : i18nT('feat_plugins.k_c388da16', { v0: safeId })}
         </h2>
 
         <div id={descId} className="space-y-2 text-caption text-on-surface-variant">
-          {copy.why && <p>{copy.why}</p>}
-          {copy.benefit && <p>{copy.benefit}</p>}
+          {copy.why && <p>{asText(copy.why)}</p>}
+          {copy.benefit && <p>{asText(copy.benefit)}</p>}
         </div>
 
         {state.installing && (
           <p className="text-caption text-primary">
-            {i18nT('feat_plugins.k_2d23c034')} {state.waitedSec}{i18nT('feat_plugins.k_0a1886ef')} </p>
+            {i18nT('feat_plugins.k_2d23c034')} {state.waitedSec}{i18nT('feat_plugins.k_0a1886ef')}
+          </p>
         )}
 
         {!state.installing && state.failed && (
           <p className="text-caption text-error">
-            {i18nT('feat_plugins.k_0b16527f')}{state.message || i18nT('feat_plugins.k_1a3f23c8')}{i18nT('feat_plugins.k_9111e2d3')} </p>
+            {i18nT('feat_plugins.k_0b16527f')}{safeMessage || i18nT('feat_plugins.k_1a3f23c8')}{i18nT('feat_plugins.k_9111e2d3')}
+          </p>
         )}
 
         {!state.installing && state.cancelled && (
           <p className="text-caption text-on-surface-variant">
-            {i18nT('feat_plugins.k_71d2c30a')} </p>
+            {i18nT('feat_plugins.k_71d2c30a')}
+          </p>
         )}
 
-        {!state.installing && !state.failed && state.message && (
-          <p className="text-caption text-on-surface-variant">{i18nT('feat_plugins.k_57a820ea')}{state.message}</p>
+        {!state.installing && !state.failed && safeMessage && (
+          <p className="text-caption text-on-surface-variant">{i18nT('feat_plugins.k_57a820ea')}{safeMessage}</p>
         )}
 
         <footer className="flex justify-end gap-2">
           <Button size="sm" variant="outline" onClick={snooze}>
-            {state.installing ? i18nT('feat_plugins.k_c0422837') : (copy.laterLabel ?? i18nT('feat_plugins.k_52b7c8fa'))}
+            {state.installing
+              ? i18nT('feat_plugins.k_c0422837')
+              : (copy.laterLabel ? asText(copy.laterLabel) : i18nT('feat_plugins.k_52b7c8fa'))}
           </Button>
           <Button size="sm" ref={primaryBtn} onClick={() => void install()} disabled={state.installing}>
             {state.installing
-              ? (copy.installingLabel ?? i18nT('export.k_b2c69136'))
+              ? (copy.installingLabel ? asText(copy.installingLabel) : i18nT('export.k_b2c69136'))
               : state.failed
-                ? (copy.retryLabel ?? i18nT('feat_plugins.k_87c0fd2d'))
-                : (copy.installLabel ?? i18nT('feat_plugins.k_9615563c'))}
+                ? (copy.retryLabel ? asText(copy.retryLabel) : i18nT('feat_plugins.k_87c0fd2d'))
+                : (copy.installLabel ? asText(copy.installLabel) : i18nT('feat_plugins.k_9615563c'))}
           </Button>
         </footer>
       </div>
@@ -146,38 +158,92 @@ export function InstallableDependencyDialog({ gate, contributionId, className }:
 }
 
 function DependencyOverlayInner({
+  overlayKey,
   contribution,
   payload,
+  activeKey,
+  onWantsOpen,
 }: {
+  overlayKey: string;
   contribution: SlotContribution;
   payload: NonNullable<ReturnType<typeof readInstallableDependency>>;
+  activeKey: string | null;
+  onWantsOpen: (key: string, wants: boolean) => void;
 }) {
   useTranslation();
   const gate = useInstallableDependency(contribution, payload);
+  const wantsOpen = gate.visible || gate.showSuccess;
+
+  useEffect(() => {
+    onWantsOpen(overlayKey, wantsOpen);
+    return () => onWantsOpen(overlayKey, false);
+  }, [overlayKey, wantsOpen, onWantsOpen]);
+
+  if (activeKey !== overlayKey) return null;
   return <InstallableDependencyDialog gate={gate} contributionId={contribution.id} />;
 }
 
-function DependencyOverlay({ contribution }: { contribution: SlotContribution }) {
+function DependencyOverlay({
+  overlayKey,
+  contribution,
+  activeKey,
+  onWantsOpen,
+}: {
+  overlayKey: string;
+  contribution: SlotContribution;
+  activeKey: string | null;
+  onWantsOpen: (key: string, wants: boolean) => void;
+}) {
   useTranslation();
-  const payload = readInstallableDependency(contribution);
-  // 非「可安装依赖」类贡献不归这里渲染（未来可扩展别的 payload.kind）
+  const payload = useMemo(() => readInstallableDependency(contribution), [contribution]);
   if (!payload) return null;
-  return <DependencyOverlayInner contribution={contribution} payload={payload} />;
+  return (
+    <DependencyOverlayInner
+      overlayKey={overlayKey}
+      contribution={contribution}
+      payload={payload}
+      activeKey={activeKey}
+      onWantsOpen={onWantsOpen}
+    />
+  );
 }
 
-/** 全局挂载点：App 里挂一次，插件贡献什么就渲染什么 */
+/** 全局挂载点：App 里挂一次，插件贡献什么就渲染什么（FIFO 队列一次只展示一个浮层） */
 export function AppOverlayHost() {
   useTranslation();
   const raw = usePluginSlots('app.overlay');
-  // C4：与其他入口同一可见性集合——installable 贡献必须带合法 payload 才渲染。
-  const items = usableContributions(raw, {}, (c) =>
-    Boolean(readInstallableDependency(c)),
+  const [queue, setQueue] = useState<string[]>([]);
+
+  const items = useMemo(
+    () => usableContributions(raw, {}, (c) => Boolean(readInstallableDependency(c))),
+    [raw],
   );
+
+  const onWantsOpen = useCallback((key: string, wants: boolean) => {
+    setQueue((prev) => {
+      const has = prev.includes(key);
+      if (wants && !has) return [...prev, key];
+      if (!wants && has) return prev.filter((k) => k !== key);
+      return prev;
+    });
+  }, []);
+
+  const activeKey = queue[0] ?? null;
+
   return (
     <>
-      {items.map((c) => (
-        <DependencyOverlay key={`${c.id}`} contribution={c} />
-      ))}
+      {items.map((c) => {
+        const overlayKey = `${c.owner ?? ''}:${c.id}`;
+        return (
+          <DependencyOverlay
+            key={overlayKey}
+            overlayKey={overlayKey}
+            contribution={c}
+            activeKey={activeKey}
+            onWantsOpen={onWantsOpen}
+          />
+        );
+      })}
     </>
   );
 }

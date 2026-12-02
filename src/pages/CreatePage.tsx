@@ -11,6 +11,7 @@ import {
 } from '@/stores/creationDraftStore';
 import { clearRequirementsDraft } from '@/stores/agentStore';
 import { usePluginSlots } from '@/features/plugins/usePluginSlots';
+import { usableContributions } from '@/features/plugins/slots';
 import {
   useBackendHealthDetail,
   buildHealthComponents,
@@ -171,8 +172,17 @@ export function CreatePage() {
     return () => clearTimeout(timer);
   }, [draft.script, backend]);
 
-  // 裁定 C：create.dub 插件插槽
+  // 裁定 C：create.dub 插件插槽（P11：用 usableContributions 过滤 visibleWhen 与有效布局，避免无内容贡献隐藏内置配音控件）
   const dubSlotContribs = usePluginSlots('create.dub');
+  const visibleDubSlots = useMemo(
+    () =>
+      usableContributions(
+        dubSlotContribs,
+        { mode, hasTimeline: false },
+        (c) => Boolean(c.layout || ((c.payload as { bundle?: unknown } | undefined)?.bundle === true && c.owner)),
+      ),
+    [dubSlotContribs, mode],
+  );
   const [pluginDub, setPluginDub] = useState<Record<string, unknown>>({});
   const dubOptionSources = useMemo(
     () => ({
@@ -222,15 +232,26 @@ export function CreatePage() {
     }
   }, [t]);
 
-  // 裁定 C：宿主接管插件 `file` 控件回传的 File 对象（同一对象去重）
+  // 裁定 C：宿主接管插件 `file` 控件回传的 File 对象（同一对象去重），并双向同步清除操作（P11）
   const pluginPickedFileRef = useRef<File | null>(null);
+  const pluginFileKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    const picked = Object.values(pluginDub).find(
-      (v): v is File => typeof File !== 'undefined' && v instanceof File,
-    );
-    if (!picked || pluginPickedFileRef.current === picked) return;
-    pluginPickedFileRef.current = picked;
-    void pickAudio(picked);
+    const fileEntry = Object.entries(pluginDub).find(
+      ([, v]) => typeof File !== 'undefined' && v instanceof File,
+    ) as [string, File] | undefined;
+    if (fileEntry) {
+      const [key, picked] = fileEntry;
+      pluginFileKeyRef.current = key;
+      if (pluginPickedFileRef.current === picked) return;
+      pluginPickedFileRef.current = picked;
+      void pickAudio(picked);
+      return;
+    }
+    if (pluginFileKeyRef.current && pluginDub[pluginFileKeyRef.current] === null && pluginPickedFileRef.current) {
+      pluginPickedFileRef.current = null;
+      useCreationDraftStore.getState().setAudio(null);
+      setUploadNote(null);
+    }
   }, [pluginDub, pickAudio]);
 
   const captions = useMemo(
@@ -592,7 +613,7 @@ export function CreatePage() {
               splitMode={draft.splitMode}
               captions={captions}
               captionTimes={captionTimes}
-              hasDubPluginSlot={dubSlotContribs.length > 0}
+              hasDubPluginSlot={visibleDubSlots.length > 0}
               dubOptionSources={dubOptionSources}
               audioInputRef={audioInputRef}
               onPluginDubChange={handlePluginDubChange}

@@ -34,7 +34,8 @@ import type { TimelineVersionEntry } from '@/services/api/project';
 import { mediaManager } from '@/services/media/mediaManager';
 import { toast } from '@/stores/toastStore';
 import { usePluginSlots } from '@/features/plugins/usePluginSlots';
-import { usableContributions, type SlotContribution } from '@/features/plugins/slots';
+import { usableContributions, type SlotContribution, type SlotVisibilityContext } from '@/features/plugins/slots';
+import { SlotIcon } from '@/features/plugins/SlotIcon';
 import { executePluginAction } from '@/features/plugins/executePluginAction';
 
 /**
@@ -78,6 +79,7 @@ export function TimelinePanel() {
   const setSnapToGrid = useSettingsStore((s) => s.setSnapToGrid);
   const snapGridSec = useSettingsStore((s) => s.snapGridSec);
   const fps = usePreviewStore((s) => s.fps);
+  const isPlaying = usePreviewStore((s) => s.isPlaying);
   const setMarkerIn = usePreviewStore((s) => s.setMarkerIn);
   const setMarkerOut = usePreviewStore((s) => s.setMarkerOut);
   const setLoopRegion = usePreviewStore((s) => s.setLoopRegion);
@@ -373,21 +375,36 @@ export function TimelinePanel() {
   const rawMenuItems = usePluginSlots('timeline.context-menu');
   const hasAction = (c: SlotContribution) =>
     Boolean((c.payload as { action?: { endpoint?: string } } | undefined)?.action?.endpoint);
-  const pluginTools = usableContributions(rawTools, {}, hasAction);
-  const pluginMenuItems = usableContributions(rawMenuItems, {}, hasAction);
+  // P11：传入真实 SlotVisibilityContext，使依赖 hasSelection / clipKind / playing / hasTimeline 的插件工具正常生效
+  const firstSelectedClip = selectedClipIds[0]
+    ? timeline.tracks.flatMap((tr) => tr.clips).find((c) => c.id === selectedClipIds[0])
+    : undefined;
+  const firstSelectedTrack = firstSelectedClip
+    ? timeline.tracks.find((tr) => tr.clips.some((c) => c.id === firstSelectedClip.id))
+    : undefined;
+  const timelineSlotContext: SlotVisibilityContext = {
+    hasTimeline: timeline.tracks.length > 0,
+    hasSelection: selectedClipIds.length > 0,
+    clipKind: firstSelectedClip?.kind,
+    trackKind: firstSelectedTrack?.kind,
+    playing: isPlaying,
+  };
+  const pluginTools = usableContributions(rawTools, timelineSlotContext, hasAction);
+  const pluginMenuItems = usableContributions(rawMenuItems, timelineSlotContext, hasAction);
 
   const buildContextMenuItems = (): TimelineContextMenuItem[] => [
     ...pluginMenuItems.map((c) => {
       const action = (c.payload as { action?: { endpoint?: string; method?: string; body?: Record<string, unknown> } } | undefined)?.action;
       const shortcut = (c.payload as { shortcut?: string } | undefined)?.shortcut;
+      const title = asText(c.title);
       return {
-        label: c.title,
+        label: title,
         shortcut,
         danger: Boolean((c.payload as { danger?: boolean } | undefined)?.danger),
         disabled: !action?.endpoint,
         onSelect: () => {
           if (action?.endpoint) {
-            runSlotAction(c.owner ?? '', c.id, c.title, { ...action, endpoint: action.endpoint });
+            runSlotAction(c.owner ?? '', c.id, title, { ...action, endpoint: action.endpoint });
           }
         },
       } as TimelineContextMenuItem;
@@ -544,17 +561,18 @@ export function TimelinePanel() {
               <Scissors className="w-3.5 h-3.5" />
             </button>
           </Tooltip>
-          {/* D-3e：插件时间轴工具（受控 API 调用，无任意 JS） */}
+          {/* D-3e：插件时间轴工具（受控 API 调用，无任意 JS，支持白名单全部图标） */}
           {pluginTools.map((c) => {
             const action = (c.payload as { action?: { endpoint?: string; method?: string; body?: Record<string, unknown> } } | undefined)?.action;
             if (!action?.endpoint) return null;
+            const title = asText(c.title);
             return (
-              <Tooltip key={c.id} content={c.title}>
+              <Tooltip key={`${c.owner ?? ''}:${c.id}`} content={title}>
                 <button
-                  onClick={() => runSlotAction(c.owner ?? '', c.id, c.title, { ...action, endpoint: action.endpoint! })}
+                  onClick={() => runSlotAction(c.owner ?? '', c.id, title, { ...action, endpoint: action.endpoint! })}
                   className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
                 >
-                  <Zap className="w-3.5 h-3.5" />
+                  <SlotIcon name={c.icon} fallback={Zap} className="w-3.5 h-3.5" />
                 </button>
               </Tooltip>
             );
