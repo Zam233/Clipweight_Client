@@ -25,6 +25,8 @@ export interface SseStreamOptions {
   retryDelayMs?: number;
   /** 静默超时阈值毫秒，默认 30000（传 0 关闭） */
   stallTimeoutMs?: number;
+  /** 连接建立后需稳定存活多久才清零 retries（默认 5000ms，防 200-EOF 死循环重连） */
+  stableOpenMs?: number;
   /** 是否对退避加 ±15% 抖动（默认 >=100ms 时开启） */
   jitter?: boolean;
 }
@@ -45,12 +47,14 @@ export function connectSseStream(opts: SseStreamOptions): SseStreamHandle {
   const maxRetries = opts.maxRetries ?? 5;
   const retryDelay = opts.retryDelayMs ?? 3000;
   const stallTimeoutMs = opts.stallTimeoutMs ?? 30_000;
+  const stableOpenMs = opts.stableOpenMs ?? 5_000;
   let es: EventSource | null = null;
   let closed = false;
   let retries = 0;
   let openEpoch = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stallTimer: ReturnType<typeof setTimeout> | null = null;
+  let stableTimer: ReturnType<typeof setTimeout> | null = null;
   let lastActivityAt = Date.now();
   let stalled = false;
 
@@ -62,6 +66,10 @@ export function connectSseStream(opts: SseStreamOptions): SseStreamHandle {
     if (stallTimer) {
       clearTimeout(stallTimer);
       stallTimer = null;
+    }
+    if (stableTimer) {
+      clearTimeout(stableTimer);
+      stableTimer = null;
     }
   };
 
@@ -133,9 +141,18 @@ export function connectSseStream(opts: SseStreamOptions): SseStreamHandle {
 
     nextEs.onopen = () => {
       if (closed || epoch !== openEpoch) return;
-      retries = 0;
       stalled = false;
       armStallTimer(epoch);
+      // WP-0.3 (S2)：不再在 onopen 立刻清零 retries——若服务端 200 空流秒断，
+      // 须累计到 maxRetries 触发 onGiveUp；仅稳定存活 >= stableOpenMs 或收到真实消息才清零。
+      if (stableTimer) clearTimeout(stableTimer);
+      if (stableOpenMs <= 0) {
+        retries = 0;
+      } else {
+        stableTimer = setTimeout(() => {
+          if (!closed && epoch === openEpoch) retries = 0;
+        }, stableOpenMs);
+      }
       opts.onOpen?.();
     };
 

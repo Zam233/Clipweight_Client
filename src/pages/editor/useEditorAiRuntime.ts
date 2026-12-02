@@ -77,6 +77,7 @@ export function useEditorAiRuntime(): void {
     void (async () => {
       try {
         const project = await projectApi.load(pid);
+        if (useProjectStore.getState().projectId !== pid) return;
         const tl = project?.timeline;
         if (!tl || !Array.isArray(tl.tracks) || tl.tracks.length === 0) return;
         useTimelineStore.getState().setTimeline(tl);
@@ -92,6 +93,7 @@ export function useEditorAiRuntime(): void {
   const lastSyncToastRef = useRef(0);
   const syncTimelineFromProject = useCallback(async (pid: string) => {
     const project = await projectApi.load(pid);
+    if (useProjectStore.getState().projectId !== pid) return;
     const tl = project?.timeline;
     if (!tl || !Array.isArray(tl.tracks) || tl.tracks.length === 0) return;
     const cur = useTimelineStore.getState().timeline;

@@ -56,7 +56,8 @@ export function useRequirementsAutoStart(ready: boolean) {
 
     // 过期判定：项目被换掉 / 组件卸载（unmounted 标志）。消费 topic 本身不再触发取消。
     let unmounted = false;
-    const stale = () => unmounted || useProjectStore.getState().projectId !== forProjectId;
+    const controller = new AbortController();
+    const stale = () => unmounted || controller.signal.aborted || useProjectStore.getState().projectId !== forProjectId;
     (async () => {
       try {
         const res = await requirementsApi.init({
@@ -92,6 +93,7 @@ export function useRequirementsAutoStart(ready: boolean) {
           let streamedId: string | null = null;
           try {
             chatRes = await requirementsApi.streamChat(res.session_id, firstMsg, (chunk) => {
+              if (stale()) return;
               const ag2 = useAgentStore.getState();
               if (chunk.type === 'delta' && typeof chunk.data === 'string') {
                 if (!streamedId) {
@@ -106,9 +108,10 @@ export function useRequirementsAutoStart(ready: boolean) {
               }
               // 思考不再需要前端转存：服务端已把它作为时间线条目按 seq 落好，
               // AgentPanel 挂载时直接读 GET /timeline（位置 = 发生时刻，不靠推断）。
-            });
+            }, controller.signal, forProjectId || undefined);
           } catch {
-            chatRes = await requirementsApi.chat({ session_id: res.session_id, message: firstMsg });
+            if (stale()) return;
+            chatRes = await requirementsApi.chat({ session_id: res.session_id, message: firstMsg }, controller.signal);
           }
           if (stale()) return;
           const brief = (chatRes.creative_brief ?? null) as CreativeBrief | null;
@@ -160,7 +163,7 @@ export function useRequirementsAutoStart(ready: boolean) {
         if (!stale()) useAgentStore.getState().setRequirementsBusy(false);
       }
     })();
-    return () => { unmounted = true; };
+    return () => { unmounted = true; controller.abort(); };
     // 依赖只留 ready 与 projectId：topic 在 effect 内从 store 读取。
     // 把 requirementsTopic 放进依赖会让「消费 topic」本身重新触发本例程并自取消（E-01 根因）。
     // projectId 变化时允许重新尝试（切项目应能启动新项目的需求会话）。

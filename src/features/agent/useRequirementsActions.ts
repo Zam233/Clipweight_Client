@@ -109,6 +109,16 @@ export function useRequirementsActions(params: {
   const setPipelineId = useAgentStore((s) => s.setPipelineId);
   const updatePhase = useAgentStore((s) => s.updatePhase);
 
+  const pushLocal = useCallback((
+    sid: string | null | undefined,
+    kind: 'error' | 'stopped' | 'info' | 'reply',
+    text: string,
+    retryMessage?: string,
+  ) => {
+    if (!sid || !text) return;
+    useSessionTimelineStore.getState().pushLocalNotice?.(sid, { kind, text, retryMessage });
+  }, []);
+
   const refreshQuestions = useCallback(async (sid: string | null) => {
     if (!sid) {
       setQuestions([]);
@@ -167,9 +177,14 @@ export function useRequirementsActions(params: {
     inFlightControllers.set(sessionId, controller);
     const signal = controller.signal;
 
+    const originProjectId = useProjectStore.getState().projectId;
+    const isStaleChat = () =>
+      signal.aborted
+      || useProjectStore.getState().projectId !== originProjectId
+      || useAgentStore.getState().requirementsSessionId !== sessionId;
     let streamId: string | null = null;
     const pushDelta = (text: string) => {
-      if (!text) return;
+      if (!text || isStaleChat()) return;
       const ag = useAgentStore.getState();
       if (!streamId) {
         streamId = uid('m');
@@ -195,6 +210,7 @@ export function useRequirementsActions(params: {
       } = {};
       const _pid = useProjectStore.getState().projectId || '';
       res = await requirementsApi.streamChat(sessionId, message, (chunk) => {
+        if (isStaleChat()) return;
         if (chunk.type === 'status' && typeof chunk.data === 'string') {
           const st = chunk.data;
           const KNOWN = ['gathering', 'brief_ready', 'brief_confirmed', 'planning',
@@ -225,9 +241,11 @@ export function useRequirementsActions(params: {
         }
       }, signal, _pid);
 
+      if (isStaleChat()) return;
       if (Object.keys(res).length === 0) {
         res = await requirementsApi.chat({ session_id: sessionId, message, project_id: _pid }, signal);
       }
+      if (isStaleChat()) return;
 
       const brief = res.creative_brief ? (res.creative_brief as CreativeBrief) : null;
       const plan = res.production_plan ? (res.production_plan as ProductionPlan) : null;
@@ -270,8 +288,13 @@ export function useRequirementsActions(params: {
         });
       }
     } catch (e) {
+      // 若已切项目或切会话，不向新项目写错误提示
+      if (useProjectStore.getState().projectId !== originProjectId || useAgentStore.getState().requirementsSessionId !== sessionId) {
+        return;
+      }
       const aborted = signal.aborted || (e instanceof DOMException && e.name === 'AbortError');
       const notice = aborted ? i18nT('feat_agent.k_653c4820') : i18nT('feat_agent.k_e4fde4be', { v0: errText(e) });
+      pushLocal(sessionId, aborted ? 'stopped' : 'error', notice, aborted ? undefined : message);
       if (streamId) {
         // WP-1.3：停止生成时保留已流式输出的半段正文，并追加中性「已停止」尾注
         const existing = useAgentStore.getState().requirementsMessages.find((m) => m.id === streamId)?.content ?? '';
@@ -385,20 +408,24 @@ export function useRequirementsActions(params: {
       if (res.applied && res.timeline) {
         useAgentStore.getState().setAgentTimeline(res.timeline as never);
         const lines = res.report?.preview ?? [];
+        const appliedText = [i18nT('feat_agent.k_cbb4699a'), ...lines.map((l) => `· ${l}`)].join('\n');
+        pushLocal(sid, 'reply', appliedText);
         addMessage({
           id: uid('m'),
           role: 'assistant',
           timestamp: new Date().toISOString(),
-          content: [i18nT('feat_agent.k_cbb4699a'), ...lines.map((l) => `· ${l}`)].join('\n'),
+          content: appliedText,
         });
       } else {
         const errs = (res.report?.problems ?? []).filter((p) => p.level === 'error');
         const why = (errs.length ? errs : (res.problems ?? [])).map((p) => p.message).slice(0, 3);
+        const unchangedText = i18nT('residual.timelineUnchangedWhy', { v0: why.join('；') || i18nT('feat_agent.k_f44adda4') });
+        pushLocal(sid, 'error', unchangedText);
         addMessage({
           id: uid('m'),
           role: 'assistant',
           timestamp: new Date().toISOString(),
-          content: i18nT('residual.timelineUnchangedWhy', { v0: why.join('；') || i18nT('feat_agent.k_f44adda4') }),
+          content: unchangedText,
         });
         setIntentPending({
           sid,
@@ -408,11 +435,13 @@ export function useRequirementsActions(params: {
         });
       }
     } catch {
+      const failText = i18nT('feat_agent.k_656397a0');
+      pushLocal(sid, 'error', failText);
       addMessage({
         id: uid('m'),
         role: 'assistant',
         timestamp: new Date().toISOString(),
-        content: i18nT('feat_agent.k_656397a0'),
+        content: failText,
       });
     } finally {
       setBusy(false);
@@ -468,21 +497,25 @@ export function useRequirementsActions(params: {
       if (res?.proposed_timeline) {
         useAgentStore.getState().setAgentTimeline(res.proposed_timeline);
       }
+      const editReply = res?.reply ?? i18nT('feat_agent.k_992b3697');
+      pushLocal(sessionId, 'reply', String(editReply));
       addMessage({
         id: uid('m'),
         role: 'assistant',
-        content: res?.reply ?? i18nT('feat_agent.k_992b3697'),
+        content: editReply,
         timestamp: new Date().toISOString(),
       });
     } catch (e) {
       const aborted = editSignal.aborted || (e instanceof DOMException && e.name === 'AbortError');
+      const editErr = aborted
+        ? i18nT('feat_agent.k_f72e711f')
+        : i18nT('feat_agent.k_90f45646', { v0: errText(e) });
+      pushLocal(sessionId, aborted ? 'stopped' : 'error', editErr);
       addMessage({
         id: uid('m'),
         role: 'assistant',
         timestamp: new Date().toISOString(),
-        content: aborted
-          ? i18nT('feat_agent.k_f72e711f')
-          : i18nT('feat_agent.k_90f45646', { v0: errText(e) }),
+        content: editErr,
       });
     } finally {
       setBusy(false);
@@ -551,13 +584,15 @@ export function useRequirementsActions(params: {
       const reason = typeof detail === 'object' && detail
         ? String((detail as { reason?: string }).reason || '')
         : '';
+      const briefErr = reason === 'no_brief'
+        ? i18nT('feat_agent.k_db691183')
+        : i18nT('residual.planDispatchFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') });
+      pushLocal(ag.requirementsSessionId, 'error', briefErr);
       addMessage({
         id: uid('m'),
         role: 'assistant',
         timestamp: new Date().toISOString(),
-        content: reason === 'no_brief'
-          ? i18nT('feat_agent.k_db691183')
-          : i18nT('residual.planDispatchFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') }),
+        content: briefErr,
       });
       setStatus('brief_ready');
       useAgentStore.getState().setRequirementsBusy(false);
@@ -632,11 +667,13 @@ export function useRequirementsActions(params: {
       }
     } catch {
       setStatus('plan_ready');
+      const planErr = i18nT('feat_agent.k_7203ae20');
+      pushLocal(sid, 'error', planErr);
       addMessage({
         id: uid('m'),
         role: 'assistant',
         timestamp: new Date().toISOString(),
-        content: i18nT('feat_agent.k_7203ae20'),
+        content: planErr,
       });
     } finally {
       useAgentStore.getState().setRequirementsBusy(false);
@@ -657,20 +694,24 @@ export function useRequirementsActions(params: {
     setBusy(true);
     try {
       const res = await requirementsApi.upload(sid, file);
+      const upOk = i18nT('feat_agent.k_852ccc65', { v0: res?.file_name ?? file.name });
+      pushLocal(sid, 'info', upOk);
       addMessage({
         id: uid('m'),
         role: 'system',
         timestamp: new Date().toISOString(),
-        content: i18nT('feat_agent.k_852ccc65', { v0: res?.file_name ?? file.name }),
+        content: upOk,
       });
     } catch (e: unknown) {
       const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
         ?? (e instanceof Error ? e.message : i18nT('create.uploadFailed'));
+      const upErr = i18nT('feat_agent.k_ae389a72', { v0: detail });
+      pushLocal(sid, 'error', upErr);
       addMessage({
         id: uid('m'),
         role: 'assistant',
         timestamp: new Date().toISOString(),
-        content: i18nT('feat_agent.k_ae389a72', { v0: detail }),
+        content: upErr,
       });
     } finally {
       setBusy(false);

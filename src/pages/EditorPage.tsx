@@ -38,6 +38,7 @@ import { usePluginShortcuts } from '@/features/plugins/usePluginShortcuts';
 import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import { ShortcutCheatSheet } from '@/features/keyboard/ShortcutCheatSheet';
 import { useRequirementsAutoStart } from '@/features/agent/useRequirementsAutoStart';
+import { cancelSessionInFlight } from '@/features/agent/useRequirementsActions';
 import { useEditorAiRuntime } from './editor/useEditorAiRuntime';
 import { tabSync } from '@/services/tabSync';
 import { uid } from '@/lib/utils';
@@ -205,6 +206,7 @@ export function EditorPage() {
         // resetProject() first — it nulls projectId, which makes
         // autosave's `if (!st.projectId) return;` guard skip any
         // in-flight writes to the old project.
+        cancelSessionInFlight();
         useProjectStore.getState().resetProject();
         useTimelineStore.getState().resetTimeline();
         useAgentStore.getState().resetPipeline();

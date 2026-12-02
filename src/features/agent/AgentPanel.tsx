@@ -506,6 +506,7 @@ function RequirementsView() {
                   ? i18nT('feat_agent.k_343cb1da')
                   : ''}
               onAnswerQuestion={async (a) => { await actions.answerRequirementQuestion(a); }}
+              onRetryMessage={(msg) => { if (requirementsSessionId) void actions.sendChat(requirementsSessionId, msg); }}
               renderContent={(it) => {
                 const m = timelineItemAsMessage(it);
                 return (

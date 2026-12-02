@@ -632,11 +632,13 @@ export interface SessionTimelineProps {
   onAnswerQuestion?: (
     a: { questionId: string; optionId?: string | null; text?: string | null },
   ) => Promise<void>;
+  /** WP-0.3 (D4)：本地失败/中止条目上的「重试」回调 */
+  onRetryMessage?: (message: string) => void;
 }
 
 export function SessionTimeline({
   sessionId, className, renderContent, renderReport, renderPlan,
-  busy, busyLabel, reasoningNote, onAnswerQuestion,
+  busy, busyLabel, reasoningNote, onAnswerQuestion, onRetryMessage,
 }: SessionTimelineProps) {
   useTranslation();
   useSessionTimeline(sessionId);
@@ -647,6 +649,9 @@ export function SessionTimeline({
   const error = useSessionTimelineStore((s) => s.lastError[sessionId] ?? '');
   const backfilled = useSessionTimelineStore((s) => s.backfilled[sessionId] ?? 0);
   const hasMore = useSessionTimelineStore((s) => s.hasMore[sessionId] ?? false);
+  const localNotices = useSessionTimelineStore((s) => s.localNotices?.[sessionId]);
+  const dismissLocalNotice = useSessionTimelineStore((s) => s.dismissLocalNotice);
+  const noticeList = localNotices ?? [];
   const items = React.useMemo(() => itemsOf(bucket, orderedSeqs), [bucket, orderedSeqs]);
   // 哪些问题已经被答过：看有没有同 question_id 的 answer 条目（服务端写的，不靠本地状态）
   const answeredQids = React.useMemo(() => {
@@ -739,7 +744,7 @@ export function SessionTimeline({
     requestEarlier();
   }, [requestEarlier, visible, items.length, headSeq]);
 
-  if (!items.length) {
+  if (!items.length && noticeList.length === 0) {
     return (
       <div className={cn('px-3 py-6 text-center text-caption text-on-surface-variant/60', className)}
         data-testid="session-timeline-empty">
@@ -842,6 +847,48 @@ export function SessionTimeline({
       })}
       {/* 忙碌行：用户发出去到首个条目到达之间不能毫无反应（T3.1）。
           只在"本轮还没有流式条目"时出现，避免和真实的思考/正文条目重复。 */}
+      {/* WP-0.3 (S1/D4)：统一时间线模式下呈现客户端错误、停止提示、编辑与上传回执 */}
+      {noticeList.length > 0 && (
+        <div className="space-y-1.5 px-2 py-1" data-testid="session-local-notices">
+          {noticeList.map((n) => (
+            <div
+              key={n.id}
+              data-testid="session-local-notice"
+              data-notice-kind={n.kind}
+              className={cn(
+                "flex items-start gap-2 rounded-cw-sm border px-2.5 py-2 text-caption leading-relaxed",
+                n.kind === "error"
+                  ? "border-error/40 bg-error/10 text-error"
+                  : n.kind === "stopped"
+                    ? "border-warning/40 bg-warning/10 text-warning"
+                    : "border-outline-variant/40 bg-surface-container text-on-surface",
+              )}
+            >
+              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{asText(n.text)}</span>
+              {n.retryMessage && onRetryMessage && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissLocalNotice(sessionId, n.id);
+                    onRetryMessage(n.retryMessage!);
+                  }}
+                  className="shrink-0 rounded-cw-xs border border-current/40 px-1.5 py-0.5 text-[11px] hover:bg-current/10 cursor-pointer"
+                >
+                  {i18nT("common.retry")}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={i18nT("common.close")}
+                onClick={() => dismissLocalNotice(sessionId, n.id)}
+                className="shrink-0 opacity-60 hover:opacity-100 cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {busy && !items.some((i) => i.state === 'streaming') && (
         <div className="flex items-center gap-2 px-2 py-1 text-caption text-on-surface-variant"
           data-testid="session-busy-row">

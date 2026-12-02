@@ -17,6 +17,7 @@ type FakeES = {
 class MockEventSource {
   static instances: MockEventSource[] = [];
   url: string;
+  onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
   closed = false;
@@ -163,6 +164,36 @@ describe('E-06 线索 5：reconnect 不产生双连接', () => {
     expect(onStall).toHaveBeenCalledTimes(1);
     MockEventSource.instances[0].emit(JSON.stringify({ ok: true }));
     expect(onOpen).toHaveBeenCalledTimes(1);
+    handle.close();
+  });
+
+  it("WP-0.3 (S2)：200 立即 EOF（onopen 后秒断且无消息）达 maxRetries 后触发 onGiveUp，不陷入死循环", async () => {
+    const onGiveUp = vi.fn();
+    const onRetry = vi.fn();
+    const handle = connectSseStream({
+      url: "http://x/eof",
+      onMessage: vi.fn(),
+      onRetry,
+      onGiveUp,
+      maxRetries: 3,
+      retryDelayMs: 10,
+      jitter: false,
+      stableOpenMs: 5000,
+    });
+    for (let i = 0; i < 4; i += 1) {
+      await flush();
+      const es = MockEventSource.instances[MockEventSource.instances.length - 1];
+      es.onopen?.(); // HTTP 200 建立
+      es.fail();     // 立即 EOF 断流（未收到任何消息且未存活满 5s）
+      vi.advanceTimersByTime(100);
+    }
+    await flush();
+    expect(onRetry).toHaveBeenCalledTimes(3);
+    expect(onGiveUp).toHaveBeenCalledTimes(1);
+    const total = MockEventSource.instances.length;
+    vi.advanceTimersByTime(60_000);
+    await flush();
+    expect(MockEventSource.instances.length).toBe(total);
     handle.close();
   });
 });

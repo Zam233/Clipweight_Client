@@ -19,6 +19,16 @@ import type {
 
 export type SessionLinkState = 'idle' | 'loading' | 'live' | 'retry' | 'stalled' | 'down';
 
+/** WP-0.3 (S1/D4)：统一时间线模式下的本地瞬态客户端条目（报错 / 停止 / 编辑或上传回执）。 */
+export interface LocalTimelineNotice {
+  id: string;
+  kind: 'error' | 'stopped' | 'info' | 'reply';
+  text: string;
+  ts: string;
+  /** 仅失败/中止时携带，支持一键重发原消息 */
+  retryMessage?: string;
+}
+
 export type SessionBucket = Record<number, SessionTimelineItem>;
 
 /**
@@ -48,6 +58,8 @@ interface SessionTimelineState {
   backfilled: Record<string, number>;
   /** sessionId → 重试计数（+1 触发订阅 hook 重跑：关旧流、重新拉、重连） */
   retryTick: Record<string, number>;
+  /** sessionId → 客户端本地瞬态提示（报错/中止/编辑与上传回执，切会话清） */
+  localNotices: Record<string, LocalTimelineNotice[]>;
 
   hydrate: (
     sessionId: string,
@@ -56,6 +68,9 @@ interface SessionTimelineState {
   ) => void;
   applyFrame: (sessionId: string, frame: SessionTimelineFrame) => void;
   setLink: (sessionId: string, link: SessionLinkState, error?: string) => void;
+  pushLocalNotice: (sessionId: string, notice: Omit<LocalTimelineNotice, 'id' | 'ts'> & { id?: string; ts?: string }) => void;
+  dismissLocalNotice: (sessionId: string, id: string) => void;
+  clearLocalNotices: (sessionId: string) => void;
   retry: (sessionId: string) => void;
   reset: (sessionId?: string) => void;
 }
@@ -152,6 +167,7 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
   lastError: {},
   backfilled: {},
   retryTick: {},
+  localNotices: {},
 
   hydrate: (sessionId, items, opts = {}) => set((s) => {
     const bucket: SessionBucket = { ...(s.bySession[sessionId] ?? {}) };
@@ -260,6 +276,32 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
     lastError: { ...s.lastError, [sessionId]: error ?? (link === 'live' ? '' : s.lastError[sessionId] ?? '') },
   })),
 
+  pushLocalNotice: (sessionId, notice) => set((s) => {
+    if (!sessionId || !notice.text) return s;
+    const prev = s.localNotices[sessionId] ?? [];
+    const entry: LocalTimelineNotice = {
+      id: notice.id ?? `ln_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: notice.kind,
+      text: notice.text,
+      ts: notice.ts ?? new Date().toISOString(),
+      ...(notice.retryMessage ? { retryMessage: notice.retryMessage } : {}),
+    };
+    const next = [...prev, entry].slice(-20);
+    return { localNotices: { ...s.localNotices, [sessionId]: next } };
+  }),
+
+  dismissLocalNotice: (sessionId, id) => set((s) => {
+    const prev = s.localNotices[sessionId];
+    if (!prev) return s;
+    return { localNotices: { ...s.localNotices, [sessionId]: prev.filter((n) => n.id !== id) } };
+  }),
+
+  clearLocalNotices: (sessionId) => set((s) => {
+    if (!s.localNotices[sessionId]) return s;
+    const { [sessionId]: _, ...rest } = s.localNotices;
+    return { localNotices: rest };
+  }),
+
   retry: (sessionId) => set((s) => ({
     retryTick: { ...s.retryTick, [sessionId]: (s.retryTick[sessionId] ?? 0) + 1 },
     lastError: { ...s.lastError, [sessionId]: '' },
@@ -270,7 +312,7 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
     if (!sessionId) {
       return {
         bySession: {}, orderedSeqs: {}, latestSeq: {}, hasMore: {}, archivedUntil: {},
-        link: {}, lastError: {}, backfilled: {}, retryTick: {},
+        link: {}, lastError: {}, backfilled: {}, retryTick: {}, localNotices: {},
       };
     }
     const { [sessionId]: _d, ...rest } = s.bySession;
@@ -282,9 +324,10 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
     const { [sessionId]: _e, ...lastError } = s.lastError;
     const { [sessionId]: _b, ...backfilled } = s.backfilled;
     const { [sessionId]: _t, ...retryTick } = s.retryTick;
+    const { [sessionId]: _n, ...localNotices } = s.localNotices;
     return {
       bySession: rest, orderedSeqs: ordered, latestSeq: latest, hasMore, archivedUntil: arch,
-      link, lastError, backfilled, retryTick,
+      link, lastError, backfilled, retryTick, localNotices,
     };
   }),
 }));
