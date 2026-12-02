@@ -10,6 +10,7 @@ import { render, screen, cleanup } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => ({
   slots: vi.fn((): unknown[] => []),
+  loading: false,
   navigate: vi.fn(),
   pageId: 'open_page',
 }));
@@ -21,6 +22,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('@/features/plugins/usePluginSlots', () => ({
   usePluginSlots: () => mocks.slots(),
+  usePluginSlotsState: () => ({ items: mocks.slots(), loading: mocks.loading }),
 }));
 
 vi.mock('@/features/plugins/PluginLayoutRenderer', () => ({
@@ -53,6 +55,7 @@ const adminPage = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.loading = false;
   mocks.pageId = 'open_page';
 });
 
