@@ -118,7 +118,11 @@ export const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
     icon: Layers,
     code: 'PROV',
     group: 'ai',
-    keywords: ['provider', 'llm', 'api key', 'openai', 'gemini', 'claude', '模型', '提供商', '密钥'],
+    keywords: [
+      'provider', 'llm', 'api key', 'openai', 'gemini', 'claude', 'deepseek', 'ollama',
+      'embedding', 'rerank', 'tts', 'image', 'base_url', 'proxy',
+      '模型', '提供商', '密钥', '语音', '生图', '向量', '重排', '代理', '角色',
+    ],
   },
   {
     id: 'models',

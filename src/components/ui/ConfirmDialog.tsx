@@ -111,7 +111,7 @@ export function ConfirmDialog({
         )}
 
         <div className="mt-4 flex items-center justify-end gap-2 border-t border-outline-variant/25 bg-surface-container/60 px-4 py-3">
-          <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel} data-testid="confirm-dialog-cancel">
             {cancelLabel ?? i18nT('common.cancel')}
           </Button>
           {secondaryLabel && onSecondary && (
