@@ -1777,7 +1777,9 @@
     "sort_size": "Size",
     "inTimelineBadge": "Used",
     "auditionAudio": "Preview audio",
-    "dropFilesToUpload": "Drop files to upload into workspace materials/"
+    "dropFilesToUpload": "Drop files to upload into workspace materials/",
+    "loadingPluginUi": "Loading plugin UI…",
+    "pluginUiUnavailable": "No UI available for this plugin"
   },
   "feat_chatforge": {
     "k_164b4a88": "Chat service unavailable; you can still write the prompt manually",

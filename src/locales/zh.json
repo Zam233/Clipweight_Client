@@ -1777,7 +1777,9 @@
     "sort_size": "大小",
     "inTimelineBadge": "已上轴",
     "auditionAudio": "试听音频",
-    "dropFilesToUpload": "松开即可上传到工作区 materials/"
+    "dropFilesToUpload": "松开即可上传到工作区 materials/",
+    "loadingPluginUi": "正在加载插件界面…",
+    "pluginUiUnavailable": "该插件暂未提供可用界面"
   },
   "feat_chatforge": {
     "k_164b4a88": "对话服务不可用，可继续手填提示词",

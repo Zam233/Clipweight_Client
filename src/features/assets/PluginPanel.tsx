@@ -115,7 +115,7 @@ function PluginTabView({ pluginId }: { pluginId: string }) {
     return (
       <div className="flex items-center justify-center py-8 text-on-surface-variant gap-2">
         <Loader2 className="w-4 h-4 animate-spin" />
-        <span className="text-caption">{i18nT('feat_assets.k_f8d72643')}</span>
+        <span className="text-caption">{i18nT('feat_assets.loadingPluginUi')}</span>
       </div>
     );
   }
@@ -123,10 +123,17 @@ function PluginTabView({ pluginId }: { pluginId: string }) {
   if (error || !layout) {
     return (
       <div className="py-6 text-center text-caption text-on-surface-variant/70">
-        {error || i18nT('feat_assets.k_f74e84dd')}
+        {error || i18nT('feat_assets.pluginUiUnavailable')}
       </div>
     );
   }
 
-  return <PluginLayoutRenderer layout={layout} />;
+  return (
+    <PluginLayoutRenderer
+      layout={layout}
+      owner={pluginId}
+      stateKey={`${pluginId}:panel`}
+      contributionId={`${pluginId}_panel`}
+    />
+  );
 }
