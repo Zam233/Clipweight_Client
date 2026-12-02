@@ -22,6 +22,8 @@ interface SessionSub {
   handle: SseStreamHandle | null;
   closed: boolean;
   retryTick: number;
+  /** S10：补拉代际号——SSE 恢复 live 后递增，慢 pull 失败不得踩回 retry */
+  pullGen: number;
 }
 
 /** 同会话只允许一条共享流，引用计数与连接句柄在同一记录里维护。 */
@@ -65,7 +67,7 @@ export function useSessionTimeline(
     let entry = _subs.get(sessionId);
     const isManualRetry = Boolean(entry && entry.retryTick !== retryTick);
     if (!entry) {
-      entry = { refs: 0, handle: null, closed: false, retryTick };
+      entry = { refs: 0, handle: null, closed: false, retryTick, pullGen: 0 };
       _subs.set(sessionId, entry);
     }
     entry.refs += 1;
@@ -82,6 +84,7 @@ export function useSessionTimeline(
       isFirst: boolean,
       preserveRetryLink = false,
     ): Promise<boolean> => {
+      const gen = ++sub.pullGen;
       try {
         const page = await requirementsApi.timeline(sessionId, { sinceSeq, limit });
         if (sub.closed || sub.refs <= 0) return true;
@@ -98,7 +101,8 @@ export function useSessionTimeline(
         return true;
       } catch (err) {
         if (sub.closed || sub.refs <= 0) return false;
-        // onRetry 补拉失败时保留 'retry' 态（仅记录 lastError），交由 SSE 退避继续重连，不误报 'down'
+        // S10：若 SSE 在补拉期间已恢复 live（pullGen 已前进），慢 pull 失败不得踩回 retry
+        if (preserveRetryLink && gen !== sub.pullGen) return false;
         if (preserveRetryLink) {
           setLink(sessionId, 'retry', errorText(err));
         } else {
@@ -117,14 +121,20 @@ export function useSessionTimeline(
 
       const ok = await pull(0, true, false);
       if (sub.closed || sub.refs <= 0) return;
-      setLink(sessionId, ok ? 'live' : 'retry');
+      // S10：不再在建连前乐观置 'live'——保持 'loading' 直到 onOpen/首帧确认；
+      // 若初始拉取失败（ok=false），保留 pull 写入的错误态等待 SSE onOpen 恢复。
+      if (ok) {
+        setLink(sessionId, 'loading');
+      }
       sub.handle = connectSseStream({
         url: () => requirementsApi.timelineStreamUrl(
           sessionId,
           useSessionTimelineStore.getState().latestSeq[sessionId] ?? 0,
         ),
         onOpen: () => {
-          if (!sub.closed && sub.refs > 0) setLink(sessionId, 'live');
+          if (sub.closed || sub.refs <= 0) return;
+          sub.pullGen += 1;
+          setLink(sessionId, 'live');
         },
         onMessage: (raw) => {
           if (sub.closed || sub.refs <= 0) return;
@@ -134,6 +144,7 @@ export function useSessionTimeline(
           if (frame.op === 'error') {
             setLink(sessionId, 'retry', frame.detail || i18nT('feat_sessionTimeline.k_319402e8'));
           } else if (useSessionTimelineStore.getState().link[sessionId] !== 'live') {
+            sub.pullGen += 1;
             setLink(sessionId, 'live');
           }
         },

@@ -109,6 +109,8 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
   const streamRef = useRef<SseStreamHandle | null>(null);
   /** M-03：reload 代际号——切项目后丢弃旧响应，避免旧项目数据覆盖新项目。 */
   const reloadGenRef = useRef(0);
+  /** S11：项目会话代际号——仅在 projectId 变更或卸载时递增，供 scan/upload/SSE 守卫。 */
+  const projectGenRef = useRef(0);
 
   const appendEvents = useCallback((incoming: WorkspaceEvent[]) => {
     if (!incoming.length) return;
@@ -164,23 +166,30 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
     return () => { alive = false; };
   }, [projectId, appendEvents]);
 
-  // 卸载/切项目必须关流（否则 EventSource 泄漏、事件串台）
-  useEffect(() => () => {
-    streamRef.current?.close();
-    streamRef.current = null;
+  // 卸载/切项目必须关流并递增项目代际（否则 EventSource 泄漏、事件/扫描结果串台）
+  useEffect(() => {
+    projectGenRef.current += 1;
+    return () => {
+      projectGenRef.current += 1;
+      streamRef.current?.close();
+      streamRef.current = null;
+    };
   }, [projectId]);
 
   const scan = async () => {
+    const forProject = projectId;
+    const gen = projectGenRef.current;
     setBusy(true);
     setNote(null);
     setFailures([]);
-    // 先订阅再触发扫描：扫描很快结束时也不会丢掉最早几帧
-    const since = lastSeqRef.current;
+    // S11：先订阅再触发扫描；动态 URL 确保断线重连携带最新 lastSeqRef，结束后在 finally 关闭 SSE
     streamRef.current?.close();
+    streamRef.current = null;
     try {
       streamRef.current = connectSseStream({
-        url: workspaceApi.eventsStreamUrl(projectId, since),
+        url: () => workspaceApi.eventsStreamUrl(forProject, lastSeqRef.current),
         onMessage: (raw) => {
+          if (gen !== projectGenRef.current) return;
           const ev = toWorkspaceEvent(raw);
           if (ev) appendEvents([ev]);
         },
@@ -189,7 +198,8 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
       /* SSE 不可用时仍可扫描，只是没有逐条进度 */
     }
     try {
-      const rep = await workspaceApi.scan(projectId);
+      const rep = await workspaceApi.scan(forProject);
+      if (gen !== projectGenRef.current) return;
       setNote(i18nT('feat_workspace.k_3afa6761', { v0: rep.scanned, v1: rep.new, v2: rep.indexed, v3: rep.deduped, v4: rep.failed }));
       const found = collectFailures(rep, []);
       if (found.length) {
@@ -201,18 +211,24 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
       }
       await reload();
     } catch (e: unknown) {
+      if (gen !== projectGenRef.current) return;
       const err = e as { response?: { data?: { detail?: string } }; message?: string };
       setError(String(err?.response?.data?.detail ?? err?.message ?? e));
     } finally {
-      setBusy(false);
+      streamRef.current?.close();
+      streamRef.current = null;
+      if (gen === projectGenRef.current) setBusy(false);
     }
   };
 
   const upload = async (file: File) => {
+    const forProject = projectId;
+    const gen = projectGenRef.current;
     setUploading(true);
     setNote(null);
     try {
-      const res = await workspaceApi.upload(projectId, file);
+      const res = await workspaceApi.upload(forProject, file);
+      if (gen !== projectGenRef.current) return;
       const kindDir = res.kind || (file.type.startsWith('video') ? 'video' : file.type.startsWith('audio') ? 'audio' : 'image');
       mediaManager.registerFile(`materials/${kindDir}/${file.name}`, file);
       useAssetStore.setState((s) => ({ refreshCounter: (s.refreshCounter ?? 0) + 1 }));
@@ -220,10 +236,11 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
       setFailures(collectFailures(res.scan, []));
       await reload();
     } catch (e: unknown) {
+      if (gen !== projectGenRef.current) return;
       const err = e as { response?: { data?: { detail?: string } }; message?: string };
       setError(String(err?.response?.data?.detail ?? err?.message ?? e));
     } finally {
-      setUploading(false);
+      if (gen === projectGenRef.current) setUploading(false);
     }
   };
 

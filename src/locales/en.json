@@ -2683,7 +2683,8 @@
     "modeNormalChat": "Chat",
     "rangeScope": "Range {{v0}}s–{{v1}}s",
     "diffClickToSeekHint": "Click a row to seek playhead",
-    "diffSelectAll": "Select all"
+    "diffSelectAll": "Select all",
+    "streamTimeout": "Server response timed out. Please click retry."
   },
   "feat_animation": {
     "k_ee476783": "No Tool / Skill calls yet",

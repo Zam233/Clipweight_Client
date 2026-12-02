@@ -2683,7 +2683,8 @@
     "modeNormalChat": "普通对话",
     "rangeScope": "范围 {{v0}}s–{{v1}}s",
     "diffClickToSeekHint": "点击条目定位播放头",
-    "diffSelectAll": "全选"
+    "diffSelectAll": "全选",
+    "streamTimeout": "服务端响应超时，请点击重试"
   },
   "feat_animation": {
     "k_ee476783": "暂无 Tool / Skill 调用",

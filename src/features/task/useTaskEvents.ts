@@ -90,7 +90,7 @@ export function useTaskEvents(taskId: string | null, enabled = true): void {
         close();
         return;
       }
-      setStreamLink('live', { retryCount: 0, error: '' });
+      // S10：建连前保持 'loading'，待 onOpen 或首条有效事件再置 'live'
       sub.handle = connectSseStream({
         url: () => taskApi.eventsStreamUrl(taskId, useTaskStore.getState().lastSeq),
         onOpen: () => {

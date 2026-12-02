@@ -12,6 +12,8 @@ export interface FetchSseTokenOptions {
    * 仅在 404/405/501（后端开放模式未启用鉴权端点）时返回空串。
    */
   throwOnAuthOrNetwork?: boolean;
+  /** S16：透传取消信号，用户中止或切换会话时立即取消 token 请求 */
+  signal?: AbortSignal;
 }
 
 /** 获取 SSE 一次性 token；开放模式返回空串。 */
@@ -19,6 +21,8 @@ export async function fetchSseToken(opts?: FetchSseTokenOptions): Promise<string
   try {
     const { data } = await getApiClient().post<{ token: string; expires_in: number }>(
       '/api/auth/sse-token',
+      undefined,
+      opts?.signal ? { signal: opts.signal } : undefined,
     );
     return data?.token ?? '';
   } catch (err) {

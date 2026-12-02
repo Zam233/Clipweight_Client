@@ -17,6 +17,7 @@ import { useTaskStore } from '@/stores/taskStore';
 import { useSessionTimelineStore } from '@/stores/sessionTimelineStore';
 import { toast } from '@/stores/toastStore';
 import { requirementsApi, taskApi } from '@/services/api';
+import { StreamTimeoutError } from '@/services/api/ssePost';
 import { uid } from '@/lib/utils';
 import { asText } from '@/lib/render';
 import { applyProceedResult } from './proceedResult';
@@ -209,8 +210,10 @@ export function useRequirementsActions(params: {
         status?: unknown;
       } = {};
       const _pid = useProjectStore.getState().projectId || '';
+      let receivedAnyChunk = false;
       res = await requirementsApi.streamChat(sessionId, message, (chunk) => {
         if (isStaleChat()) return;
+        receivedAnyChunk = true;
         if (chunk.type === 'status' && typeof chunk.data === 'string') {
           const st = chunk.data;
           const KNOWN = ['gathering', 'brief_ready', 'brief_confirmed', 'planning',
@@ -242,7 +245,8 @@ export function useRequirementsActions(params: {
       }, signal, _pid);
 
       if (isStaleChat()) return;
-      if (Object.keys(res).length === 0) {
+      // S8：一旦收到任意流式分片/事件，严禁回退调用一次性 chat 造成双发重复消息
+      if (!receivedAnyChunk && Object.keys(res).length === 0) {
         res = await requirementsApi.chat({ session_id: sessionId, message, project_id: _pid }, signal);
       }
       if (isStaleChat()) return;
@@ -292,8 +296,13 @@ export function useRequirementsActions(params: {
       if (useProjectStore.getState().projectId !== originProjectId || useAgentStore.getState().requirementsSessionId !== sessionId) {
         return;
       }
-      const aborted = signal.aborted || (e instanceof DOMException && e.name === 'AbortError');
-      const notice = aborted ? i18nT('feat_agent.k_653c4820') : i18nT('feat_agent.k_e4fde4be', { v0: errText(e) });
+      const isTimeout = e instanceof StreamTimeoutError;
+      const aborted = !isTimeout && (signal.aborted || (e instanceof DOMException && e.name === 'AbortError'));
+      const notice = isTimeout
+        ? i18nT('feat_agent.streamTimeout')
+        : aborted
+          ? i18nT('feat_agent.k_653c4820')
+          : i18nT('feat_agent.k_e4fde4be', { v0: errText(e) });
       pushLocal(sessionId, aborted ? 'stopped' : 'error', notice, aborted ? undefined : message);
       if (streamId) {
         // WP-1.3：停止生成时保留已流式输出的半段正文，并追加中性「已停止」尾注

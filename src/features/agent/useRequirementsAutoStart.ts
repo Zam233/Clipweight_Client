@@ -3,6 +3,7 @@ import { t as i18nT } from '@/i18n';
 import { useProjectStore } from '@/stores/projectStore';
 import { useAgentStore } from '@/stores/agentStore';
 import { requirementsApi } from '@/services/api';
+import { StreamTimeoutError } from '@/services/api/ssePost';
 import { uid } from '@/lib/utils';
 import { demoBrief } from './AgentPanel';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -91,9 +92,11 @@ export function useRequirementsAutoStart(ready: boolean) {
           // 失败时回退非流式，行为与旧实现一致。
           let chatRes: Record<string, unknown> = {};
           let streamedId: string | null = null;
+          let receivedAnyChunk = false;
           try {
             chatRes = await requirementsApi.streamChat(res.session_id, firstMsg, (chunk) => {
               if (stale()) return;
+              receivedAnyChunk = true;
               const ag2 = useAgentStore.getState();
               if (chunk.type === 'delta' && typeof chunk.data === 'string') {
                 if (!streamedId) {
@@ -106,11 +109,24 @@ export function useRequirementsAutoStart(ready: boolean) {
                   ag2.appendRequirementsDelta(streamedId, chunk.data as string);
                 }
               }
-              // 思考不再需要前端转存：服务端已把它作为时间线条目按 seq 落好，
-              // AgentPanel 挂载时直接读 GET /timeline（位置 = 发生时刻，不靠推断）。
             }, controller.signal, forProjectId || undefined);
-          } catch {
+          } catch (streamErr) {
             if (stale()) return;
+            // S8/S9：已收到任何分片或空闲超时时，严禁再发一次 chat 造成双发
+            if (receivedAnyChunk || streamErr instanceof StreamTimeoutError) {
+              if (streamedId) {
+                const existing = useAgentStore.getState().requirementsMessages.find((m) => m.id === streamedId)?.content ?? '';
+                const suffix = streamErr instanceof StreamTimeoutError
+                  ? i18nT('feat_agent.streamTimeout')
+                  : i18nT('feat_agent.k_37aac9aa');
+                useAgentStore.getState().updateRequirementsMessage(streamedId, {
+                  content: existing ? `${existing}\n\n${suffix}` : suffix,
+                  streaming: false,
+                });
+                return;
+              }
+              throw streamErr;
+            }
             chatRes = await requirementsApi.chat({ session_id: res.session_id, message: firstMsg }, controller.signal);
           }
           if (stale()) return;

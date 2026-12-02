@@ -1,7 +1,7 @@
 import { getApiClient } from './client';
 import { t as i18nT } from '@/i18n';
 import { apiBase, fetchSseToken, withSseToken } from './sse';
-import { createSseFrameParser } from './ssePost';
+import { streamPostSse } from './ssePost';
 import type { RequirementsInitRequest, RequirementsChatRequest } from '@/types/api';
 import type { TaskEvent, TaskQuestionItem } from '@/types/task';
 import type { SessionTimelineItem } from '@/features/sessionTimeline/types';
@@ -50,85 +50,44 @@ export const requirementsApi = {
     // 带上项目 id：中止后「续跑」要靠它定位原工作区，否则会新建一个工作区,
     // docs/ 与成片都写不到当前项目里。
     if (projectId) form.append('project_id', projectId);
-    const token = await fetchSseToken();
-    // P1-36：一次性 SSE token 走 query（后端 _consume_sse_token 只消费 qtok）——
-    // 旧实现放 Authorization 头在 token/jwt 模式下必 401 且无回退
+    // S16：透传 signal 且不静默吞掉 401/网络异常
+    const token = await fetchSseToken({ throwOnAuthOrNetwork: true, signal });
+    // P1-36：一次性 SSE token 走 query（后端 _consume_sse_token 只消费 qtok）
     const url = withSseToken(`${base}/api/requirements/chat/stream/${sessionId}`, token);
-    const idleController = new AbortController();
-    let idleTimer: ReturnType<typeof setTimeout> | null = null;
-    const IDLE_MS = 90_000;
-    const resetIdle = () => {
-      if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => idleController.abort(), IDLE_MS);
-    };
-    const onAbort = () => idleController.abort();
-    if (signal?.aborted) idleController.abort();
-    signal?.addEventListener('abort', onAbort);
-    resetIdle();
 
-    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-    let gotResult = false;
     let streamError: Error | null = null;
     let result: Record<string, unknown> = {};
 
-    try {
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: form.toString(),
-        signal: idleController.signal, // P1-35 + WP-1.1 空闲超时
-      });
-      if (!resp.ok || !resp.body) {
-        throw new Error(`chat stream failed: ${resp.status}`);
-      }
-      reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      const parser = createSseFrameParser((rawPayload) => {
-        if (streamError) return;
-        const payload = rawPayload.trim();
-        if (!payload || payload === '[DONE]') return;
-        let chunk: { type: string; data: unknown };
-        try {
-          chunk = JSON.parse(payload) as { type: string; data: unknown };
-        } catch {
-          return; // 忽略坏块
-        }
-        onChunk?.(chunk);
+    await streamPostSse(url, null, {
+      absoluteUrl: true,
+      skipAuthHeader: true,
+      contentType: 'application/x-www-form-urlencoded',
+      rawBody: form.toString(),
+      signal,
+      timeoutMs: 90_000,
+      formatHttpError: (status) => `chat stream failed: ${status}`,
+      onEvent: (raw) => {
+        if (streamError) return false;
+        if (raw === '[DONE]') return undefined;
+        if (!raw || typeof raw !== 'object') return undefined;
+        const chunk = raw as { type?: unknown; data?: unknown };
+        if (typeof chunk.type !== 'string') return undefined;
+        onChunk?.({ type: chunk.type, data: chunk.data });
         if (chunk.type === 'error') {
           const detail = typeof chunk.data === 'string' ? chunk.data : i18nT('runtime.k_c64ac5e1');
           streamError = new Error(detail);
-          return;
+          return false;
         }
         if (chunk.type === 'result') {
           result = (chunk.data as Record<string, unknown>) ?? result;
-          gotResult = true;
+          // Playwright route.fulfill 的 SSE 不保证触发 reader done；拿到权威 result 即收口。
+          return false;
         }
-      });
-
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) {
-          parser.push(decoder.decode());
-          parser.flush();
-          break;
-        }
-        resetIdle();
-        parser.push(decoder.decode(value, { stream: true }));
-        if (streamError) throw streamError;
-        // Playwright route.fulfill 的 SSE 不保证触发 reader done；拿到权威 result 即收口。
-        if (gotResult) break;
-      }
-      if (streamError) throw streamError;
-      return result;
-    } finally {
-      if (idleTimer) clearTimeout(idleTimer);
-      signal?.removeEventListener('abort', onAbort);
-      if (reader && (gotResult || streamError)) {
-        await reader.cancel?.().catch(() => {});
-      }
-    }
+        return undefined;
+      },
+    });
+    if (streamError) throw streamError;
+    return result;
   },
 
   /** Edit timeline by selected clips + natural-language instruction (C6/C7; W12 支持区域) */

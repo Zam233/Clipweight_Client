@@ -96,7 +96,14 @@ export function MotionSpecSection({ clip }: { clip: Clip }) {
   dirtyRef.current = isDirtyDraft;
 
   useEffect(() => {
-    if (prevClipIdRef.current !== clip.id && dirtyRef.current) {
+    const switchedClip = prevClipIdRef.current !== clip.id;
+    if (switchedClip) {
+      // S12：切换片段时立即关闭旧片段的 author SSE 并重置任务态，防止旧片段回写新片段草稿
+      authorStream.current?.close();
+      authorStream.current = null;
+      setAuthorState(initialAuthorState);
+    }
+    if (switchedClip && dirtyRef.current) {
       setUnsavedWarning(true);
     } else {
       setUnsavedWarning(false);
@@ -120,19 +127,25 @@ export function MotionSpecSection({ clip }: { clip: Clip }) {
 
   const runAuthor = async () => {
     if (!projectId || busy) return;
+    const targetClipId = clip.id;
     setAuthorState(reduceAuthorState(initialAuthorState, { type: 'start', taskId: '' }));
     setSaveError('');
     try {
       const start = await textMotionApi.startAuthor({
-        clip_id: clip.id, project_id: projectId,
+        clip_id: targetClipId, project_id: projectId,
         text: clip.text ?? '', duration_sec: clip.duration_sec,
         style: (clip.metadata?.style as Record<string, unknown>) ?? {},
       });
+      if (prevClipIdRef.current !== targetClipId) return;
       setAuthorState((s) => reduceAuthorState(s, { type: 'start', taskId: start.task_id }));
       authorStream.current?.close();
       authorStream.current = textMotionApi.watchAuthor(
         start.task_id,
         (st) => {
+          if (prevClipIdRef.current !== targetClipId) {
+            authorStream.current?.close();
+            return;
+          }
           setAuthorState((s) => reduceAuthorState(s, {
             type: 'progress', seq: st.seq, progress: st.progress,
           }));
@@ -150,10 +163,12 @@ export function MotionSpecSection({ clip }: { clip: Clip }) {
         },
         () => { /* 重连中由共享 sseStream 退避 */ },
         () => {
+          if (prevClipIdRef.current !== targetClipId) return;
           setAuthorState((s) => reduceAuthorState(s, { type: 'fail', error: i18nT('feat_properties.k_35009887') }));
         },
       );
     } catch (e) {
+      if (prevClipIdRef.current !== targetClipId) return;
       setAuthorState((s) => reduceAuthorState(s, { type: 'fail', error: e instanceof Error ? e.message : i18nT('feat_properties.k_fcbaaa9e') }));
     }
   };
