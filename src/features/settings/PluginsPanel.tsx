@@ -1,73 +1,103 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { pluginApi } from '@/services/api';
-import { getApiClient } from '@/services/api/client';
 import { extractApiErrorMessage } from '@/services/api/errorMessage';
 import type { PluginContributionItem, PluginHealthResponse, PluginPromptSymbolsResponse } from '@/services/api/project';
 import { toast } from '@/stores/toastStore';
-import { Button } from '@/components/ui';
-import { ConfigValueInput } from '@/components/ConfigValueInput';
+import { Button, ConfirmDialog } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { asText, textList } from '@/lib/render';
-import type { PluginConfigField, PluginConfigResponse } from '@/types/api';
+import type { PluginConfigField } from '@/types/api';
 import {
-  Puzzle, Power, Loader2, RefreshCw, Zap, Settings, X, Save, Trash2, Eye, Box,
-  AlertTriangle, Activity, ShieldCheck, Link2, Wand2, GitBranch, FileText, Info } from 'lucide-react';
-import { PluginLayoutRenderer } from '@/features/plugins';
+  Puzzle, Power, Loader2, RefreshCw, Zap, Settings, X, Trash2, Eye,
+  AlertTriangle, Activity, ShieldCheck, Link2, Wand2, GitBranch, FileText, Info, Search,
+} from 'lucide-react';
 import { invalidatePluginSlots } from '@/features/plugins/usePluginSlots';
-import type { UILayout } from '@/features/plugins/types';
 import {
   normalizePluginList, attachPluginHealth, type PluginItem,
 } from '@/features/plugins/pluginModel';
+import {
+  resolvePluginStatus,
+  statusLabel,
+  type PluginLifecycleStatus,
+} from './pluginStatus';
+import { PluginDetailDrawer, type PluginDrawerTab } from './PluginDetailDrawer';
+
+type FilterKind = 'all' | PluginLifecycleStatus;
 
 /**
- * PluginsPanel — 插件管理的**唯一实现**，覆盖 `/plugins` 与 `/settings/plugins` 的全部能力。
+ * PluginsPanel — 全宽 `max-w-[1200px]` 插件工作台 + 右侧 5-Tab 详情抽屉（WP-2.2 / D2 / D3）。
  */
 export function PluginsPanel() {
   useTranslation();
   const [plugins, setPlugins] = useState<PluginItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [selfCheckBusyId, setSelfCheckBusyId] = useState<string | null>(null);
   const [loadingAll, setLoadingAll] = useState(false);
 
   const [health, setHealth] = useState<PluginHealthResponse | null>(null);
 
-  const [configId, setConfigId] = useState<string | null>(null);
-  const [configFields, setConfigFields] = useState<Record<string, PluginConfigField>>({});
-  const [configLoading, setConfigLoading] = useState(false);
-  const [configSaving, setConfigSaving] = useState(false);
-  const [configError, setConfigError] = useState<string | null>(null);
+  // 搜索与 5 态筛选
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<FilterKind>('all');
 
-  const [selfCheck, setSelfCheck] = useState<{ id: string; text: string } | null>(null);
+  // D2：右侧单插件 5-Tab 详情抽屉
+  const [drawerPluginId, setDrawerPluginId] = useState<string | null>(null);
+  const [drawerInitialTab, setDrawerInitialTab] = useState<PluginDrawerTab>('overview');
 
-  // M12: 插件 UI 预览
-  const [previewId, setPreviewId] = useState<string | null>(null);
-  const [previewLayout, setPreviewLayout] = useState<UILayout | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewError, setPreviewError] = useState<string | null>(null);
+  // 卸载确认弹窗（替代 window.confirm）
+  const [removeTarget, setRemoveTarget] = useState<PluginItem | null>(null);
 
-  // M7: 插件错误通道
+  // 全局运维视图（健康聚合 / 全量贡献 / 全局错误通道 / 提示词符号）
   const [errorsOpen, setErrorsOpen] = useState(false);
   const [pluginErrors, setPluginErrors] = useState<Awaited<ReturnType<typeof pluginApi.errors>>>([]);
   const [errorsLoading, setErrorsLoading] = useState(false);
 
-  // P10: 健康详情 / 贡献清单
   const [healthOpen, setHealthOpen] = useState(false);
   const [contribOpen, setContribOpen] = useState(false);
   const [contributions, setContributions] = useState<PluginContributionItem[]>([]);
   const [contribOwner, setContribOwner] = useState<string>('');
   const [contribLoading, setContribLoading] = useState(false);
-  // B5-T7：提示词符号清单与来源
+
   const [promptSymsOpen, setPromptSymsOpen] = useState(false);
   const [promptSyms, setPromptSyms] = useState<PluginPromptSymbolsResponse | null>(null);
   const [promptSymsLoading, setPromptSymsLoading] = useState(false);
 
-  // P13：请求代际锁，防止慢响应覆盖新状态
   const loadGenRef = useRef(0);
-  const configGenRef = useRef(0);
-  const previewGenRef = useRef(0);
+
+  const load = useCallback(async () => {
+    const gen = ++loadGenRef.current;
+    setLoading(true);
+    try {
+      const [loaded, discovered, healthRes] = await Promise.allSettled([
+        pluginApi.list(),
+        pluginApi.discover(),
+        pluginApi.health(),
+      ]);
+      if (gen !== loadGenRef.current) return;
+      const loadedList = loaded.status === 'fulfilled' ? normalizePluginList(loaded.value) : [];
+      const discoveredIds = discovered.status === 'fulfilled' && Array.isArray(discovered.value)
+        ? (discovered.value as unknown[]).map((x) => asText(x)).filter(Boolean)
+        : [];
+      const loadedIds = new Set(loadedList.map((p) => p.id));
+      const unloadedPlugins: PluginItem[] = discoveredIds
+        .filter((id) => !loadedIds.has(id))
+        .map((id) => ({ id, name: id, kind: 'capability', loaded: false, description: i18nT('settingsPanels.k_43e203c1') }));
+      const merged = [...loadedList, ...unloadedPlugins];
+      const healthData = healthRes.status === 'fulfilled' ? healthRes.value : null;
+      setHealth(healthData);
+      setPlugins(attachPluginHealth(merged, healthData?.plugins));
+    } catch {
+      if (gen !== loadGenRef.current) return;
+      setPlugins([]);
+      setHealth(null);
+    } finally {
+      if (gen === loadGenRef.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
 
   const loadErrors = async () => {
     setErrorsLoading(true);
@@ -85,7 +115,6 @@ export function PluginsPanel() {
     try {
       await pluginApi.clearErrors();
       setPluginErrors([]);
-      // P15：清空错误后同步刷新健康计数
       setHealth((prev) => (prev ? { ...prev, errors_total: 0 } : prev));
       void load();
     } catch (e) {
@@ -116,103 +145,6 @@ export function PluginsPanel() {
       setPromptSymsLoading(false);
     }
   };
-
-  const openPreview = async (p: PluginItem) => {
-    const gen = ++previewGenRef.current;
-    setPreviewId(p.id);
-    setPreviewLayout(null);
-    setPreviewError(null);
-    setPreviewLoading(true);
-    try {
-      const ui = await pluginApi.getUI(p.id);
-      if (gen !== previewGenRef.current) return;
-      const legacyWidgets = Array.isArray(ui?.widgets) ? ui!.widgets : [];
-      const slotWidgets = Array.isArray(ui?.slots)
-        ? ui!.slots.flatMap((s) => (Array.isArray(s?.layout?.widgets) ? s.layout!.widgets : []))
-        : [];
-      const widgets = legacyWidgets.length > 0 ? legacyWidgets : slotWidgets;
-      if (widgets.length > 0) {
-        setPreviewLayout({
-          title: asText(ui?.title ?? ui?.slots?.[0]?.title) || i18nT('settingsPanels.k_dd195ecf'),
-          widgets,
-        } as UILayout);
-      } else {
-        setPreviewError(i18nT('settingsPanels.k_8beedd02'));
-      }
-    } catch (e: unknown) {
-      if (gen !== previewGenRef.current) return;
-      setPreviewError(extractApiErrorMessage(e, i18nT('settingsPanels.k_5d6c5650')));
-    } finally {
-      if (gen === previewGenRef.current) setPreviewLoading(false);
-    }
-  };
-
-  const runSelfCheck = async (p: PluginItem) => {
-    setSelfCheckBusyId(p.id);
-    try {
-      const { data } = await getApiClient().post('/api/tool/execute', {
-        name: `${p.id}_doctor`,
-        params: {},
-      });
-      const out = (data as { output?: Record<string, unknown> })?.output ?? {};
-      const available = Boolean(out.available);
-      const layout = asText(out.layout ?? (out.paths as Record<string, unknown> | undefined)?.layout);
-      const lines = [
-        i18nT('settingsPanels.k_4d2dc3e9', { v0: p.id }),
-        i18nT('residual.probeResultText', { v0: available ? i18nT('settingsPanels.k_e91365cf') : i18nT('settingsPanels.k_beff4a1c') }),
-        layout ? i18nT('settingsPanels.k_70415414', { v0: layout }) : '',
-        out.error ? i18nT('settingsPanels.k_3d60a8de', { v0: asText(out.error) }) : '',
-        out.layouts && typeof out.layouts === 'object' ? i18nT('settingsPanels.k_1aa623d6', { v0: Object.keys(out.layouts as object).length }) : '',
-        Array.isArray(out.kinds) ? i18nT('settingsPanels.k_3d51a2da', { v0: out.kinds.length }) : '',
-        Array.isArray(out.audit_rules) ? i18nT('settingsPanels.k_5009568f', { v0: out.audit_rules.length }) : '',
-      ].filter(Boolean);
-      setSelfCheck({ id: p.id, text: lines.join('\n') });
-    } catch (e: unknown) {
-      setSelfCheck({
-        id: p.id,
-        text: [
-          i18nT('settingsPanels.k_4d2dc3e9', { v0: p.id }),
-          i18nT('settingsPanels.k_4889eb15'),
-          extractApiErrorMessage(e, i18nT('settingsPanels.k_4889eb15')),
-        ].join('\n'),
-      });
-    } finally {
-      setSelfCheckBusyId((cur) => (cur === p.id ? null : cur));
-    }
-  };
-
-  const load = async () => {
-    const gen = ++loadGenRef.current;
-    setLoading(true);
-    try {
-      const [loaded, discovered, healthRes] = await Promise.allSettled([
-        pluginApi.list(),
-        pluginApi.discover(),
-        pluginApi.health(),
-      ]);
-      if (gen !== loadGenRef.current) return;
-      const loadedList = loaded.status === 'fulfilled' ? normalizePluginList(loaded.value) : [];
-      const discoveredIds = discovered.status === 'fulfilled' && Array.isArray(discovered.value)
-        ? (discovered.value as unknown[]).map((x) => asText(x)).filter(Boolean)
-        : [];
-      const loadedIds = new Set(loadedList.map((p) => p.id));
-      const unloadedPlugins: PluginItem[] = discoveredIds
-        .filter((id) => !loadedIds.has(id))
-        .map((id) => ({ id, name: id, kind: 'capability', loaded: false, description: i18nT('settingsPanels.k_43e203c1') }));
-      const merged = [...loadedList, ...unloadedPlugins];
-      const healthData = healthRes.status === 'fulfilled' ? healthRes.value : null;
-      setHealth(healthData);
-      setPlugins(attachPluginHealth(merged, healthData?.plugins));
-    } catch {
-      if (gen !== loadGenRef.current) return;
-      setPlugins([]);
-      setHealth(null);
-    } finally {
-      if (gen === loadGenRef.current) setLoading(false);
-    }
-  };
-
-  useEffect(() => { void load(); }, []);
 
   const toggle = async (p: PluginItem) => {
     setBusyId(p.id);
@@ -258,11 +190,12 @@ export function PluginsPanel() {
     }
   };
 
-  const removePlugin = async (p: PluginItem) => {
-    if (!window.confirm(i18nT('settingsPanels.k_6103b5e6', { v0: asText(p.name) }))) return;
+  const performRemovePlugin = async (p: PluginItem) => {
+    setRemoveTarget(null);
     setBusyId(p.id);
     try {
       await pluginApi.remove(p.id);
+      if (drawerPluginId === p.id) setDrawerPluginId(null);
       invalidatePluginSlots();
       await load();
       toast(i18nT('settingsPanels.k_4ddd42c8', { v0: p.id }));
@@ -273,113 +206,72 @@ export function PluginsPanel() {
     }
   };
 
-  const openConfig = async (p: PluginItem) => {
-    const gen = ++configGenRef.current;
-    setConfigId(p.id);
-    setConfigFields({});
-    setConfigError(null);
-    setConfigLoading(true);
-    try {
-      const cfg = await pluginApi.getConfig(p.id) as unknown as PluginConfigResponse;
-      if (gen !== configGenRef.current) return;
-      setConfigFields(cfg?.fields || {});
-    } catch (e: unknown) {
-      if (gen !== configGenRef.current) return;
-      setConfigError(extractApiErrorMessage(e, i18nT('settingsPanels.k_fc8bd476')));
-    } finally {
-      if (gen === configGenRef.current) setConfigLoading(false);
+  const openDrawer = (p: PluginItem, tab: PluginDrawerTab = 'overview') => {
+    setDrawerInitialTab(tab);
+    setDrawerPluginId(p.id);
+  };
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<FilterKind, number> = {
+      all: plugins.length,
+      active: 0,
+      degraded: 0,
+      missing_deps: 0,
+      error: 0,
+      disabled: 0,
+    };
+    for (const p of plugins) {
+      counts[resolvePluginStatus(p)] += 1;
     }
-  };
+    return counts;
+  }, [plugins]);
 
-  const updateField = (key: string, value: unknown) => {
-    setConfigFields((prev) => ({
-      ...prev,
-      [key]: { ...prev[key], value },
-    }));
-    setConfigError(null);
-  };
+  const filteredPlugins = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return plugins.filter((p) => {
+      if (statusFilter !== 'all' && resolvePluginStatus(p) !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        asText(p.name).toLowerCase().includes(q)
+        || asText(p.id).toLowerCase().includes(q)
+        || asText(p.description).toLowerCase().includes(q)
+        || asText(p.kind).toLowerCase().includes(q)
+      );
+    });
+  }, [plugins, search, statusFilter]);
 
-  const saveConfig = async () => {
-    if (!configId) return;
-    const masked = Object.values(configFields).some(
-      (f) => f.secret && typeof f.value === 'string' && f.value.includes('****'),
-    );
-    if (masked) toast(i18nT('settingsPanels.k_d8fc72b4'), 'info');
-    const yaml = buildConfigYaml(configFields);
-    if (!yaml) return;
-    setConfigSaving(true);
-    setConfigError(null);
-    try {
-      await pluginApi.saveConfig(configId, yaml);
-      // P6：保存配置后失效插槽缓存并刷新列表与健康状态，给出明确成功反馈
-      invalidatePluginSlots();
-      await load();
-      toast(i18nT('settingsPanels.configSaved'), 'success');
-      closeConfig();
-    } catch (e: unknown) {
-      const resp = (e as { response?: { status?: number; data?: { detail?: { message?: string; errors?: string[] } | string } } }).response;
-      if (resp?.status === 400) {
-        const detail = resp.data?.detail;
-        const errors = typeof detail === 'object' && detail !== null
-          ? (detail as { errors?: string[] }).errors?.join('\n') || asText((detail as { message?: unknown }).message)
-          : asText(detail);
-        setConfigError(i18nT('settingsPanels.k_cb6bc2ba', { v0: errors }));
-      } else {
-        setConfigError(extractApiErrorMessage(e, i18nT('settingsPanels.k_40525a73')));
-      }
-    } finally {
-      setConfigSaving(false);
-    }
-  };
-
-  const deleteConfig = async () => {
-    if (!configId) return;
-    const targetId = configId;
-    const gen = ++configGenRef.current;
-    setConfigSaving(true);
-    setConfigError(null);
-    try {
-      await pluginApi.deleteConfig(targetId);
-      const cfg = await pluginApi.getConfig(targetId) as unknown as PluginConfigResponse;
-      if (gen === configGenRef.current) {
-        setConfigFields(cfg?.fields || {});
-      }
-      invalidatePluginSlots();
-      await load();
-      toast(i18nT('settingsPanels.configReset'), 'success');
-    } catch (e: unknown) {
-      if (gen === configGenRef.current) {
-        setConfigError(extractApiErrorMessage(e, i18nT('settingsPanels.k_8b4dc9f1')));
-      }
-    } finally {
-      setConfigSaving(false);
-    }
-  };
-
-  const closeConfig = () => {
-    configGenRef.current += 1;
-    setConfigId(null);
-    setConfigFields({});
-    setConfigError(null);
-  };
+  const drawerPlugin = useMemo(
+    () => (drawerPluginId ? plugins.find((p) => p.id === drawerPluginId) ?? null : null),
+    [plugins, drawerPluginId],
+  );
 
   const loadedCount = plugins.filter((p) => p.loaded).length;
   const overall = asText(health?.overall);
   const overallTone = overall === 'ok' ? 'ok' : overall === 'error' ? 'error' : overall ? 'warn' : 'unknown';
 
+  const FILTER_PILLS: Array<{ id: FilterKind; label: string }> = [
+    { id: 'all', label: i18nT('plugins.filterAll') },
+    { id: 'active', label: i18nT('plugins.statusActive') },
+    { id: 'degraded', label: i18nT('plugins.statusDegraded') },
+    { id: 'missing_deps', label: i18nT('plugins.statusMissingDeps') },
+    { id: 'error', label: i18nT('plugins.statusError') },
+    { id: 'disabled', label: i18nT('plugins.statusDisabled') },
+  ];
+
   return (
-    <>
-      <div className="flex items-center gap-4 mb-6 bg-surface-container border border-outline-variant/30 rounded-cw-md px-5 py-3.5">
-        <span className="w-10 h-10 rounded-cw-sm bg-primary-container flex items-center justify-center">
+    <div className="space-y-5 w-full max-w-[1200px]">
+      {/* KPI 摘要条 + 精简操作组 */}
+      <div className="flex flex-wrap items-center gap-4 bg-surface-container border border-outline-variant/30 rounded-cw-md px-5 py-3.5">
+        <span className="w-10 h-10 rounded-cw-sm bg-primary-container flex items-center justify-center shrink-0">
           <Puzzle className="w-5 h-5 text-on-primary-container" />
         </span>
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-[220px]">
           <p className="text-body-sm font-semibold text-on-surface">{i18nT('settingsPanels.k_4e9ef8cf')}</p>
-          <p className="font-mono text-caption text-on-surface-variant">
-            {loadedCount}/{plugins.length} LOADED
+          <p className="font-mono text-caption text-on-surface-variant flex flex-wrap items-center gap-x-2">
+            <span>{loadedCount}/{plugins.length} LOADED</span>
             {health && (
               <>
-                {' · '}
+                <span>·</span>
                 <span className={cn(
                   overallTone === 'ok' ? 'text-track-audio'
                     : overallTone === 'error' ? 'text-error'
@@ -387,34 +279,48 @@ export function PluginsPanel() {
                 )}>
                   HEALTH:{overall.toUpperCase()}
                 </span>
-                {(health.errors_total ?? 0) > 0 && i18nT('settingsPanels.k_e3ceeb7a', { v0: health.errors_total })}
-                {typeof health.prompts_registered === 'number' && ` · ${health.prompts_registered} prompt`}
+                {(health.errors_total ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => { setErrorsOpen(true); void loadErrors(); }}
+                    className="text-error hover:underline cursor-pointer"
+                  >
+                    {i18nT('settingsPanels.k_e3ceeb7a', { v0: health.errors_total })}
+                  </button>
+                )}
+                {typeof health.prompts_registered === 'number' && (
+                  <span>· {health.prompts_registered} prompt</span>
+                )}
               </>
             )}
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} /> {i18nT('common.refresh')}
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => { setHealthOpen(true); void load(); }}>
-          <Activity className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_e0b10019')}
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => { setContribOpen(true); void loadContributions(contribOwner); }}>
-          <GitBranch className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_aad4c18a')}
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => { setErrorsOpen(true); void loadErrors(); }}>
-          <AlertTriangle className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_179a984d')}
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => { setPromptSymsOpen(true); void loadPromptSymbols(); }}>
-          <FileText className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_839198f5')}
-        </Button>
-        <Button size="sm" onClick={() => void loadAll()} disabled={loadingAll}>
-          {loadingAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />} {i18nT('settingsPanels.k_46889152')}
-        </Button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} /> {i18nT('common.refresh')}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => { setHealthOpen(true); void load(); }}>
+            <Activity className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_e0b10019')}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => { setContribOpen(true); void loadContributions(contribOwner); }}>
+            <GitBranch className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_aad4c18a')}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => { setErrorsOpen(true); void loadErrors(); }}>
+            <AlertTriangle className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_179a984d')}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => { setPromptSymsOpen(true); void loadPromptSymbols(); }}>
+            <FileText className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_839198f5')}
+          </Button>
+          <Button size="sm" onClick={() => void loadAll()} disabled={loadingAll}>
+            {loadingAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />} {i18nT('settingsPanels.k_46889152')}
+          </Button>
+        </div>
       </div>
 
+      {/* 风格解释器活跃 owner */}
       {health?.style_interpreter && (health.style_interpreter.candidates?.length ?? 0) > 0 && (
-        <div className="mb-5 max-w-[820px] bg-surface-container border border-outline-variant/30 rounded-cw-sm px-4 py-3">
+        <div className="bg-surface-container border border-outline-variant/30 rounded-cw-sm px-4 py-3">
           <p className="flex items-center gap-1.5 text-label-sm text-on-surface-variant mb-1">
             <Wand2 className="w-3.5 h-3.5 text-primary" /> {i18nT('settingsPanels.k_990e6caa')}{' '}
             <span className="font-mono text-caption">
@@ -427,32 +333,86 @@ export function PluginsPanel() {
         </div>
       )}
 
-      <div className="space-y-2.5 max-w-[820px]">
+      {/* 搜索 + 5 态筛选胶囊 */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[220px] max-w-sm">
+          <Search className="w-3.5 h-3.5 text-on-surface-variant/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={i18nT('plugins.searchPlaceholder')}
+            aria-label={i18nT('plugins.searchPlaceholder')}
+            data-testid="plugins-search"
+            className="w-full bg-surface-container rounded-cw-sm pl-9 pr-3 py-1.5 text-body-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="plugins-filter-pills">
+          {FILTER_PILLS.map((pill) => {
+            const active = statusFilter === pill.id;
+            const count = statusCounts[pill.id];
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                aria-pressed={active}
+                data-testid={`filter-pill-${pill.id}`}
+                onClick={() => setStatusFilter(pill.id)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-cw-full text-caption border transition-colors cursor-pointer',
+                  active
+                    ? 'bg-primary/15 text-primary border-primary/40 font-medium'
+                    : 'bg-surface-container text-on-surface-variant border-outline-variant/25 hover:text-on-surface',
+                )}
+              >
+                <span>{pill.label}</span>
+                <span className="font-mono text-[10px] opacity-80">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 全宽插件卡片列表 */}
+      <div className="space-y-2.5">
         {loading ? (
           Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-20 bg-surface-container rounded-cw-md animate-pulse" />)
-        ) : plugins.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-14 text-center gap-2
-            border border-dashed border-outline-variant/30 rounded-cw-md">
+        ) : filteredPlugins.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-14 text-center gap-2 border border-dashed border-outline-variant/30 rounded-cw-md">
             <Puzzle className="w-8 h-8 text-on-surface-variant/40" />
-            <p className="text-body-sm text-on-surface-variant">{i18nT('settingsPanels.k_6f3f0739')}</p>
-            <p className="text-caption text-on-surface-variant/60">{i18nT('settingsPanels.k_b1062c00')}</p>
+            <p className="text-body-sm text-on-surface-variant">
+              {plugins.length === 0 ? i18nT('settingsPanels.k_6f3f0739') : i18nT('common.noResults')}
+            </p>
+            {plugins.length === 0 && (
+              <p className="text-caption text-on-surface-variant/60">{i18nT('settingsPanels.k_b1062c00')}</p>
+            )}
           </div>
         ) : (
-          plugins.map((p, i) => {
+          filteredPlugins.map((p, i) => {
+            const status = resolvePluginStatus(p);
             const issues = textList(p.health?.issues);
             const missingDeps = textList(p.health?.missing_dependencies);
+            const showHumanName = asText(p.name) && asText(p.name) !== asText(p.id);
             return (
               <div
                 key={p.id}
+                data-testid={`plugin-card-${p.id}`}
                 className={cn(
-                  'relative flex items-center gap-4 bg-surface-container border rounded-cw-md px-5 py-4 overflow-hidden transition-all duration-short3 group hover:-translate-y-0.5',
-                  p.loaded ? 'border-track-audio/35 hover:shadow-lg hover:shadow-track-audio/5' : 'border-outline-variant/30 opacity-80',
+                  'relative flex items-center gap-4 bg-surface-container border rounded-cw-md px-5 py-4 overflow-hidden transition-all duration-short3 group hover:border-primary/40',
+                  status === 'error'
+                    ? 'border-error/40'
+                    : status === 'missing_deps' || status === 'degraded'
+                      ? 'border-warning/35'
+                      : p.loaded
+                        ? 'border-track-audio/35'
+                        : 'border-outline-variant/30 opacity-85',
                 )}
-                style={{ animationDelay: `${i * 40}ms` }}
+                style={{ animationDelay: `${i * 30}ms` }}
               >
                 <span className={cn(
                   'absolute left-0 top-0 bottom-0 w-1 transition-colors duration-medium2',
-                  p.health?.status === 'error' ? 'bg-error' : p.loaded ? 'bg-track-audio' : 'bg-outline-variant/40',
+                  status === 'error' ? 'bg-error'
+                    : status === 'missing_deps' || status === 'degraded' ? 'bg-warning'
+                      : p.loaded ? 'bg-track-audio' : 'bg-outline-variant/40',
                 )} />
 
                 <span className={cn(
@@ -462,11 +422,21 @@ export function PluginsPanel() {
                   <Puzzle className="w-5 h-5" />
                 </span>
 
-                <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <p className="font-mono text-body-sm font-semibold text-on-surface truncate">{asText(p.id)}</p>
+                {/* 主体点击打开 5-Tab 详情抽屉 */}
+                <button
+                  type="button"
+                  onClick={() => openDrawer(p, 'overview')}
+                  className="flex-1 min-w-0 text-left cursor-pointer"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-body-sm font-semibold text-on-surface truncate">
+                      {showHumanName ? asText(p.name) : asText(p.id)}
+                    </span>
+                    {showHumanName && (
+                      <span className="font-mono text-caption text-on-surface-variant/70 shrink-0">{asText(p.id)}</span>
+                    )}
                     {p.version && <span className="font-mono text-caption text-on-surface-variant shrink-0">v{asText(p.version)}</span>}
-                    {p.kind && <span className="text-caption text-on-surface-variant/50 font-mono">{asText(p.kind)}</span>}
+                    {p.kind && <span className="text-caption text-on-surface-variant/55 font-mono">{asText(p.kind)}</span>}
                     {p.agents && p.agents.length > 0 && (
                       <span className="font-mono text-caption text-primary/80 shrink-0" title={p.agents.join(', ')}>
                         {p.agents.length} agent{p.agents.length > 1 ? 's' : ''}
@@ -511,18 +481,19 @@ export function PluginsPanel() {
                   </div>
                   {p.description && <p className="text-caption text-on-surface-variant truncate mt-0.5">{asText(p.description)}</p>}
                   {issues.length > 0 && (
-                    <p className="text-caption text-on-surface-variant/70 mt-0.5 truncate" title={issues.join('；')}>
+                    <p className="text-caption text-on-surface-variant/75 mt-0.5 truncate" title={issues.join('；')}>
                       {i18nT('settingsPanels.k_3bd2c577')}{issues.join('；')}
                     </p>
                   )}
-                </div>
+                </button>
 
-                <StatusPill ok={p.loaded} label={p.loaded ? 'ACTIVE' : 'OFF'} />
+                {/* 5 态语义徽标 */}
+                <StatusPill status={status} pluginId={p.id} />
 
                 {p.loaded && (
                   <button
                     type="button"
-                    onClick={() => void openConfig(p)}
+                    onClick={() => openDrawer(p, 'config')}
                     className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
                     title={i18nT('settingsPanels.k_d7d7ce79')}
                   >
@@ -532,28 +503,16 @@ export function PluginsPanel() {
 
                 <button
                   type="button"
-                  onClick={() => void openPreview(p)}
+                  onClick={() => openDrawer(p, 'contributions')}
                   className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
                   title={i18nT('settingsPanels.k_646b97af')}
                 >
                   <Eye className="w-3.5 h-3.5" />
                 </button>
 
-                {p.loaded && (
-                  <button
-                    type="button"
-                    onClick={() => void runSelfCheck(p)}
-                    disabled={selfCheckBusyId === p.id}
-                    className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-                    title={i18nT('settingsPanels.k_c2d33da8')}
-                  >
-                    {selfCheckBusyId === p.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Activity className="w-3.5 h-3.5" />}
-                  </button>
-                )}
-
                 <button
                   type="button"
-                  onClick={() => void removePlugin(p)}
+                  onClick={() => setRemoveTarget(p)}
                   disabled={busyId === p.id}
                   className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
                   title={i18nT('settingsPanels.k_5819189b')}
@@ -588,71 +547,29 @@ export function PluginsPanel() {
         )}
       </div>
 
-      {configId && (
-        <Modal onClose={closeConfig} title={i18nT('settingsPanels.k_fb7f7dd9', { v0: configId })} maxWidth="max-w-lg">
-          {configLoading ? (
-            <div className="flex items-center gap-2 text-label-sm text-on-surface-variant py-4">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" /> {i18nT('settingsPanels.k_3f90c86b')}
-            </div>
-          ) : Object.keys(configFields).length === 0 ? (
-            <p className="text-label-sm text-on-surface-variant text-center py-4">{i18nT('settingsPanels.k_76d463c1')}</p>
-          ) : (
-            <>
-              <div className="space-y-3">
-                {Object.entries(configFields).map(([key, field]) => (
-                  <div key={key}>
-                    <label className="block text-label font-medium text-on-surface-variant mb-1">
-                      {asText(field.label) || key}
-                      {field.description && (
-                        <span className="block text-caption text-on-surface-variant/60 font-normal mt-0.5">{asText(field.description)}</span>
-                      )}
-                      {field.secret && (
-                        <span className="block text-caption text-on-surface-variant/60 font-normal mt-0.5">
-                          {i18nT('settingsPanels.k_c5bd3975')}
-                        </span>
-                      )}
-                    </label>
-                    <ConfigValueInput
-                      type={field.type}
-                      value={field.value}
-                      secret={Boolean(field.secret)}
-                      onChange={(v) => updateField(key, v)}
-                    />
-                  </div>
-                ))}
-              </div>
+      {/* D2：右侧单插件 5-Tab 详情抽屉 */}
+      <PluginDetailDrawer
+        plugin={drawerPlugin}
+        initialTab={drawerInitialTab}
+        busy={drawerPlugin ? busyId === drawerPlugin.id : false}
+        onClose={() => setDrawerPluginId(null)}
+        onToggle={(p) => void toggle(p)}
+        onRequestRemove={(p) => setRemoveTarget(p)}
+        onChanged={load}
+      />
 
-              {configError && (
-                <div className="bg-error/10 border border-error/30 rounded-cw-xs px-3 py-2 text-label-sm text-error whitespace-pre-wrap">{configError}</div>
-              )}
+      {/* 卸载确认弹窗 */}
+      <ConfirmDialog
+        open={removeTarget !== null}
+        title={i18nT('plugins.removePluginTitle')}
+        description={removeTarget ? i18nT('settingsPanels.k_6103b5e6', { v0: asText(removeTarget.name) }) : undefined}
+        confirmLabel={i18nT('plugins.removePluginConfirm')}
+        variant="danger"
+        onCancel={() => setRemoveTarget(null)}
+        onConfirm={() => { if (removeTarget) void performRemovePlugin(removeTarget); }}
+      />
 
-              <div className="flex gap-2">
-                <Button onClick={() => void saveConfig()} disabled={configSaving} className="flex-1">
-                  {configSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  {i18nT('settingsPanels.k_817af187')}
-                </Button>
-                <Button variant="outline" onClick={() => void deleteConfig()} disabled={configSaving} className="flex-1">
-                  <Trash2 className="w-4 h-4" />
-                  {i18nT('settings.apiUrlDefault')}
-                </Button>
-              </div>
-            </>
-          )}
-        </Modal>
-      )}
-
-      {selfCheck && (
-        <Modal
-          onClose={() => setSelfCheck(null)}
-          title={i18nT('settingsPanels.k_124d161b', { v0: selfCheck.id })}
-          icon={<Activity className="w-4 h-4 text-primary" />}
-        >
-          <pre className="text-caption whitespace-pre-wrap break-words text-on-surface-variant font-mono">
-            {selfCheck.text}
-          </pre>
-        </Modal>
-      )}
-
+      {/* 全局健康详情 */}
       {healthOpen && (
         <Modal
           onClose={() => setHealthOpen(false)}
@@ -714,6 +631,7 @@ export function PluginsPanel() {
         </Modal>
       )}
 
+      {/* 全局提示词符号 */}
       {promptSymsOpen && (
         <Modal
           onClose={() => setPromptSymsOpen(false)}
@@ -777,6 +695,7 @@ export function PluginsPanel() {
         </Modal>
       )}
 
+      {/* 全局贡献清单 */}
       {contribOpen && (
         <Modal
           onClose={() => setContribOpen(false)}
@@ -822,6 +741,7 @@ export function PluginsPanel() {
         </Modal>
       )}
 
+      {/* 全局错误通道 */}
       {errorsOpen && (
         <Modal
           onClose={() => setErrorsOpen(false)}
@@ -859,32 +779,10 @@ export function PluginsPanel() {
           )}
         </Modal>
       )}
-
-      {previewId && (
-        <Modal
-          onClose={() => { previewGenRef.current += 1; setPreviewId(null); }}
-          title={i18nT('settingsPanels.k_80fcf6fc', { v0: previewId })}
-          maxWidth="max-w-md"
-          icon={<Box className="w-4 h-4 text-primary" />}
-        >
-          {previewLoading ? (
-            <div className="flex items-center gap-2 text-label-sm text-on-surface-variant py-4">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" /> {i18nT('settingsPanels.k_a6e0b3c6')}
-            </div>
-          ) : previewError ? (
-            <p className="text-label-sm text-error py-4">{previewError}</p>
-          ) : previewLayout ? (
-            <div className="bg-surface rounded-cw-sm border border-outline-variant/20 p-3">
-              <PluginLayoutRenderer layout={previewLayout} readOnly />
-            </div>
-          ) : null}
-        </Modal>
-      )}
-    </>
+    </div>
   );
 }
 
-/** 统一的弹层外壳 */
 function Modal({ title, icon, children, onClose, maxWidth = 'max-w-lg', headerExtra }: {
   title: string;
   icon?: React.ReactNode;
@@ -927,15 +825,29 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function StatusPill({ ok, label }: { ok: boolean; label: string }) {
+function StatusPill({ status, pluginId }: { status: PluginLifecycleStatus; pluginId: string }) {
   useTranslation();
   return (
-    <span className={cn(
-      'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-cw-full font-mono text-caption border shrink-0',
-      ok ? 'bg-track-audio/10 text-track-audio border-track-audio/30' : 'bg-surface-container-high text-on-surface-variant border-outline-variant/30',
-    )}>
-      <i className={cn('w-1.5 h-1.5 rounded-full', ok ? 'bg-track-audio animate-pulse' : 'bg-outline-variant')} />
-      {label}
+    <span
+      data-testid={`plugin-status-${pluginId}`}
+      data-status={status}
+      className={cn(
+        'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-cw-full font-mono text-caption border shrink-0',
+        status === 'active' && 'bg-track-audio/10 text-track-audio border-track-audio/30',
+        status === 'degraded' && 'bg-warning/10 text-warning border-warning/30',
+        status === 'missing_deps' && 'bg-warning/10 text-warning border-warning/30',
+        status === 'error' && 'bg-error/10 text-error border-error/30',
+        status === 'disabled' && 'bg-surface-container-high text-on-surface-variant border-outline-variant/30',
+      )}
+    >
+      <i className={cn(
+        'w-1.5 h-1.5 rounded-full',
+        status === 'active' ? 'bg-track-audio animate-pulse'
+          : status === 'error' ? 'bg-error'
+            : status === 'degraded' || status === 'missing_deps' ? 'bg-warning'
+              : 'bg-outline-variant',
+      )} />
+      {statusLabel(status)}
     </span>
   );
 }
@@ -961,7 +873,6 @@ export function buildConfigYaml(fields: Record<string, PluginConfigField>): stri
     lines.push(`    type: ${f.type || 'string'}`);
     lines.push(`    label: ${yamlDoubleQuote(f.label ?? key)}`);
     if (f.description) lines.push(`    description: ${yamlDoubleQuote(f.description)}`);
-    // P1-10：secret 标记必须透传——丢失后后端不再加密该字段
     if (f.secret) lines.push('    secret: true');
     if (f.type === 'string') {
       lines.push(`    value: ${yamlDoubleQuote(f.value ?? '')}`);
