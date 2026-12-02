@@ -148,16 +148,30 @@ export function useRequirementsActions(params: {
     setStopping(true);
     try {
       const res = await requirementsApi.stop(sessionId);
-      setStatus('plan_ready');
-      useAgentStore.getState().setRequirementsBusy(false);
-      cancelSessionInFlight(sessionId);
-      if (res?.note) {
-        addMessage({
-          id: uid('m'),
-          role: 'assistant',
-          timestamp: new Date().toISOString(),
-          content: String(res.note),
-        });
+      // S19（不变量 #20）：仅在后端确认 stopped === true 时才按 res.status 回写会话状态并结束忙态
+      if (res?.stopped === true) {
+        const VALID_STOP_STATUS: RequirementsStatus[] = [
+          'idle', 'gathering', 'brief_ready', 'brief_confirmed', 'planning',
+          'plan_ready', 'plan_confirmed', 'pipeline_running', 'pipeline_done', 'completed',
+        ];
+        const nextStatus = VALID_STOP_STATUS.includes(res.status as RequirementsStatus)
+          ? (res.status as RequirementsStatus)
+          : 'plan_ready';
+        setStatus(nextStatus);
+        useAgentStore.getState().setRequirementsBusy(false);
+        cancelSessionInFlight(sessionId);
+        if (res.note) {
+          const noteText = asText(res.note);
+          addMessage({
+            id: uid('m'),
+            role: 'assistant',
+            timestamp: new Date().toISOString(),
+            content: noteText,
+          });
+          pushLocal(sessionId, 'stopped', noteText);
+        }
+      } else if (res?.note) {
+        toast(asText(res.note), 'info');
       }
       void refreshQuestions(sessionId);
     } catch (e) {
@@ -165,7 +179,7 @@ export function useRequirementsActions(params: {
     } finally {
       setStopping(false);
     }
-  }, [stopping, setStatus, addMessage, refreshQuestions]);
+  }, [stopping, setStatus, addMessage, pushLocal, refreshQuestions]);
 
   const sendChat = useCallback(async (sessionId: string, message: string) => {
     addMessage({ id: uid('m'), role: 'user', content: message, timestamp: new Date().toISOString() });
@@ -273,7 +287,8 @@ export function useRequirementsActions(params: {
       if (dispatchTaskId && dispatchTaskId !== contTaskId) {
         void useTaskStore.getState().load(dispatchTaskId).catch(() => {});
       }
-      const finalContent = (res.reply ?? res.message ?? i18nT('feat_agent.k_ba519aac')) as string;
+      const rawReply = res.reply ?? res.message;
+      const finalContent = rawReply != null && rawReply !== '' ? asText(rawReply) : i18nT('feat_agent.k_ba519aac');
       if (streamId) {
         useAgentStore.getState().updateRequirementsMessage(streamId, {
           content: finalContent,

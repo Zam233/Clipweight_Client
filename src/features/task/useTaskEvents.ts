@@ -1,10 +1,11 @@
 /**
- * 任务事件订阅（路线 C / C4 / WP-1.2）。
+ * 任务事件订阅（路线 C / C4 / WP-1.2 / WP-1.4）。
  *
- * WP-1.2 升级：
- * - 动态 URL：`url: () => taskApi.eventsStreamUrl(taskId, useTaskStore.getState().lastSeq)`；
- * - 将 SSE 连接状态（loading / live / retry / stalled / down / ended）同步写入 `taskStore.streamLink`；
- * - 响应 `taskStore.streamReconnectTick` 支持用户一键手动重连。
+ * WP-1.4 升级：
+ * - S5：收到 `task_end` 后触发保序 `refreshAfterTaskEnd(taskId)` 补水 `usage/closeout/escrow`；
+ * - S6：`_terminal()` 跳过 `resume` 前已见过的旧 `task_end` seq，使恢复运行后立即重连；
+ * - S7：全部 SSE 回调严格校验 `activeTaskId === taskId`，防止后台子 Agent Tab 覆写主任务连接态；
+ * - S10：建连前保持 `'loading'`，待 `onOpen` 或首帧确认再转 `'live'`。
  */
 
 import { useEffect } from 'react';
@@ -48,13 +49,16 @@ function _terminal(): boolean {
   if (st.task && ['done', 'failed', 'cancelled', 'capped', 'unknown_terminal'].includes(st.task.status)) {
     return true;
   }
-  return st.events[st.events.length - 1]?.type === 'task_end';
+  const lastEv = st.events[st.events.length - 1];
+  // S6：resume 后忽略旧 task_end，仅对 seq > ignoreEndUpToSeq 的新 task_end 视作终态
+  return Boolean(lastEv && lastEv.type === 'task_end' && lastEv.seq > st.ignoreEndUpToSeq);
 }
 
 export function useTaskEvents(taskId: string | null, enabled = true): void {
   const applyEvent = useTaskStore((s) => s.applyEvent);
   const hydrateEvents = useTaskStore((s) => s.hydrateEvents);
   const setStreamLink = useTaskStore((s) => s.setStreamLink);
+  const refreshAfterTaskEnd = useTaskStore((s) => s.refreshAfterTaskEnd);
   const reconnectTick = useTaskStore((s) => s.streamReconnectTick);
 
   useEffect(() => {
@@ -67,6 +71,8 @@ export function useTaskEvents(taskId: string | null, enabled = true): void {
     }
     entry.refs += 1;
     const sub = entry;
+
+    const isActive = () => useTaskStore.getState().activeTaskId === taskId;
 
     const close = () => {
       sub.closed = true;
@@ -81,10 +87,15 @@ export function useTaskEvents(taskId: string | null, enabled = true): void {
       sub.handle = null;
       if (sub.refs <= 0) return;
 
-      setStreamLink('loading', { retryCount: 0, error: '' });
+      const curActive = useTaskStore.getState().activeTaskId;
+      if (curActive && curActive !== taskId) return;
+
+      if (isActive() || !curActive) {
+        setStreamLink('loading', { retryCount: 0, error: '' });
+      }
       await hydrateEvents(taskId, { sinceSeq: 0, limit: 2000 });
       if (sub.closed || sub.refs <= 0) return;
-      if (useTaskStore.getState().activeTaskId !== taskId) return;
+      if (!isActive()) return;
       if (_terminal()) {
         setStreamLink('ended', { retryCount: 0, error: '' });
         close();
@@ -94,38 +105,39 @@ export function useTaskEvents(taskId: string | null, enabled = true): void {
       sub.handle = connectSseStream({
         url: () => taskApi.eventsStreamUrl(taskId, useTaskStore.getState().lastSeq),
         onOpen: () => {
-          if (sub.closed || sub.refs <= 0) return;
-          if (useTaskStore.getState().activeTaskId !== taskId) return;
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
           setStreamLink('live', { retryCount: 0, error: '' });
         },
         onMessage: (raw) => {
-          if (sub.closed || sub.refs <= 0) return;
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
           const event = toTaskEvent(raw);
           if (!event) return;
           applyEvent(event, taskId);
           if (event.type === 'task_end') {
             setStreamLink('ended', { retryCount: 0, error: '' });
             close();
+            // S5：补水任务终态的 usage / closeout / escrow / blocker_code
+            void refreshAfterTaskEnd(taskId);
           } else if (useTaskStore.getState().streamLink !== 'live') {
             setStreamLink('live', { retryCount: 0, error: '' });
           }
         },
         onRetry: (attempt) => {
-          if (sub.closed || sub.refs <= 0) return;
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
           setStreamLink('retry', { retryCount: attempt });
           const last = useTaskStore.getState().lastSeq;
           void hydrateEvents(taskId, { sinceSeq: last, limit: 2000 });
         },
         onStall: () => {
-          if (sub.closed || sub.refs <= 0) return;
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
           setStreamLink('stalled');
         },
         onAuthError: () => {
-          if (sub.closed || sub.refs <= 0) return;
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
           setStreamLink('down', { error: 'HTTP 401' });
         },
         onGiveUp: () => {
-          if (sub.closed || sub.refs <= 0) return;
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
           setStreamLink('down');
         },
       });
@@ -140,5 +152,5 @@ export function useTaskEvents(taskId: string | null, enabled = true): void {
         if (_taskSubs.get(taskId) === sub) _taskSubs.delete(taskId);
       }
     };
-  }, [taskId, enabled, applyEvent, hydrateEvents, setStreamLink, reconnectTick]);
+  }, [taskId, enabled, applyEvent, hydrateEvents, setStreamLink, refreshAfterTaskEnd, reconnectTick]);
 }

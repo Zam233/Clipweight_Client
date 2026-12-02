@@ -132,7 +132,7 @@ function RequirementsBubble({
         : isError
           ? 'max-w-[92%] rounded-cw-md px-3 py-2 text-body-sm leading-relaxed bg-error/10 text-error border border-error/30 rounded-bl-cw-xs'
           : 'w-full px-1 py-1.5 text-body-sm leading-relaxed text-on-surface'}>
-        {m.role === 'user' ? m.content : <Markdown text={m.content} />}
+        {m.role === 'user' ? asText(m.content) : <Markdown text={asText(m.content)} />}
         {m.streaming && (
           <span
             className="inline-block w-1.5 h-3.5 align-text-bottom ml-0.5 bg-primary animate-pulse"
@@ -279,6 +279,8 @@ function RequirementsView() {
   }, [requirementsSessionId, actions.refreshQuestions]);
 
   // 任务运行或规划生成中低频轮询会话状态，确保终态及时恢复输入框
+  // S4：对 brief/plan 做内容签名比对，未变化绝不调 setBrief/setPlan（杜绝每 5s 误触发 PUT /api/project）；
+  //     且仅在 SSE 链接非 'live' 时按 latestSeq 增量补拉，严禁从 0 全量覆写。
   useEffect(() => {
     const sid = requirementsSessionId;
     if (!sid || !['pipeline_running', 'planning'].includes(String(status))) return undefined;
@@ -292,14 +294,24 @@ function RequirementsView() {
           const next = String(s?.status || '');
           if (!alive || !next) return;
           const changed = next !== status;
-          if (!changed && !s?.production_plan) return;
-          if (s?.creative_brief) setBrief(s.creative_brief);
-          if (s?.production_plan) setPlan(s.production_plan);
+          const curState = useAgentStore.getState();
+          const briefChanged = Boolean(
+            s?.creative_brief && JSON.stringify(s.creative_brief) !== JSON.stringify(curState.creativeBrief),
+          );
+          const planChanged = Boolean(
+            s?.production_plan && JSON.stringify(s.production_plan) !== JSON.stringify(curState.productionPlan),
+          );
+          if (!changed && !briefChanged && !planChanged) return;
+          if (briefChanged && s?.creative_brief) setBrief(s.creative_brief);
+          if (planChanged && s?.production_plan) setPlan(s.production_plan);
           if (changed) {
             setStatus(next as Parameters<typeof setStatus>[0]);
             useAgentStore.getState().setRequirementsBusy(false);
           }
-          void pullTimelineOnce(sid, 0);
+          const tlStore = useSessionTimelineStore.getState();
+          if (tlStore.link[sid] !== 'live') {
+            void pullTimelineOnce(sid, tlStore.latestSeq[sid] ?? 0);
+          }
           void actions.refreshQuestions(sid);
         } catch {
           /* ignore */

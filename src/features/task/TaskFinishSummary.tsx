@@ -34,11 +34,12 @@ export function TaskFinishSummary({
   status, finish, className, terminalReason, blockerCode, closeout, escrow,
 }: Props) {
   useTranslation();
-  const reason = finish?.reason || '';
-  const completed = finish?.completed ?? [];
-  const unfinished = finish?.unfinished ?? [];
+  const reason = asText(finish?.reason);
+  const completed = Array.isArray(finish?.completed) ? finish.completed : [];
+  const unfinished = Array.isArray(finish?.unfinished) ? finish.unfinished : [];
   const reasonEnum = terminalReason ?? finish?.terminal_reason ?? null;
   const closeoutMode = closeout?.mode === 'soft_landing';
+  const fmtUsd = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(4) : '0.0000');
 
   if (!finish) {
     const terminal = ['done', 'failed', 'cancelled', 'capped', 'unknown_terminal'].includes(status);
@@ -87,21 +88,21 @@ export function TaskFinishSummary({
             : closeout?.deliverable_status === 'partial'
               ? i18nT('feat_task.k_eab3436c')
               : i18nT('feat_task.k_67fbb1d1')}。
-          {closeout?.report_path ? i18nT('feat_task.k_d09128d5', { v0: closeout.report_path }) : ''}
+          {closeout?.report_path ? i18nT('feat_task.k_d09128d5', { v0: asText(closeout.report_path) }) : ''}
         </p>
       )}
 
       {escrow && escrow.state !== 'disabled' && (
         <p className="mb-1 text-caption text-on-surface-variant/80"
           data-testid="finish-escrow">
-          {i18nT('feat_task.k_2056b858')}{escrow.reserve_usd.toFixed(4)}{i18nT('feat_task.k_135fb408')}{escrow.main_spent_usd.toFixed(4)}{i18nT('feat_task.k_c3650dda')}{escrow.quality_spent_usd.toFixed(4)}{i18nT('feat_task.k_4564756e')}{escrow.released_usd.toFixed(4)}{i18nT('feat_task.k_3e13d069')} </p>
+          {i18nT('feat_task.k_2056b858')}{fmtUsd(escrow.reserve_usd)}{i18nT('feat_task.k_135fb408')}{fmtUsd(escrow.main_spent_usd)}{i18nT('feat_task.k_c3650dda')}{fmtUsd(escrow.quality_spent_usd)}{i18nT('feat_task.k_4564756e')}{fmtUsd(escrow.released_usd)}{i18nT('feat_task.k_3e13d069')} </p>
       )}
 
       {reasonEnum && reasonEnum !== 'achieved' && (
         <p className="mb-1 text-caption text-on-surface-variant/60"
           data-testid="finish-terminal-reason">
-          {i18nT('feat_task.k_6967133a')}{reasonEnum}
-          {blockerCode ? i18nT('feat_task.k_96766df9', { v0: blockerCode }) : ''}
+          {i18nT('feat_task.k_6967133a')}{asText(reasonEnum)}
+          {blockerCode ? i18nT('feat_task.k_96766df9', { v0: asText(blockerCode) }) : ''}
         </p>
       )}
 

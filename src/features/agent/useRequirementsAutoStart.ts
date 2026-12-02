@@ -5,6 +5,7 @@ import { useAgentStore } from '@/stores/agentStore';
 import { requirementsApi } from '@/services/api';
 import { StreamTimeoutError } from '@/services/api/ssePost';
 import { uid } from '@/lib/utils';
+import { asText } from '@/lib/render';
 import { demoBrief } from './AgentPanel';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { resolveMessageAttachments } from './requirementsAttachments';
@@ -136,7 +137,8 @@ export function useRequirementsAutoStart(ready: boolean) {
           if (brief) { ag2.setCreativeBrief(brief); ag2.setRequirementsStatus('brief_ready'); }
           if (plan) { ag2.setProductionPlan(plan); ag2.setRequirementsStatus('plan_ready'); }
           const att = resolveMessageAttachments(chatRes.status as string, brief, plan);
-          const finalText = String(chatRes.reply ?? chatRes.message ?? i18nT('feat_agent.k_ba519aac'));
+          const rawReply = chatRes.reply ?? chatRes.message;
+          const finalText = rawReply != null && rawReply !== '' ? asText(rawReply) : i18nT('feat_agent.k_ba519aac');
           if (streamedId) {
             // 收尾：用权威 reply 替换打字气泡，不再新增一条
             useAgentStore.getState().updateRequirementsMessage(streamedId, {

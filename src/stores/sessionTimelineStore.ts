@@ -173,7 +173,32 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
     const bucket: SessionBucket = { ...(s.bySession[sessionId] ?? {}) };
     for (const item of items) {
       if (!item || typeof item.seq !== 'number') continue;
-      bucket[item.seq] = { ...(bucket[item.seq] ?? {}), ...item, seq: item.seq };
+      const prev = bucket[item.seq];
+      if (!prev) {
+        bucket[item.seq] = { ...item, seq: item.seq };
+        continue;
+      }
+      // S4：REST 补拉不得把已有终态 'done' 降级回 'streaming'，也不得截短正在流式增长的正文
+      const keepDone = prev.state === 'done' && item.state === 'streaming';
+      const nextState = keepDone ? prev.state : (item.state ?? prev.state);
+      let nextContent = item.content === undefined ? prev.content : item.content;
+      if (
+        (keepDone || (prev.state === 'streaming' && item.state === 'streaming'))
+        && typeof prev.content === 'string'
+        && typeof nextContent === 'string'
+        && prev.content.length > nextContent.length
+      ) {
+        nextContent = prev.content;
+      }
+      bucket[item.seq] = {
+        ...prev,
+        ...item,
+        seq: prev.seq,
+        time: prev.time,
+        type: prev.type,
+        state: nextState,
+        content: nextContent,
+      };
     }
     const capped = capBucket(bucket);
     const maxInBucket = capped.seqs.length ? capped.seqs[capped.seqs.length - 1] : 0;

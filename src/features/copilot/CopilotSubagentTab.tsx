@@ -119,29 +119,29 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
   if (run) {
     return (
       <div className="space-y-2 p-3 text-caption" data-testid="subagent-tab" data-source="events">
-        <p className="text-label-sm text-on-surface">{run.label}</p>
+        <p className="text-label-sm text-on-surface">{asText(run.label)}</p>
         <dl className="grid grid-cols-[80px_1fr] gap-1 text-on-surface-variant">
           <dt>{i18nT('feat_workspace.k_62e951a6')}</dt>
-          <dd className="text-on-surface" data-run-status={run.status}>
-            {run.status}
+          <dd className="text-on-surface" data-run-status={asText(run.status)}>
+            {asText(run.status)}
             {run.replayed && <span className="ml-1 text-on-surface-variant/60">{i18nT('feat_copilot.k_8561412e')}</span>}
           </dd>
           <dt>{i18nT('feat_copilot.k_5354b098')}</dt>
           <dd className="text-on-surface">
-            {run.cost == null ? i18nT('common.unknown') : `$${run.cost.toFixed(4)}`}
+            {typeof run.cost === 'number' && Number.isFinite(run.cost) ? `$${run.cost.toFixed(4)}` : i18nT('common.unknown')}
           </dd>
           <dt>{i18nT('feat_copilot.k_a9704e19')}</dt>
-          <dd className="text-on-surface">{run.durationMs ? `${run.durationMs}ms` : '—'}</dd>
+          <dd className="text-on-surface">{typeof run.durationMs === 'number' && run.durationMs > 0 ? `${run.durationMs}ms` : '—'}</dd>
           {run.reportPath && (
             <>
               <dt>{i18nT('feat_copilot.k_93e6f95f')}</dt>
               <dd className="break-all">
                 <button
                   type="button"
-                  onClick={(e) => { void handleArtifactClick(e, run.reportPath!); }}
+                  onClick={(e) => { void handleArtifactClick(e, asText(run.reportPath)); }}
                   className="text-left text-primary underline decoration-dotted hover:text-primary/80 cursor-pointer"
                 >
-                  {run.reportPath}
+                  {asText(run.reportPath)}
                 </button>
               </dd>
             </>
@@ -151,8 +151,8 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
           <div data-testid="subagent-failure">
             <p className="text-error">{i18nT('feat_copilot.k_918468e7')}</p>
             <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-cw-sm bg-surface-container p-2 text-error/90">
-              {String(run.failure.blocking_point || run.failure.category || '')}
-              {run.failure.retryable ? `（retryable=${String(run.failure.retryable)}）` : ''}
+              {asText(run.failure.blocking_point || run.failure.category)}
+              {run.failure.retryable ? `（retryable=${asText(run.failure.retryable)}）` : ''}
             </pre>
           </div>
         )}
@@ -162,9 +162,9 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
             <ul className="mt-1 space-y-0.5">
               {run.needs.slice(0, 5).map((need, i) => (
                 <li key={i} className="text-on-surface-variant">
-                  · {String(need.field || need.name || i18nT('feat_copilot.k_e8850440'))}
+                  · {asText(need.field || need.name) || i18nT('feat_copilot.k_e8850440')}
                   {need.from_stage || need.from
-                    ? i18nT('feat_copilot.k_4b3bdf7f', { v0: String(need.from_stage || need.from) })
+                    ? i18nT('feat_copilot.k_4b3bdf7f', { v0: asText(need.from_stage || need.from) })
                     : ''}
                 </li>
               ))}
@@ -215,15 +215,15 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
 
   return (
     <div className="space-y-2 p-3 text-caption" data-testid="subagent-tab" data-source="snapshot">
-      <p className="text-label-sm text-on-surface">{snapshot.role || snapshot.id}</p>
+      <p className="text-label-sm text-on-surface">{asText(snapshot.role || snapshot.id)}</p>
       <p className="text-caption text-on-surface-variant/60">
         {i18nT('feat_copilot.k_814b8931')}
       </p>
       <dl className="grid grid-cols-[80px_1fr] gap-1 text-on-surface-variant">
-        <dt>{i18nT('feat_workspace.k_62e951a6')}</dt><dd className="text-on-surface">{snapshot.status || '—'}</dd>
+        <dt>{i18nT('feat_workspace.k_62e951a6')}</dt><dd className="text-on-surface">{asText(snapshot.status) || '—'}</dd>
         <dt>{i18nT('feat_copilot.k_5354b098')}</dt>
         <dd className="text-on-surface">
-          {snapshot.cost_usd == null ? i18nT('common.unknown') : `$${snapshot.cost_usd}`}
+          {typeof snapshot.cost_usd === 'number' && Number.isFinite(snapshot.cost_usd) ? `$${snapshot.cost_usd}` : i18nT('common.unknown')}
         </dd>
         <dt>{i18nT('feat_copilot.k_a9704e19')}</dt>
         <dd className="text-on-surface">

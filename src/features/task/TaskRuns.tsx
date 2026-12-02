@@ -7,7 +7,7 @@
  * 用户想"让那个子 agent 改一下"时无处落脚。
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { MessageSquarePlus, RefreshCw } from 'lucide-react';
@@ -46,24 +46,30 @@ export function TaskRuns({ taskId, active = false, className }: Props) {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
 
+  const loadGenRef = useRef(0);
+  const currentTaskRef = useRef(taskId);
+  currentTaskRef.current = taskId;
+
   const load = useCallback(async () => {
     if (!taskId) return;
+    const gen = ++loadGenRef.current;
+    const targetId = taskId;
     try {
-      const res = await taskApi.runs(taskId);
+      const res = await taskApi.runs(targetId);
+      if (gen !== loadGenRef.current || currentTaskRef.current !== targetId) return;
       setRuns(res.items ?? []);
       setError('');
     } catch (e) {
+      if (gen !== loadGenRef.current || currentTaskRef.current !== targetId) return;
       setError((e as Error)?.message || i18nT('feat_task.k_71c0c87d'));
     }
   }, [taskId]);
 
-  // 后端只在 run 结束时写列表；运行中的占位记录现在 /runs 也会返回。
-  // 监听 agent_run_* 事件去抖刷新，否则新 run 与状态变化要等手工刷新才出现。
+  // S15：消费独立维护的 s.runEvents（不受主 events 400 条窗口淘汰影响），且按 activeTaskId 防跨任务触发
   const lastRunSeq = useTaskStore((s) => {
-    for (let i = s.events.length - 1; i >= 0; i -= 1) {
-      if (s.events[i].type.startsWith('agent_run_')) return s.events[i].seq;
-    }
-    return 0;
+    if (s.activeTaskId && s.activeTaskId !== taskId) return 0;
+    const list = s.runEvents;
+    return list.length > 0 ? list[list.length - 1].seq : 0;
   });
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 300);
@@ -119,9 +125,9 @@ export function TaskRuns({ taskId, active = false, className }: Props) {
           <li key={run.run_id} className="rounded-cw-sm bg-surface-container px-2 py-1.5"
             data-run-id={run.run_id}>
             <div className="flex flex-wrap items-baseline gap-2 text-caption">
-              <span className="font-mono text-on-surface">{run.stage || run.role}</span>
+              <span className="font-mono text-on-surface">{asText(run.stage || run.role)}</span>
               <span className="text-on-surface-variant/60">#{run.attempt}</span>
-              <span className={statusTone(run.status)}>{run.status}</span>
+              <span className={statusTone(asText(run.status))}>{asText(run.status)}</span>
               {run.degradations > 0 && (
                 <span className="text-warning">{i18nT('feat_sessionTimeline.k_d8518883')} {run.degradations}</span>
               )}

@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Badge, Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { asText } from '@/lib/render';
 import type { Plan, PlanStep, Task } from '@/types/task';
 
 import { KIND_CN, STEP_STATUS_CN, moneyText, stepLabel } from './labels';
@@ -98,7 +99,7 @@ export function PlanPanel({ task, busy, onStart, onReplan, className }: Props) {
       )}
 
       {plan.rationale && (
-        <p className="text-caption text-on-surface-variant">{plan.rationale}</p>
+        <p className="text-caption text-on-surface-variant">{asText(plan.rationale)}</p>
       )}
 
       <ol className="space-y-1.5">
@@ -115,8 +116,8 @@ export function PlanPanel({ task, busy, onStart, onReplan, className }: Props) {
                 <span className="text-caption font-mono text-on-surface-variant">
                   {index + 1}.
                 </span>
-                <span className="text-body-sm text-on-surface">{stepLabel(step)}</span>
-                <Badge variant="default">{KIND_CN[step.kind] ?? step.kind}</Badge>
+                <span className="text-body-sm text-on-surface">{asText(stepLabel(step))}</span>
+                <Badge variant="default">{KIND_CN[step.kind] ?? asText(step.kind)}</Badge>
                 {hypothesis && step.status === 'pending' ? (
                   <Badge variant="default">{i18nT('feat_task.k_b4642779')}</Badge>
                 ) : (
@@ -129,7 +130,7 @@ export function PlanPanel({ task, busy, onStart, onReplan, className }: Props) {
                           : 'default'
                     }
                   >
-                    {STEP_STATUS_CN[step.status] ?? step.status}
+                    {STEP_STATUS_CN[step.status] ?? asText(step.status)}
                   </Badge>
                 )}
                 {step.attempt > 1 && (
@@ -138,17 +139,17 @@ export function PlanPanel({ task, busy, onStart, onReplan, className }: Props) {
                 )}
               </div>
               {step.why && (
-                <p className="text-caption text-on-surface-variant mt-0.5">{step.why}</p>
+                <p className="text-caption text-on-surface-variant mt-0.5">{asText(step.why)}</p>
               )}
               {step.error && (
                 <p className="text-caption text-error mt-0.5 flex items-start gap-1">
                   <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />
-                  {step.error}
+                  {asText(step.error)}
                 </p>
               )}
               {step.result_brief && !step.error && (
                 <p className="text-caption text-on-surface-variant mt-0.5">
-                  {step.result_brief}
+                  {asText(step.result_brief)}
                 </p>
               )}
             </div>

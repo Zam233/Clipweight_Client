@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Copy } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import { asText } from '@/lib/render';
 import { taskApi } from '@/services/api';
 import { TaskToolTrace } from './TaskToolTrace';
 import type { TaskRunDegradation, TaskRunDetail as RunDetail, TaskRunIssue } from '@/types/task';
@@ -81,10 +82,10 @@ function DegradationList({ items }: { items: TaskRunDegradation[] }) {
   return (
     <ul className="space-y-0.5" data-testid="run-detail-degradations">
       {items.map((d, i) => (
-        <li key={`${d.kind || 'k'}-${i}`} className="text-caption">
-          <span className="mr-1 font-mono text-warning">{d.kind || i18nT('feat_task.k_f9f4256f')}</span>
-          {d.scope && <span className="text-on-surface-variant/60">{d.scope} </span>}
-          {d.detail && <span className="text-on-surface-variant">{d.detail}</span>}
+        <li key={`${asText(d.kind) || 'k'}-${i}`} className="text-caption">
+          <span className="mr-1 font-mono text-warning">{asText(d.kind) || i18nT('feat_task.k_f9f4256f')}</span>
+          {d.scope && <span className="text-on-surface-variant/60">{asText(d.scope)} </span>}
+          {d.detail && <span className="text-on-surface-variant">{asText(d.detail)}</span>}
         </li>
       ))}
     </ul>
@@ -99,13 +100,13 @@ function IssueList({ items }: { items: TaskRunIssue[] }) {
       {items.map((it, i) => {
         const retryIds = it.retry?.inputs?.retry_clip_ids;
         return (
-          <li key={`${it.clip_id || 'i'}-${i}`} className="text-caption">
-            <span className="mr-1 font-mono text-error">{it.category || 'issue'}</span>
-            {it.clip_id && <span className="mr-1 font-mono">{it.clip_id}</span>}
-            {it.reason && <span className="text-on-surface-variant">{it.reason}</span>}
+          <li key={`${asText(it.clip_id) || 'i'}-${i}`} className="text-caption">
+            <span className="mr-1 font-mono text-error">{asText(it.category) || 'issue'}</span>
+            {it.clip_id && <span className="mr-1 font-mono">{asText(it.clip_id)}</span>}
+            {it.reason && <span className="text-on-surface-variant">{asText(it.reason)}</span>}
             {Array.isArray(retryIds) && retryIds.length > 0 && (
               <span className="ml-1 text-on-surface-variant/60">
-                {i18nT('feat_task.k_d9fa0363')} {retryIds.map(String).join(', ')}
+                {i18nT('feat_task.k_d9fa0363')} {retryIds.map((x) => asText(x)).join(', ')}
               </span>
             )}
           </li>
@@ -139,21 +140,21 @@ export function TaskRunDetail({ taskId, runId, className }: Props) {
 
   useEffect(() => { void load(); }, [load]);
 
-  const brief = String(run?.brief || '');
+  const brief = asText(run?.brief);
   const outputs = (run?.outputs || {}) as Record<string, unknown>;
   const needs = (run?.needs || []) as Array<Record<string, unknown>>;
   const failure = (run?.failure || null) as Record<string, unknown> | null;
   const degradations = (run?.degradations || []) as TaskRunDegradation[];
   const issues = (run?.issues || []) as TaskRunIssue[];
-  const redoHint = String(run?.redo_hint || '');
+  const redoHint = asText(run?.redo_hint);
   const redoRequest = (run?.redo_request || null) as Record<string, unknown> | null;
   const details = (run?.details || {}) as Record<string, unknown>;
   const toolCalls = (run?.tool_calls || []) as Array<Record<string, unknown>>;
-  const callsPath = String(run?.tool_calls_path || '');
-  const terminalReason = String(run?.terminal_reason || '');
-  const handoff = String(run?.handoff_summary || '');
-  const reportState = String(run?.report_state || '');
-  const traceState = String(run?.trace_state || '');
+  const callsPath = asText(run?.tool_calls_path);
+  const terminalReason = asText(run?.terminal_reason);
+  const handoff = asText(run?.handoff_summary);
+  const reportState = asText(run?.report_state);
+  const traceState = asText(run?.trace_state);
   const totalCalls = typeof run?.tool_calls_total === 'number' ? run.tool_calls_total : undefined;
 
   return (

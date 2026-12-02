@@ -6,6 +6,7 @@ import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useAgentStore } from '@/stores/agentStore';
+import { asText } from '@/lib/render';
 import type { LogEventType, LogEntry } from '@/types/pipeline';
 
 const LOG_ICONS: Record<LogEventType, string> = {
@@ -55,18 +56,19 @@ function buildGroups(entries: LogEntry[]) {
 
 function LogLineBase({ entry, onToggle }: { entry: LogEntry; onToggle: (id: string) => void }) {
   useTranslation();
+  const summaryText = asText(entry.summary);
   return (
     <div className="group">
       <button
         type="button"
         onClick={() => onToggle(entry.id)}
-        className={`w-full text-left flex items-start gap-1 py-0.5 hover:bg-surface-container/40 rounded-cw-xs px-1 cursor-pointer ${LOG_COLORS[entry.type]}`}
+        className={`w-full text-left flex items-start gap-1 py-0.5 hover:bg-surface-container/40 rounded-cw-xs px-1 cursor-pointer ${LOG_COLORS[entry.type] ?? 'text-on-surface-variant'}`}
       >
-        <span className="shrink-0 w-4 text-center">{LOG_ICONS[entry.type]}</span>
+        <span className="shrink-0 w-4 text-center">{LOG_ICONS[entry.type] ?? '·'}</span>
         <span className="shrink-0 text-on-surface-variant/50 text-caption tabular-nums">
           {new Date(entry.timestamp).toLocaleTimeString('zh-CN', { hour12: false })}
         </span>
-        <span className="flex-1 truncate" title={entry.summary}>{entry.summary}</span>
+        <span className="flex-1 truncate" title={summaryText}>{summaryText}</span>
         {entry.detail && (
           <span className="text-on-surface-variant/30 text-caption shrink-0">{entry.expanded ? '▾' : '▸'}</span>
         )}
@@ -103,7 +105,7 @@ function AgentGroup({ group, onToggle, defaultOpen = false }: {
         className="w-full flex items-center gap-1.5 px-1.5 py-1 rounded-cw-xs hover:bg-surface-container/50 transition-colors cursor-pointer text-label-sm"
       >
         {folded ? <ChevronRight className="w-3 h-3 shrink-0" /> : <ChevronDown className="w-3 h-3 shrink-0" />}
-        <span className="font-semibold text-on-surface">{agent}</span>
+        <span className="font-semibold text-on-surface">{asText(agent)}</span>
         <span className="text-on-surface-variant/50 ml-auto">{entries.length} {i18nT('admin_typeForge.k_bce2ef61')}</span>
         <span className="text-on-surface-variant/30 text-caption ml-1 truncate max-w-[120px]">{typeSummary}</span>
       </button>

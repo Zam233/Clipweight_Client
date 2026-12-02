@@ -14,13 +14,14 @@ import { t as i18nT } from '@/i18n';
 
 import { taskApi } from '@/services/api/task';
 import { toTaskEvent } from '@/features/task/useTaskEvents';
+import { MAX_THINKING_CHARS } from '@/features/task/thinkingLimit';
 import type { PlanStep, Task, TaskEvent, TaskListItem } from '@/types/task';
 
 export const MAX_TASK_EVENTS = 400;
 /** 用户手动展开更早历史后提高窗口上限，避免实时事件到达立刻把翻出的历史挤掉 */
 export const MAX_EXPANDED_TASK_EVENTS = 4000;
 export const MAX_RUN_EVENTS = 600;
-const MAX_THINKING_CHARS = 8000;
+export { MAX_THINKING_CHARS };
 
 export type TaskStreamLink = 'idle' | 'loading' | 'live' | 'retry' | 'stalled' | 'down' | 'ended';
 
@@ -46,9 +47,13 @@ export interface TaskState {
   streamRetryCount: number;
   streamError: string;
   streamReconnectTick: number;
+  /** S6：resume 后跳过此前已见过的旧 task_end seq，允许 SSE 立即重连 */
+  ignoreEndUpToSeq: number;
 
   createTask: (body: Parameters<typeof taskApi.create>[0]) => Promise<Task | null>;
   load: (taskId: string) => Promise<void>;
+  /** S5：收到 task_end 后保序补水 usage/closeout/escrow，同时保留已有非空 finish 清单 */
+  refreshAfterTaskEnd: (taskId: string) => Promise<void>;
   hydrateEvents: (
     taskId: string,
     opts?: number | { sinceSeq?: number; beforeSeq?: number; limit?: number },
@@ -89,12 +94,35 @@ const EMPTY = {
   streamRetryCount: 0,
   streamError: '',
   streamReconnectTick: 0,
+  ignoreEndUpToSeq: 0,
 };
 
 let _taskEpoch = 0;
 
-/** `task_end.detail.reason` → 前端 status（口径与后端 TaskFinish.reason 对齐）。 */
-export function terminalStatusOf(reason: string): Task['status'] {
+const CAPPED_TERMINAL_REASONS = new Set([
+  'capped', 'max_rounds', 'max_calls', 'budget_exhausted', 'no_progress',
+  'round_limit', 'call_limit', 'time_limit', 'wall_clock_limit',
+]);
+
+const TERMINAL_STATUSES = new Set<Task['status']>([
+  'done', 'failed', 'cancelled', 'capped', 'unknown_terminal',
+]);
+
+/** `task_end.detail` → 前端 status（S5：优先尊重 detail.status 与 detail.terminal_reason，再回退 reason 字符串）。 */
+export function terminalStatusOf(
+  reason: string,
+  detailStatus?: unknown,
+  terminalReason?: unknown,
+): Task['status'] {
+  const ds = typeof detailStatus === 'string' ? detailStatus.trim() : '';
+  if (ds === 'done' || ds === 'capped' || ds === 'failed' || ds === 'cancelled' || ds === 'paused' || ds === 'unknown_terminal') {
+    return ds;
+  }
+  const tr = typeof terminalReason === 'string' ? terminalReason.trim() : '';
+  if (tr && CAPPED_TERMINAL_REASONS.has(tr)) return 'capped';
+  if (tr === 'achieved') return 'done';
+  if (tr === 'cancelled') return 'cancelled';
+
   const r = String(reason || '').trim();
   if (r === 'cancelled' || r === 'cancel') return 'cancelled';
   if (r === 'paused') return 'paused';
@@ -107,6 +135,23 @@ export function terminalStatusOf(reason: string): Task['status'] {
       || r === 'validation_failed' || r.includes('缺少可渲染时间线')) return 'failed';
   if (/Error$|Exception$|Timeout$/.test(r)) return 'failed';
   return 'unknown_terminal';
+}
+
+function _mergeTaskFinish(prev: Task['finish'] | undefined, next: Task['finish'] | undefined): Task['finish'] {
+  if (!next) return prev ?? null;
+  if (!prev) return next;
+  return {
+    ...prev,
+    ...next,
+    conclusion: next.conclusion || prev.conclusion || '',
+    completed: Array.isArray(next.completed) && next.completed.length > 0
+      ? next.completed
+      : (prev.completed ?? []),
+    unfinished: Array.isArray(next.unfinished) && next.unfinished.length > 0
+      ? next.unfinished
+      : (prev.unfinished ?? []),
+    reason: next.reason || prev.reason || '',
+  };
 }
 
 function _foldPlan(task: Task, event: TaskEvent): Task | null {
@@ -189,7 +234,10 @@ function _foldOneEvent(draft: FoldDraft, event: TaskEvent): boolean {
   if (_canMergeThinking(prevEvent, event)) {
     const prevDetail = (prevEvent.detail || {}) as Record<string, unknown>;
     const curDetail = (event.detail || {}) as Record<string, unknown>;
-    const combined = String(prevDetail.delta || '') + String(curDetail.delta || '');
+    // S17：兼容 detail.delta 与 detail.text 两种载荷字段
+    const prevChunk = String(prevDetail.delta ?? prevDetail.text ?? '');
+    const curChunk = String(curDetail.delta ?? curDetail.text ?? '');
+    const combined = prevChunk + curChunk;
     const truncated = Boolean(prevDetail._truncated) || combined.length > MAX_THINKING_CHARS;
     const merged: TaskEvent = {
       ...prevEvent,
@@ -232,9 +280,11 @@ function _foldOneEvent(draft: FoldDraft, event: TaskEvent): boolean {
     if (event.type === 'task_end') {
       const detail = event.detail || {};
       const prevFinish = nextTask.finish;
+      const tr = typeof detail.terminal_reason === 'string' ? detail.terminal_reason : undefined;
       nextTask = {
         ...nextTask,
-        status: terminalStatusOf(String(detail.reason || '')),
+        status: terminalStatusOf(String(detail.reason || ''), detail.status, tr),
+        ...(tr ? { terminal_reason: tr as Task['terminal_reason'] } : {}),
         finish: {
           conclusion: event.message || prevFinish?.conclusion || '',
           completed: Array.isArray(detail.completed)
@@ -244,6 +294,7 @@ function _foldOneEvent(draft: FoldDraft, event: TaskEvent): boolean {
             ? (detail.unfinished as string[])
             : (prevFinish?.unfinished ?? []),
           reason: String(detail.reason || prevFinish?.reason || ''),
+          ...(tr ? { terminal_reason: tr as Task['terminal_reason'] } : {}),
         },
       };
     } else if (event.type === 'gate_hit') {
@@ -311,16 +362,62 @@ export const useTaskStore = create<TaskState>((set, get) => ({
           streamLink: 'idle' as TaskStreamLink,
           streamRetryCount: 0,
           streamError: '',
+          ignoreEndUpToSeq: 0,
         }
         : {}),
     });
     try {
       const res = await taskApi.get(id);
       if (epoch !== _taskEpoch || get().activeTaskId !== id) return;
-      set({ task: res.task, loading: false });
+      const current = get().task;
+      let mergedTask = res.task;
+      // S17：非切换刷新时，若 SSE 已落地更晚的终态且 REST 仍返回旧的 running 快照，不回退状态；
+      // 若双方均为终态，合并保留已有非空 finish.completed/unfinished（不变量 #17）
+      if (!switching && current && current.id === id) {
+        if (TERMINAL_STATUSES.has(current.status) && res.task.status === 'running') {
+          mergedTask = {
+            ...res.task,
+            status: current.status,
+            finish: _mergeTaskFinish(current.finish, res.task.finish),
+          };
+        } else if (current.finish || res.task.finish) {
+          mergedTask = {
+            ...res.task,
+            finish: _mergeTaskFinish(current.finish, res.task.finish),
+          };
+        }
+      }
+      set({ task: mergedTask, loading: false });
     } catch (e) {
       if (epoch !== _taskEpoch || get().activeTaskId !== id) return;
       set({ loading: false, error: e instanceof Error ? e.message : String(e) });
+    }
+  },
+
+  refreshAfterTaskEnd: async (taskId) => {
+    const id = String(taskId || '');
+    if (!id || get().activeTaskId !== id) return;
+    const epoch = _taskEpoch;
+    try {
+      const res = await taskApi.get(id);
+      if (epoch !== _taskEpoch || get().activeTaskId !== id) return;
+      set((state) => {
+        const cur = state.task;
+        const incoming = res.task;
+        if (!incoming) return state;
+        const nextStatus = cur && TERMINAL_STATUSES.has(cur.status) && incoming.status === 'running'
+          ? cur.status
+          : incoming.status;
+        return {
+          task: {
+            ...incoming,
+            status: nextStatus,
+            finish: _mergeTaskFinish(cur?.finish, incoming.finish),
+          },
+        };
+      });
+    } catch {
+      /* task_end 补水失败不覆盖已有终态 */
     }
   },
 
@@ -415,7 +512,34 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       set((state) => {
         const merged = new Map<number, TaskEvent>();
         for (const e of [...items, ...state.events]) merged.set(e.seq, e);
-        const ordered = [...merged.values()].sort((a, b) => a.seq - b.seq);
+        const sorted = [...merged.values()].sort((a, b) => a.seq - b.seq);
+        // S17：向前翻页复用连续 thinking 合并逻辑，并遵守 MAX_EXPANDED_TASK_EVENTS 上限
+        const collapsed: TaskEvent[] = [];
+        for (const ev of sorted) {
+          const prev = collapsed[collapsed.length - 1];
+          if (_canMergeThinking(prev, ev)) {
+            const pd = (prev.detail || {}) as Record<string, unknown>;
+            const cd = (ev.detail || {}) as Record<string, unknown>;
+            const combined = String(pd.delta ?? pd.text ?? '') + String(cd.delta ?? cd.text ?? '');
+            const truncated = Boolean(pd._truncated) || combined.length > MAX_THINKING_CHARS;
+            collapsed[collapsed.length - 1] = {
+              ...prev,
+              message: ev.message || prev.message,
+              detail: {
+                ...pd,
+                ...cd,
+                _last_seq: ev.seq,
+                _truncated: truncated,
+                delta: truncated ? combined.slice(-MAX_THINKING_CHARS) : combined,
+              },
+            };
+          } else {
+            collapsed.push(ev);
+          }
+        }
+        const ordered = collapsed.length > MAX_EXPANDED_TASK_EVENTS
+          ? collapsed.slice(-MAX_EXPANDED_TASK_EVENTS)
+          : collapsed;
         const runMerged = new Map<number, TaskEvent>();
         for (const e of [...items.filter((x) => x.type.startsWith('agent_run_')),
           ...state.runEvents]) {
@@ -431,7 +555,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
           events: ordered,
           runEvents: orderedRuns,
           oldestLoadedSeq: nextOldest,
-          hasEarlierEvents: Boolean(res.has_more),
+          hasEarlierEvents: Boolean(res.has_more) || collapsed.length > MAX_EXPANDED_TASK_EVENTS,
           historyExpanded: true,
           seqGap: nextGap,
         };
@@ -447,6 +571,10 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     if (forTaskId && get().activeTaskId !== forTaskId) return;
     const state = get();
     if (event.seq <= state.lastSeq) return;
+    // S17：实时检测 SSE 跳号缺口（lastSeq > 0 且新事件 seq > lastSeq + 1）
+    const liveGap = state.lastSeq > 0 && event.seq > state.lastSeq + 1 && !state.seqGap
+      ? { from: state.lastSeq + 1, to: event.seq - 1 }
+      : state.seqGap;
     const draft: FoldDraft = {
       events: state.events,
       runEvents: state.runEvents,
@@ -464,6 +592,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       task: draft.task,
       oldestLoadedSeq: draft.oldestLoadedSeq,
       hasEarlierEvents: draft.hasEarlierEvents,
+      seqGap: liveGap,
     });
   },
 
@@ -489,6 +618,14 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         return;
       }
       await get().load(taskId);
+      // S6：任务恢复 running 时跳过历史 task_end 并立即触发 SSE 重连
+      if (get().activeTaskId === taskId && get().task?.status === 'running') {
+        set((s) => ({
+          ignoreEndUpToSeq: Math.max(s.ignoreEndUpToSeq, s.lastSeq),
+          streamReconnectTick: s.streamReconnectTick + 1,
+          streamLink: 'loading',
+        }));
+      }
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e) });
     }
@@ -511,6 +648,14 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         return;
       }
       await get().load(taskId);
+      // S6：暂停/恢复后清除旧 task_end 阻断并递增 reconnectTick，使 useTaskEvents 立刻重建 SSE
+      if (get().activeTaskId === taskId && get().task?.status === 'running') {
+        set((s) => ({
+          ignoreEndUpToSeq: Math.max(s.ignoreEndUpToSeq, s.lastSeq),
+          streamReconnectTick: s.streamReconnectTick + 1,
+          streamLink: 'loading',
+        }));
+      }
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e) });
     }

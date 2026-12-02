@@ -75,7 +75,7 @@ function TraceRow({ call }: { call: TaskToolCall }) {
         {displayName}
       </span>
       <span className={cn('w-16 shrink-0', ok ? 'text-on-surface-variant/70' : 'text-error')}>
-        {call.status || 'ok'}
+        {asText(call.status) || 'ok'}
       </span>
       {typeof call.duration_ms === 'number' && call.duration_ms > 0 && (
         <span className="w-16 shrink-0 text-right text-on-surface-variant/50">

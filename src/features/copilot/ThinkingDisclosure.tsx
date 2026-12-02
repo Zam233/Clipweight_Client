@@ -11,9 +11,10 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
 import type { TaskEvent } from '@/types/task';
 import { parseTaskEvent } from '@/features/task/eventSchema';
+import { MAX_THINKING_CHARS } from '@/features/task/thinkingLimit';
 
-/** 保留上限：思考流"全部可见"，但也不把浏览器内存吃穿（到顶后如实说明，不静默丢） */
-const MAX_CHARS = 400_000;
+/** S17：与 taskStore 共享同一截断阈值，确保截断说明与实际保留字数一致 */
+const MAX_CHARS = MAX_THINKING_CHARS;
 
 interface Acc {
   count: number;
@@ -36,6 +37,7 @@ function _accumulate(events: TaskEvent[]): Acc {
 
   let text = '';
   let truncated = false;
+  let prevRound: string | undefined;
   for (let i = 0; i < thoughts.length; i += 1) {
     const e = thoughts[i];
     const raw = (e.detail ?? {}) as Record<string, unknown>;
@@ -43,7 +45,11 @@ function _accumulate(events: TaskEvent[]): Acc {
     const d = _deltaOf(e);
     if (!d) continue;
     const isDelta = typeof raw.delta === 'string';
-    const sep = text && i > 0 && !isDelta ? '\n' : '';
+    const curRound = raw.round !== undefined ? String(raw.round) : undefined;
+    // S17：不同 round 的思考块之间显式换行分隔，避免多轮思考粘连
+    const roundChanged = Boolean(curRound !== undefined && prevRound !== undefined && curRound !== prevRound);
+    const sep = text && i > 0 && (!isDelta || roundChanged) ? '\n' : '';
+    prevRound = curRound ?? prevRound;
     if (text.length + sep.length + d.length > MAX_CHARS) {
       truncated = true;
       const room = MAX_CHARS - text.length - sep.length;
