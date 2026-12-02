@@ -149,9 +149,18 @@ export function ProvidersPage() {
     setError('');
   };
 
-  const startNew = () => {
+  // B2：首次加载 available 后若仍处于新建态且 provider 为空，同步为当前 kind 首个可用 provider
+  useEffect(() => {
+    if (!selectedId && !form.provider && providerOptions.length > 0) {
+      setForm((f) => (f.provider ? f : { ...f, provider: providerOptions[0] }));
+    }
+  }, [selectedId, form.provider, providerOptions]);
+
+  const startNew = (targetKind?: ProviderKind) => {
+    const k = targetKind ?? kind;
+    const opts = providersForKind(available, k);
     setSelectedId('');
-    setForm({ ...EMPTY_FORM, provider: providerOptions[0] ?? '', keys: [''] });
+    setForm({ ...EMPTY_FORM, provider: opts[0] ?? '', keys: [''] });
     setNotice(i18nT('admin_providers.k_a85f983c'));
     setError('');
   };
@@ -271,9 +280,11 @@ export function ProvidersPage() {
 
   const renameModel = async (model: ProviderModel, name: string) => {
     if (!selectedId) return;
+    const trimmed = name.trim();
     setEditingModel('');
+    if (!trimmed) return;
     try {
-      const updated = await providersApi.upsertModel(selectedId, { ...model, name });
+      const updated = await providersApi.upsertModel(selectedId, { ...model, name: trimmed });
       setForm((f) => ({ ...f, models: updated.models ?? f.models }));
       await reload();
     } catch (e) {
@@ -339,7 +350,7 @@ export function ProvidersPage() {
       const src = sources.find((s) => s.id === sourceId);
       const enabled = (src?.models ?? []).filter((m) => m.enabled ?? true);
       // B2：模型可选——不传时退回该源第一个启用模型（此前无选择入口）
-      const chosen = model ?? enabled[0]?.id ?? '';
+      const chosen = sourceId ? (model ?? enabled[0]?.id ?? '') : '';
       await providersApi.setRole(role, sourceId, chosen);
       setNotice(sourceId
         ? i18nT('residual.roleBoundToast', { v0: ROLE_LABELS[role], v1: src?.name ?? sourceId, v2: chosen || i18nT('admin_providers.k_8c577dc7') })
@@ -380,7 +391,7 @@ export function ProvidersPage() {
       {/* 顶部 tab：源类型 */}
       <div className="flex items-center gap-1 mb-4 border-b border-outline-variant/25">
         {TABS.map((t) => (
-          <button key={t.kind} type="button" onClick={() => { setKind(t.kind); startNew(); }}
+          <button key={t.kind} type="button" onClick={() => { setKind(t.kind); startNew(t.kind); }}
             className={cn(
               'px-4 py-2 text-body-sm border-b-2 -mb-px transition-colors duration-short3',
               kind === t.kind
@@ -394,7 +405,7 @@ export function ProvidersPage() {
           <Button size="sm" variant="ghost" onClick={() => void reload()} disabled={busy === 'load'}>
             {busy === 'load' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
             {i18nT('common.refresh')} </Button>
-          <Button size="sm" variant="outline" onClick={startNew}>
+          <Button size="sm" variant="outline" onClick={() => startNew()}>
             <Plus className="w-3.5 h-3.5" /> {i18nT('admin_providers.k_1287610c')} </Button>
         </span>
       </div>
@@ -679,14 +690,14 @@ export function ProvidersPage() {
                   </button>
                   {editingModel === m.id ? (
                     <>
-                      <input autoFocus defaultValue={m.name || m.id} className={INPUT}
+                      <input autoFocus value={renameDraft} onChange={(e) => setRenameDraft(e.target.value)} className={INPUT}
                         data-testid={`rename-${m.id}`}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') void renameModel(m, (e.target as HTMLInputElement).value);
+                          if (e.key === 'Enter') void renameModel(m, renameDraft);
                           if (e.key === 'Escape') setEditingModel('');
                         }} />
                       <Button size="icon-sm" variant="ghost" aria-label={i18nT('admin_providers.k_c3458f36', { v0: m.id })}
-                        onClick={() => void renameModel(m, m.name || m.id)}>
+                        onClick={() => void renameModel(m, renameDraft)}>
                         <Check className="w-3.5 h-3.5" />
                       </Button>
                       <Button size="icon-sm" variant="ghost" aria-label={i18nT('admin_providers.k_f07cacb9', { v0: m.id })}
@@ -793,7 +804,7 @@ export function ProvidersPage() {
                       {ROLE_LABELS[role]}
                     </span>
                     <select value={roles[role]?.source_id ?? ''} data-testid={`role-${role}`}
-                      onChange={(e) => void bindRole(role, e.target.value, '')}
+                      onChange={(e) => void bindRole(role, e.target.value, undefined)}
                       disabled={busy === `role-${role}`}
                       className={cn(INPUT, 'max-w-[240px]')}>
                       <option value="">{i18nT('persona.k_4141a513')}</option>

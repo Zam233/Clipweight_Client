@@ -386,3 +386,40 @@ describe('ProvidersPage 角色模型选择与源测试', () => {
     expect(screen.getByText(/第一条为当前使用/)).toBeTruthy();
   });
 });
+
+describe("WP-0.1 Provider P0 回归（B1/B2/B3）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockApi();
+  });
+
+  it("B1：模型重命名点击确认按钮提交修改后的新名称而非旧名称", async () => {
+    mocks.upsertModel.mockResolvedValue({ ...SOURCES[0], models: [{ id: "deepseek-chat", name: "新名字", enabled: true }] });
+    render(<ProvidersPage />);
+    fireEvent.click(await screen.findByTestId("source-src_a"));
+    fireEvent.click(screen.getByLabelText(/deepseek-chat/i, { selector: "button[aria-label*='编辑']" }));
+    const input = screen.getByTestId("rename-deepseek-chat") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "  新名字  " } });
+    fireEvent.click(screen.getByLabelText(/保存|确认/));
+    await waitFor(() => expect(mocks.upsertModel).toHaveBeenCalledWith(
+      "src_a",
+      expect.objectContaining({ id: "deepseek-chat", name: "新名字" }),
+    ));
+  });
+
+  it("B2：切换类型 Tab（LLM → 语音 TTS）自动初始化目标 Tab 的首个 provider", async () => {
+    render(<ProvidersPage />);
+    await screen.findByTestId("source-src_a");
+    fireEvent.click(screen.getByRole("button", { name: "语音 TTS" }));
+    const select = screen.getByTestId("f-provider") as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe("qwen-tts"));
+  });
+
+  it("B3：角色绑定切到含启用模型的源时，自动回退选中首个启用模型", async () => {
+    mocks.setRole.mockResolvedValue({});
+    render(<ProvidersPage />);
+    await screen.findByTestId("source-src_a");
+    fireEvent.change(screen.getByTestId("role-flash"), { target: { value: "src_a" } });
+    await waitFor(() => expect(mocks.setRole).toHaveBeenCalledWith("flash", "src_a", "deepseek-chat"));
+  });
+});
