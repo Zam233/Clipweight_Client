@@ -3472,7 +3472,8 @@
     "searchEventsPlaceholder": "搜索事件 / 工具 / seq…",
     "filterOnlyFailed": "仅看失败",
     "exportEventsJson": "导出 JSON",
-    "jumpToLatest": "跳至最新"
+    "jumpToLatest": "跳至最新",
+    "showEarlierLocalEvents": "显示更早 {{v0}} 条本地事件（剩余 {{v1}} 条）"
   },
   "runtime": {
     "k_f24a2c7b": "未授权（401）：请检查「设置 → 后端连接」中的 API 令牌是否与后端一致",

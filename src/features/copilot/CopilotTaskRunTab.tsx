@@ -413,9 +413,9 @@ function _isToolOk(status: string): boolean {
   return s === '' || s === 'ok' || s === 'success' || s === 'dry_run' || s === 'running';
 }
 
-function ToolCallRows({ events, onInspectSeq }: { events: Ev; onInspectSeq?: (seq: number) => void }) {
+function ToolCallRows({ calls, onInspectSeq }: { calls: CallRow[]; onInspectSeq?: (seq: number) => void }) {
   useTranslation();
-  const all = React.useMemo(() => mergeCallRows(events), [events]);
+  const all = calls;
   const [filter, setFilter] = React.useState<OriginFilter>('all');
   const [visible, setVisible] = React.useState(CALLS_PAGE);
 
@@ -1024,7 +1024,7 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
             </p>
             <StageRows events={events} onOpenStage={onOpenStage} />
             <ModelTurnRows events={events} />
-            <ToolCallRows events={events} onInspectSeq={onInspectSeq} />
+            <ToolCallRows calls={allCalls} onInspectSeq={onInspectSeq} />
             <ApprovalRows events={events} taskId={effectiveTaskId} />
             <DegradationRows events={events} />
 

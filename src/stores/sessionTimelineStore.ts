@@ -33,6 +33,145 @@ export interface LocalTimelineNotice {
 
 export type SessionBucket = Record<number, SessionTimelineItem>;
 
+/** WP-3.1 (S14)：O(1) 增量徽标摘要，仅在 approval/question/answer 变化时更新引用（chunk 帧零触碰）。 */
+export interface SessionBadgeSummary {
+  pendingApprovalIds: string[];
+  resolvedApprovalIds: string[];
+  pendingQuestionIds: string[];
+  answeredQuestionIds: string[];
+}
+
+export const EMPTY_SESSION_BADGE: SessionBadgeSummary = {
+  pendingApprovalIds: [],
+  resolvedApprovalIds: [],
+  pendingQuestionIds: [],
+  answeredQuestionIds: [],
+};
+
+const RESOLVED_APPROVAL_STATES = new Set([
+  'approved', 'rejected', 'denied', 'ok', 'done', 'error', 'expired', 'failed', 'cancelled',
+]);
+
+function sameStringList(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameSessionBadge(a: SessionBadgeSummary | undefined, b: SessionBadgeSummary): boolean {
+  if (!a) return false;
+  return sameStringList(a.pendingApprovalIds, b.pendingApprovalIds)
+    && sameStringList(a.resolvedApprovalIds, b.resolvedApprovalIds)
+    && sameStringList(a.pendingQuestionIds, b.pendingQuestionIds)
+    && sameStringList(a.answeredQuestionIds, b.answeredQuestionIds);
+}
+
+function computeSessionBadge(bucket: SessionBucket, prev?: SessionBadgeSummary): SessionBadgeSummary {
+  const resolvedApprovals = new Set<string>();
+  const pendingApprovals = new Set<string>();
+  const answeredQuestions = new Set<string>();
+  const pendingQuestions = new Set<string>();
+
+  for (const it of Object.values(bucket)) {
+    if (it.type === 'answer' && typeof it.meta?.question_id === 'string' && it.meta.question_id) {
+      answeredQuestions.add(it.meta.question_id);
+    } else if (it.type === 'approval') {
+      const aid = typeof it.meta?.approval_id === 'string' ? it.meta.approval_id : '';
+      if (!aid) continue;
+      const st = String(it.meta?.status ?? '').toLowerCase();
+      if (RESOLVED_APPROVAL_STATES.has(st) || Boolean(it.meta?.result)) {
+        resolvedApprovals.add(aid);
+      } else if (st === 'pending') {
+        pendingApprovals.add(aid);
+      }
+    }
+  }
+  for (const aid of resolvedApprovals) pendingApprovals.delete(aid);
+
+  for (const it of Object.values(bucket)) {
+    if (it.type === 'question') {
+      const qid = typeof it.meta?.question_id === 'string' ? it.meta.question_id : '';
+      if (qid && !answeredQuestions.has(qid)) pendingQuestions.add(qid);
+    }
+  }
+
+  const next: SessionBadgeSummary = {
+    pendingApprovalIds: Array.from(pendingApprovals),
+    resolvedApprovalIds: Array.from(resolvedApprovals),
+    pendingQuestionIds: Array.from(pendingQuestions),
+    answeredQuestionIds: Array.from(answeredQuestions),
+  };
+  if (prev && sameSessionBadge(prev, next)) return prev;
+  if (sameSessionBadge(EMPTY_SESSION_BADGE, next)) return EMPTY_SESSION_BADGE;
+  return next;
+}
+
+// WP-3.1：60 tok/s 帧级 rAF chunk 合批缓冲
+const _chunkBuffer = new Map<string, Map<number, string>>();
+let _chunkRafId: number | null = null;
+const _isTestEnv = typeof import.meta !== 'undefined'
+  && (import.meta as { env?: { MODE?: string } }).env?.MODE === 'test';
+let _chunkBatchingEnabled = typeof requestAnimationFrame === 'function' && !_isTestEnv;
+
+export function setChunkBatchingForTest(enabled: boolean): void {
+  flushPendingChunks();
+  _chunkBatchingEnabled = enabled;
+}
+
+function _applyBufferedChunks(onlySessionId?: string): void {
+  if (_chunkBuffer.size === 0) return;
+  const targets = onlySessionId
+    ? (_chunkBuffer.has(onlySessionId) ? [[onlySessionId, _chunkBuffer.get(onlySessionId)!] as const] : [])
+    : Array.from(_chunkBuffer.entries());
+  if (targets.length === 0) return;
+
+  for (const [sid] of targets) _chunkBuffer.delete(sid);
+  if (_chunkBuffer.size === 0 && _chunkRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(_chunkRafId);
+    _chunkRafId = null;
+  }
+
+  useSessionTimelineStore.setState((s) => {
+    let changed = false;
+    const nextBySession = { ...s.bySession };
+    for (const [sid, seqMap] of targets) {
+      const prevBucket = nextBySession[sid];
+      if (!prevBucket) continue;
+      let nextBucket: SessionBucket | null = null;
+      for (const [seq, delta] of seqMap) {
+        const prev = (nextBucket ?? prevBucket)[seq];
+        if (!prev) continue;
+        if (!nextBucket) nextBucket = { ...prevBucket };
+        const text = typeof prev.content === 'string' ? prev.content : '';
+        nextBucket[seq] = { ...prev, content: text + delta };
+      }
+      if (nextBucket) {
+        nextBySession[sid] = nextBucket;
+        changed = true;
+      }
+    }
+    return changed ? { bySession: nextBySession } : s;
+  });
+}
+
+export function flushPendingChunks(sessionId?: string): void {
+  _applyBufferedChunks(sessionId);
+}
+
+function _scheduleChunkFlush(): void {
+  if (_chunkRafId !== null) return;
+  if (typeof requestAnimationFrame !== 'function') {
+    _applyBufferedChunks();
+    return;
+  }
+  _chunkRafId = requestAnimationFrame(() => {
+    _chunkRafId = null;
+    _applyBufferedChunks();
+  });
+}
+
 interface SessionTimelineState {
   /** sessionId → (seq → item) */
   bySession: Record<string, SessionBucket>;
@@ -56,6 +195,8 @@ interface SessionTimelineState {
   retryCount: Record<string, number>;
   /** sessionId → 客户端本地瞬态提示（报错/中止/编辑与上传回执，切会话清） */
   localNotices: Record<string, LocalTimelineNotice[]>;
+  /** WP-3.1 (S14)：sessionId → 增量未决审批/问题索引，供 useEditorAiBadge O(1) 订阅 */
+  badgeBySession: Record<string, SessionBadgeSummary>;
 
   hydrate: (
     sessionId: string,
@@ -165,133 +306,176 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
   retryTick: {},
   retryCount: {},
   localNotices: {},
+  badgeBySession: {},
 
-  hydrate: (sessionId, items, opts = {}) => set((s) => {
-    const bucket: SessionBucket = { ...(s.bySession[sessionId] ?? {}) };
-    for (const item of items) {
-      if (!item || typeof item.seq !== 'number') continue;
-      const prev = bucket[item.seq];
-      if (!prev) {
-        bucket[item.seq] = { ...item, seq: item.seq };
-        continue;
+  hydrate: (sessionId, items, opts = {}) => {
+    _applyBufferedChunks(sessionId);
+    set((s) => {
+      const bucket: SessionBucket = { ...(s.bySession[sessionId] ?? {}) };
+      for (const item of items) {
+        if (!item || typeof item.seq !== 'number') continue;
+        const prev = bucket[item.seq];
+        if (!prev) {
+          bucket[item.seq] = { ...item, seq: item.seq };
+          continue;
+        }
+        // S4：REST 补拉不得把已有终态 'done' 降级回 'streaming'，也不得截短正在流式增长的正文
+        const keepDone = prev.state === 'done' && item.state === 'streaming';
+        const nextState = keepDone ? prev.state : (item.state ?? prev.state);
+        let nextContent = item.content === undefined ? prev.content : item.content;
+        if (
+          (keepDone || (prev.state === 'streaming' && item.state === 'streaming'))
+          && typeof prev.content === 'string'
+          && typeof nextContent === 'string'
+          && prev.content.length > nextContent.length
+        ) {
+          nextContent = prev.content;
+        }
+        bucket[item.seq] = {
+          ...prev,
+          ...item,
+          seq: prev.seq,
+          time: prev.time,
+          type: prev.type,
+          state: nextState,
+          content: nextContent,
+        };
       }
-      // S4：REST 补拉不得把已有终态 'done' 降级回 'streaming'，也不得截短正在流式增长的正文
-      const keepDone = prev.state === 'done' && item.state === 'streaming';
-      const nextState = keepDone ? prev.state : (item.state ?? prev.state);
-      let nextContent = item.content === undefined ? prev.content : item.content;
-      if (
-        (keepDone || (prev.state === 'streaming' && item.state === 'streaming'))
-        && typeof prev.content === 'string'
-        && typeof nextContent === 'string'
-        && prev.content.length > nextContent.length
-      ) {
-        nextContent = prev.content;
-      }
-      bucket[item.seq] = {
-        ...prev,
-        ...item,
-        seq: prev.seq,
-        time: prev.time,
-        type: prev.type,
-        state: nextState,
-        content: nextContent,
+      const capped = capBucket(bucket);
+      const maxInBucket = capped.seqs.length ? capped.seqs[capped.seqs.length - 1] : 0;
+      const latest = Math.max(s.latestSeq[sessionId] ?? 0, opts.latestSeq ?? 0, maxInBucket);
+      const nextHasMore = capped.evicted
+        ? true
+        : (opts.hasMore ?? s.hasMore[sessionId] ?? false);
+      const prevBadge = s.badgeBySession[sessionId];
+      const nextBadge = computeSessionBadge(capped.bucket, prevBadge);
+      return {
+        bySession: { ...s.bySession, [sessionId]: capped.bucket },
+        orderedSeqs: { ...s.orderedSeqs, [sessionId]: capped.seqs },
+        latestSeq: { ...s.latestSeq, [sessionId]: latest },
+        hasMore: { ...s.hasMore, [sessionId]: nextHasMore },
+        archivedUntil: {
+          ...s.archivedUntil,
+          [sessionId]: opts.archivedUntil ?? s.archivedUntil[sessionId] ?? 0,
+        },
+        backfilled: {
+          ...s.backfilled,
+          [sessionId]: opts.backfilled ?? s.backfilled[sessionId] ?? 0,
+        },
+        lastError: { ...s.lastError, [sessionId]: '' },
+        ...(nextBadge !== prevBadge
+          ? { badgeBySession: { ...s.badgeBySession, [sessionId]: nextBadge } }
+          : {}),
       };
-    }
-    const capped = capBucket(bucket);
-    const maxInBucket = capped.seqs.length ? capped.seqs[capped.seqs.length - 1] : 0;
-    const latest = Math.max(s.latestSeq[sessionId] ?? 0, opts.latestSeq ?? 0, maxInBucket);
-    const nextHasMore = capped.evicted
-      ? true
-      : (opts.hasMore ?? s.hasMore[sessionId] ?? false);
-    return {
-      bySession: { ...s.bySession, [sessionId]: capped.bucket },
-      orderedSeqs: { ...s.orderedSeqs, [sessionId]: capped.seqs },
-      latestSeq: { ...s.latestSeq, [sessionId]: latest },
-      hasMore: { ...s.hasMore, [sessionId]: nextHasMore },
-      archivedUntil: {
-        ...s.archivedUntil,
-        [sessionId]: opts.archivedUntil ?? s.archivedUntil[sessionId] ?? 0,
-      },
-      backfilled: {
-        ...s.backfilled,
-        [sessionId]: opts.backfilled ?? s.backfilled[sessionId] ?? 0,
-      },
-      lastError: { ...s.lastError, [sessionId]: '' },
-    };
-  }),
+    });
+  },
 
-  applyFrame: (sessionId, frame) => set((s) => {
-    const prevBucket = s.bySession[sessionId] ?? {};
-    const prevLatest = s.latestSeq[sessionId] ?? 0;
-
-    switch (frame.op) {
-      case 'snapshot': {
-        let bucket: SessionBucket = { ...prevBucket };
-        for (const item of frame.items ?? []) {
-          if (!item || typeof item.seq !== 'number') continue;
-          bucket = upsert(bucket, item);
+  applyFrame: (sessionId, frame) => {
+    if (frame.op === 'chunk') {
+      const delta = frame.delta ?? '';
+      if (!delta) return;
+      if (_chunkBatchingEnabled) {
+        let seqMap = _chunkBuffer.get(sessionId);
+        if (!seqMap) {
+          seqMap = new Map();
+          _chunkBuffer.set(sessionId, seqMap);
         }
-        const capped = capBucket(bucket);
-        const maxInBucket = capped.seqs.length ? capped.seqs[capped.seqs.length - 1] : 0;
-        const latest = Math.max(prevLatest, frame.latest_seq ?? 0, maxInBucket);
-        return {
-          bySession: { ...s.bySession, [sessionId]: capped.bucket },
-          orderedSeqs: { ...s.orderedSeqs, [sessionId]: capped.seqs },
-          latestSeq: { ...s.latestSeq, [sessionId]: latest },
-          hasMore: {
-            ...s.hasMore,
-            // 增量 snapshot 的 has_more 只代表“snapshot 内没有更多”，
-            // 不能覆盖首屏 REST 已经拿到的更早分页标记；若发生淘汰也必须标 true。
-            [sessionId]: Boolean(
-              capped.evicted || s.hasMore[sessionId] || frame.has_more_before || frame.has_more,
-            ),
-          },
-          archivedUntil: {
-            ...s.archivedUntil,
-            [sessionId]: frame.archived_until_seq ?? s.archivedUntil[sessionId] ?? 0,
-          },
-        };
+        seqMap.set(frame.seq, (seqMap.get(frame.seq) ?? '') + delta);
+        _scheduleChunkFlush();
+        return;
       }
-      case 'append':
-      case 'patch':
-      case 'finish': {
-        const item = frame.item;
-        if (!item || typeof item.seq !== 'number') return s;
-        const existed = Boolean(prevBucket[item.seq]);
-        const nextBucket = upsert(prevBucket, item);
-        const prevSeqs = s.orderedSeqs[sessionId];
-        let nextSeqs = existed && prevSeqs ? prevSeqs : insertSeqSorted(prevSeqs, item.seq);
-        let finalBucket = nextBucket;
-        let evicted = false;
-        if (nextSeqs.length > MAX_ITEMS_PER_SESSION) {
-          const capped = capBucket(nextBucket);
-          finalBucket = capped.bucket;
-          nextSeqs = capped.seqs;
-          evicted = capped.evicted;
-        }
-        return {
-          bySession: { ...s.bySession, [sessionId]: finalBucket },
-          orderedSeqs: { ...s.orderedSeqs, [sessionId]: nextSeqs },
-          latestSeq: { ...s.latestSeq, [sessionId]: Math.max(prevLatest, item.seq) },
-          ...(evicted ? { hasMore: { ...s.hasMore, [sessionId]: true } } : {}),
-        };
-      }
-      case 'chunk': {
+      set((s) => {
+        const prevBucket = s.bySession[sessionId] ?? {};
         const prev = prevBucket[frame.seq];
-        // 没占位就来的增量直接丢弃：它会随 snapshot 一起补齐，不能凭空造条目
         if (!prev) return s;
         const text = typeof prev.content === 'string' ? prev.content : '';
-        // O(1) 仅更新目标 seq 引用，orderedSeqs 保持不变
         const nextBucket: SessionBucket = {
           ...prevBucket,
-          [frame.seq]: { ...prev, content: text + (frame.delta ?? '') },
+          [frame.seq]: { ...prev, content: text + delta },
         };
         return { bySession: { ...s.bySession, [sessionId]: nextBucket } };
-      }
-      default:
-        return s;
+      });
+      return;
     }
-  }),
+
+    // 非 chunk 帧到达前先同步刷新待提交的 chunk，保证与 finish/patch/append 严格保序
+    _applyBufferedChunks(sessionId);
+
+    set((s) => {
+      const prevBucket = s.bySession[sessionId] ?? {};
+      const prevLatest = s.latestSeq[sessionId] ?? 0;
+
+      switch (frame.op) {
+        case 'snapshot': {
+          let bucket: SessionBucket = { ...prevBucket };
+          for (const item of frame.items ?? []) {
+            if (!item || typeof item.seq !== 'number') continue;
+            bucket = upsert(bucket, item);
+          }
+          const capped = capBucket(bucket);
+          const maxInBucket = capped.seqs.length ? capped.seqs[capped.seqs.length - 1] : 0;
+          const latest = Math.max(prevLatest, frame.latest_seq ?? 0, maxInBucket);
+          const prevBadge = s.badgeBySession[sessionId];
+          const nextBadge = computeSessionBadge(capped.bucket, prevBadge);
+          return {
+            bySession: { ...s.bySession, [sessionId]: capped.bucket },
+            orderedSeqs: { ...s.orderedSeqs, [sessionId]: capped.seqs },
+            latestSeq: { ...s.latestSeq, [sessionId]: latest },
+            hasMore: {
+              ...s.hasMore,
+              // 增量 snapshot 的 has_more 只代表“snapshot 内没有更多”，
+              // 不能覆盖首屏 REST 已经拿到的更早分页标记；若发生淘汰也必须标 true。
+              [sessionId]: Boolean(
+                capped.evicted || s.hasMore[sessionId] || frame.has_more_before || frame.has_more,
+              ),
+            },
+            archivedUntil: {
+              ...s.archivedUntil,
+              [sessionId]: frame.archived_until_seq ?? s.archivedUntil[sessionId] ?? 0,
+            },
+            ...(nextBadge !== prevBadge
+              ? { badgeBySession: { ...s.badgeBySession, [sessionId]: nextBadge } }
+              : {}),
+          };
+        }
+        case 'append':
+        case 'patch':
+        case 'finish': {
+          const item = frame.item;
+          if (!item || typeof item.seq !== 'number') return s;
+          const existed = Boolean(prevBucket[item.seq]);
+          const nextBucket = upsert(prevBucket, item);
+          const prevSeqs = s.orderedSeqs[sessionId];
+          let nextSeqs = existed && prevSeqs ? prevSeqs : insertSeqSorted(prevSeqs, item.seq);
+          let finalBucket = nextBucket;
+          let evicted = false;
+          if (nextSeqs.length > MAX_ITEMS_PER_SESSION) {
+            const capped = capBucket(nextBucket);
+            finalBucket = capped.bucket;
+            nextSeqs = capped.seqs;
+            evicted = capped.evicted;
+          }
+          const prevBadge = s.badgeBySession[sessionId];
+          const affectsBadge = evicted
+            || item.type === 'approval'
+            || item.type === 'question'
+            || item.type === 'answer';
+          const nextBadge = affectsBadge ? computeSessionBadge(finalBucket, prevBadge) : prevBadge;
+          return {
+            bySession: { ...s.bySession, [sessionId]: finalBucket },
+            orderedSeqs: { ...s.orderedSeqs, [sessionId]: nextSeqs },
+            latestSeq: { ...s.latestSeq, [sessionId]: Math.max(prevLatest, item.seq) },
+            ...(evicted ? { hasMore: { ...s.hasMore, [sessionId]: true } } : {}),
+            ...(nextBadge && nextBadge !== prevBadge
+              ? { badgeBySession: { ...s.badgeBySession, [sessionId]: nextBadge } }
+              : {}),
+          };
+        }
+        default:
+          return s;
+      }
+    });
+  },
 
   setLink: (sessionId, link, error, retryCount) => set((s) => ({
     link: { ...s.link, [sessionId]: link },
@@ -337,27 +521,40 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
     link: { ...s.link, [sessionId]: 'loading' },
   })),
 
-  reset: (sessionId) => set((s) => {
+  reset: (sessionId) => {
     if (!sessionId) {
-      return {
-        bySession: {}, orderedSeqs: {}, latestSeq: {}, hasMore: {}, archivedUntil: {},
-        link: {}, lastError: {}, backfilled: {}, retryTick: {}, retryCount: {}, localNotices: {},
-      };
+      _chunkBuffer.clear();
+      if (_chunkRafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(_chunkRafId);
+        _chunkRafId = null;
+      }
+    } else {
+      _chunkBuffer.delete(sessionId);
     }
-    const { [sessionId]: _d, ...rest } = s.bySession;
-    const { [sessionId]: _o, ...ordered } = s.orderedSeqs;
-    const { [sessionId]: _l, ...latest } = s.latestSeq;
-    const { [sessionId]: _h, ...hasMore } = s.hasMore;
-    const { [sessionId]: _a, ...arch } = s.archivedUntil;
-    const { [sessionId]: _k, ...link } = s.link;
-    const { [sessionId]: _e, ...lastError } = s.lastError;
-    const { [sessionId]: _b, ...backfilled } = s.backfilled;
-    const { [sessionId]: _t, ...retryTick } = s.retryTick;
-    const { [sessionId]: _rc, ...retryCount } = s.retryCount;
-    const { [sessionId]: _n, ...localNotices } = s.localNotices;
-    return {
-      bySession: rest, orderedSeqs: ordered, latestSeq: latest, hasMore, archivedUntil: arch,
-      link, lastError, backfilled, retryTick, retryCount, localNotices,
-    };
-  }),
+    set((s) => {
+      if (!sessionId) {
+        return {
+          bySession: {}, orderedSeqs: {}, latestSeq: {}, hasMore: {}, archivedUntil: {},
+          link: {}, lastError: {}, backfilled: {}, retryTick: {}, retryCount: {}, localNotices: {},
+          badgeBySession: {},
+        };
+      }
+      const { [sessionId]: _d, ...rest } = s.bySession;
+      const { [sessionId]: _o, ...ordered } = s.orderedSeqs;
+      const { [sessionId]: _l, ...latest } = s.latestSeq;
+      const { [sessionId]: _h, ...hasMore } = s.hasMore;
+      const { [sessionId]: _a, ...arch } = s.archivedUntil;
+      const { [sessionId]: _k, ...link } = s.link;
+      const { [sessionId]: _e, ...lastError } = s.lastError;
+      const { [sessionId]: _b, ...backfilled } = s.backfilled;
+      const { [sessionId]: _t, ...retryTick } = s.retryTick;
+      const { [sessionId]: _rc, ...retryCount } = s.retryCount;
+      const { [sessionId]: _n, ...localNotices } = s.localNotices;
+      const { [sessionId]: _bg, ...badgeBySession } = s.badgeBySession;
+      return {
+        bySession: rest, orderedSeqs: ordered, latestSeq: latest, hasMore, archivedUntil: arch,
+        link, lastError, backfilled, retryTick, retryCount, localNotices, badgeBySession,
+      };
+    });
+  },
 }));

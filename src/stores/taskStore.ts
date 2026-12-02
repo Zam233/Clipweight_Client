@@ -25,6 +25,156 @@ export { MAX_THINKING_CHARS };
 
 export type TaskStreamLink = 'idle' | 'loading' | 'live' | 'retry' | 'stalled' | 'down' | 'ended';
 
+/** WP-3.1 (S14)：O(1) 任务徽标摘要，仅在 stage/approval/question/answer 变化时更新引用。 */
+export interface TaskBadgeSummary {
+  latestStage: string;
+  pendingApprovalIds: string[];
+  resolvedApprovalIds: string[];
+  pendingQuestionIds: string[];
+  answeredQuestionIds: string[];
+}
+
+export const EMPTY_TASK_BADGE: TaskBadgeSummary = {
+  latestStage: '',
+  pendingApprovalIds: [],
+  resolvedApprovalIds: [],
+  pendingQuestionIds: [],
+  answeredQuestionIds: [],
+};
+
+function _sameStrList(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function _sameTaskBadge(a: TaskBadgeSummary, b: TaskBadgeSummary): boolean {
+  return a.latestStage === b.latestStage
+    && _sameStrList(a.pendingApprovalIds, b.pendingApprovalIds)
+    && _sameStrList(a.resolvedApprovalIds, b.resolvedApprovalIds)
+    && _sameStrList(a.pendingQuestionIds, b.pendingQuestionIds)
+    && _sameStrList(a.answeredQuestionIds, b.answeredQuestionIds);
+}
+
+function _foldTaskBadgeOne(prev: TaskBadgeSummary, ev: TaskEvent): TaskBadgeSummary {
+  const d = (ev.detail || {}) as Record<string, unknown>;
+  if (ev.type === 'step_start' && typeof d.stage === 'string' && d.stage) {
+    if (prev.latestStage === d.stage) return prev;
+    return { ...prev, latestStage: d.stage };
+  }
+  if (ev.type === 'approval_result' && typeof d.approval_id === 'string' && d.approval_id) {
+    const id = d.approval_id;
+    const hasPending = prev.pendingApprovalIds.includes(id);
+    const hasResolved = prev.resolvedApprovalIds.includes(id);
+    if (!hasPending && hasResolved) return prev;
+    return {
+      ...prev,
+      pendingApprovalIds: hasPending ? prev.pendingApprovalIds.filter((x) => x !== id) : prev.pendingApprovalIds,
+      resolvedApprovalIds: hasResolved ? prev.resolvedApprovalIds : [...prev.resolvedApprovalIds, id],
+    };
+  }
+  if (ev.type === 'approval_request' && typeof d.approval_id === 'string' && d.approval_id && !d.status) {
+    const id = d.approval_id;
+    if (prev.resolvedApprovalIds.includes(id) || prev.pendingApprovalIds.includes(id)) return prev;
+    return { ...prev, pendingApprovalIds: [...prev.pendingApprovalIds, id] };
+  }
+  if (ev.type === 'answer' && typeof d.question_id === 'string' && d.question_id) {
+    const id = d.question_id;
+    const hasPending = prev.pendingQuestionIds.includes(id);
+    const hasAnswered = prev.answeredQuestionIds.includes(id);
+    if (!hasPending && hasAnswered) return prev;
+    return {
+      ...prev,
+      pendingQuestionIds: hasPending ? prev.pendingQuestionIds.filter((x) => x !== id) : prev.pendingQuestionIds,
+      answeredQuestionIds: hasAnswered ? prev.answeredQuestionIds : [...prev.answeredQuestionIds, id],
+    };
+  }
+  if (ev.type === 'question' && typeof d.question_id === 'string' && d.question_id) {
+    const id = d.question_id;
+    if (prev.answeredQuestionIds.includes(id) || prev.pendingQuestionIds.includes(id)) return prev;
+    return { ...prev, pendingQuestionIds: [...prev.pendingQuestionIds, id] };
+  }
+  return prev;
+}
+
+function _computeTaskBadge(events: TaskEvent[], prev?: TaskBadgeSummary): TaskBadgeSummary {
+  let acc = EMPTY_TASK_BADGE;
+  for (const ev of events) {
+    acc = _foldTaskBadgeOne(acc, ev);
+  }
+  if (prev && _sameTaskBadge(prev, acc)) return prev;
+  return acc;
+}
+
+// WP-3.1：高频率 thinking delta 帧级 rAF 合批队列
+let _pendingThinkingQueue: Array<{ event: TaskEvent; forTaskId?: string }> = [];
+let _thinkingRafId: number | null = null;
+const _isTestEnv = typeof import.meta !== 'undefined'
+  && (import.meta as { env?: { MODE?: string } }).env?.MODE === 'test';
+let _thinkingBatchingEnabled = typeof requestAnimationFrame === 'function' && !_isTestEnv;
+
+export function setThinkingBatchingForTest(enabled: boolean): void {
+  flushPendingThinking();
+  _thinkingBatchingEnabled = enabled;
+}
+
+export function flushPendingThinking(): void {
+  if (_thinkingRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(_thinkingRafId);
+    _thinkingRafId = null;
+  }
+  if (_pendingThinkingQueue.length === 0) return;
+  const batch = _pendingThinkingQueue;
+  _pendingThinkingQueue = [];
+
+  const state = useTaskStore.getState();
+  let liveGap = state.seqGap;
+  const draft: FoldDraft = {
+    events: state.events,
+    runEvents: state.runEvents,
+    lastSeq: state.lastSeq,
+    oldestLoadedSeq: state.oldestLoadedSeq,
+    hasEarlierEvents: state.hasEarlierEvents,
+    historyExpanded: state.historyExpanded,
+    task: state.task,
+    badgeSummary: state.badgeSummary,
+  };
+  let anyChanged = false;
+  for (const { event, forTaskId } of batch) {
+    if (forTaskId && state.activeTaskId !== forTaskId) continue;
+    if (event.seq <= draft.lastSeq) continue;
+    if (draft.lastSeq > 0 && event.seq > draft.lastSeq + 1 && !liveGap) {
+      liveGap = { from: draft.lastSeq + 1, to: event.seq - 1 };
+    }
+    if (_foldOneEvent(draft, event)) anyChanged = true;
+  }
+  if (!anyChanged) return;
+  useTaskStore.setState({
+    events: draft.events,
+    runEvents: draft.runEvents,
+    lastSeq: draft.lastSeq,
+    task: draft.task,
+    oldestLoadedSeq: draft.oldestLoadedSeq,
+    hasEarlierEvents: draft.hasEarlierEvents,
+    seqGap: liveGap,
+    badgeSummary: draft.badgeSummary,
+  });
+}
+
+function _scheduleThinkingFlush(): void {
+  if (_thinkingRafId !== null) return;
+  if (typeof requestAnimationFrame !== 'function') {
+    flushPendingThinking();
+    return;
+  }
+  _thinkingRafId = requestAnimationFrame(() => {
+    _thinkingRafId = null;
+    flushPendingThinking();
+  });
+}
+
 export interface TaskState {
   task: Task | null;
   activeTaskId: string;
@@ -49,6 +199,8 @@ export interface TaskState {
   streamReconnectTick: number;
   /** S6：resume 后跳过此前已见过的旧 task_end seq，允许 SSE 立即重连 */
   ignoreEndUpToSeq: number;
+  /** WP-3.1 (S14)：O(1) 增量徽标摘要 */
+  badgeSummary: TaskBadgeSummary;
 
   createTask: (body: Parameters<typeof taskApi.create>[0]) => Promise<Task | null>;
   load: (taskId: string) => Promise<void>;
@@ -95,6 +247,7 @@ const EMPTY = {
   streamError: '',
   streamReconnectTick: 0,
   ignoreEndUpToSeq: 0,
+  badgeSummary: EMPTY_TASK_BADGE,
 };
 
 let _taskEpoch = 0;
@@ -224,6 +377,7 @@ interface FoldDraft {
   hasEarlierEvents: boolean;
   historyExpanded: boolean;
   task: Task | null;
+  badgeSummary: TaskBadgeSummary;
 }
 
 function _foldOneEvent(draft: FoldDraft, event: TaskEvent): boolean {
@@ -303,6 +457,7 @@ function _foldOneEvent(draft: FoldDraft, event: TaskEvent): boolean {
     draft.task = nextTask;
   }
 
+  draft.badgeSummary = _foldTaskBadgeOne(draft.badgeSummary, event);
   draft.lastSeq = event.seq;
   return true;
 }
@@ -330,6 +485,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         streamLink: 'idle',
         streamRetryCount: 0,
         streamError: '',
+        badgeSummary: EMPTY_TASK_BADGE,
         loading: false,
       });
       return res.task;
@@ -344,6 +500,13 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     const id = String(taskId || '');
     if (!id) return;
     const switching = get().activeTaskId !== id;
+    if (switching) {
+      _pendingThinkingQueue = [];
+      if (_thinkingRafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(_thinkingRafId);
+        _thinkingRafId = null;
+      }
+    }
     const epoch = ++_taskEpoch;
     set({
       loading: true,
@@ -363,6 +526,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
           streamRetryCount: 0,
           streamError: '',
           ignoreEndUpToSeq: 0,
+          badgeSummary: EMPTY_TASK_BADGE,
         }
         : {}),
     });
@@ -436,6 +600,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       });
       if (epoch !== _taskEpoch || get().activeTaskId !== taskId) return;
       const items = (res.items ?? []).map((raw) => toTaskEvent(raw) ?? (raw as TaskEvent));
+      flushPendingThinking();
       const state = get();
       const draft: FoldDraft = {
         events: state.events,
@@ -445,6 +610,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         hasEarlierEvents: state.hasEarlierEvents,
         historyExpanded: state.historyExpanded,
         task: state.task,
+        badgeSummary: state.badgeSummary,
       };
 
       // WP-1.2：sinceSeq === 0 时窗口起始 seq > 1 属于正常服务端分页窗口，不算缺口；
@@ -486,6 +652,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         oldestLoadedSeq: nextOldest,
         hasEarlierEvents: hasEarlier,
         seqGap: gap ?? state.seqGap,
+        badgeSummary: draft.badgeSummary,
       });
     } catch (e) {
       if (epoch !== _taskEpoch || get().activeTaskId !== taskId) return;
@@ -558,6 +725,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
           hasEarlierEvents: Boolean(res.has_more) || collapsed.length > MAX_EXPANDED_TASK_EVENTS,
           historyExpanded: true,
           seqGap: nextGap,
+          badgeSummary: _computeTaskBadge(ordered, state.badgeSummary),
         };
       });
     } catch (e) {
@@ -569,6 +737,12 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   applyEvent: (event, forTaskId) => {
     if (!event || typeof event.seq !== 'number' || typeof event.type !== 'string') return;
     if (forTaskId && get().activeTaskId !== forTaskId) return;
+    if (event.type === 'thinking' && _thinkingBatchingEnabled) {
+      _pendingThinkingQueue.push({ event, forTaskId });
+      _scheduleThinkingFlush();
+      return;
+    }
+    flushPendingThinking();
     const state = get();
     if (event.seq <= state.lastSeq) return;
     // S17：实时检测 SSE 跳号缺口（lastSeq > 0 且新事件 seq > lastSeq + 1）
@@ -583,6 +757,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       hasEarlierEvents: state.hasEarlierEvents,
       historyExpanded: state.historyExpanded,
       task: state.task,
+      badgeSummary: state.badgeSummary,
     };
     if (!_foldOneEvent(draft, event)) return;
     set({
@@ -593,6 +768,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       oldestLoadedSeq: draft.oldestLoadedSeq,
       hasEarlierEvents: draft.hasEarlierEvents,
       seqGap: liveGap,
+      badgeSummary: draft.badgeSummary,
     });
   },
 
@@ -705,6 +881,11 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   },
 
   reset: () => {
+    _pendingThinkingQueue = [];
+    if (_thinkingRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(_thinkingRafId);
+      _thinkingRafId = null;
+    }
     _taskEpoch += 1;
     set({ ...EMPTY, list: [] });
   },

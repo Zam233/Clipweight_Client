@@ -199,14 +199,22 @@ function _isFailedEvent(ev: TaskEvent): boolean {
   return false;
 }
 
+/** WP-3.1：本地渲染窗口（默认 250 条，既满足 200 条单页不截断契约，又避免 4000 条 DOM 卡顿） */
+const DEFAULT_EVENT_WINDOW = 250;
+
 export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, seqGap, onSelect, selectedSeq }: Props) {
   useTranslation();
   const [query, setQuery] = useState('');
   const [onlyFailed, setOnlyFailed] = useState(false);
+  const [renderLimit, setRenderLimit] = useState(DEFAULT_EVENT_WINDOW);
   const [showJumpLatest, setShowJumpLatest] = useState(false);
   const feedRootRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const stickBottomRef = useRef(true);
+
+  useEffect(() => {
+    setRenderLimit(DEFAULT_EVENT_WINDOW);
+  }, [query, onlyFailed]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -218,6 +226,12 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
       return ev.type.toLowerCase().includes(q) || msg.includes(q) || tool.includes(q) || String(ev.seq).includes(q);
     });
   }, [events, query, onlyFailed]);
+
+  const rendered = useMemo(
+    () => (visible.length > renderLimit ? visible.slice(visible.length - renderLimit) : visible),
+    [visible, renderLimit],
+  );
+  const hiddenLocalCount = visible.length - rendered.length;
 
   const findScrollParent = (): HTMLElement | null => {
     let cur: HTMLElement | null = feedRootRef.current?.parentElement ?? null;
@@ -334,8 +348,21 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
         >
           {i18nT('feat_task.k_30a73b8d')} </button>
       )}
+      {hiddenLocalCount > 0 && (
+        <button
+          type="button"
+          data-testid="event-feed-show-more"
+          className="mb-1 ml-2 rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-caption text-primary hover:border-primary cursor-pointer"
+          onClick={() => setRenderLimit((v) => v + DEFAULT_EVENT_WINDOW)}
+        >
+          {i18nT('feat_task.showEarlierLocalEvents', {
+            v0: Math.min(hiddenLocalCount, DEFAULT_EVENT_WINDOW),
+            v1: hiddenLocalCount,
+          })}
+        </button>
+      )}
       <ol className={cn('space-y-1', className)} aria-label={i18nT('feat_task.k_16e7d128')}>
-        {visible.map((event) => (
+        {rendered.map((event) => (
           <EventRow
             key={event.seq}
             event={event}

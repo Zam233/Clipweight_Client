@@ -18,6 +18,7 @@ import { useSessionTimelineStore } from '@/stores/sessionTimelineStore';
 import { toast } from '@/stores/toastStore';
 import { requirementsApi, taskApi } from '@/services/api';
 import { StreamTimeoutError } from '@/services/api/ssePost';
+import { isSessionTimelineEnabled } from '@/features/sessionTimeline/flag';
 import { uid } from '@/lib/utils';
 import { asText } from '@/lib/render';
 import { confirmBriefAction, confirmPlanAction } from './confirmActions';
@@ -234,8 +235,11 @@ export function useRequirementsActions(params: {
         } else if (chunk.type === 'delta' && typeof chunk.data === 'string') {
           pushDelta(chunk.data);
         } else if (chunk.type === 'reasoning' && typeof chunk.data === 'string' && chunk.data) {
-          setLiveReasoning((prev) => (prev + chunk.data).slice(0, 200_000));
-          setReasoningState('available');
+          // WP-3.1：统一时间线模式下思考由 SessionTimeline 渲染，跳过无用的局部 state 高频更新
+          if (!isSessionTimelineEnabled()) {
+            setLiveReasoning((prev) => (prev + chunk.data).slice(0, 200_000));
+          }
+          setReasoningState((prev) => (prev === 'available' ? prev : 'available'));
         } else if (chunk.type === 'stage' && chunk.data && typeof chunk.data === 'object') {
           const d = chunk.data as { stage?: string; action?: string };
           setStageHint(d.action || d.stage || '');

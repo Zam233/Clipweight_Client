@@ -10,9 +10,9 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useAgentStore } from '@/stores/agentStore';
 import { useProjectStore } from '@/stores/projectStore';
-import { useTaskStore } from '@/stores/taskStore';
+import { useTaskStore, type TaskBadgeSummary } from '@/stores/taskStore';
 import { useTimelineStore } from '@/stores/timelineStore';
-import { EMPTY_BUCKET, useSessionTimelineStore } from '@/stores/sessionTimelineStore';
+import { useSessionTimelineStore, type SessionBadgeSummary } from '@/stores/sessionTimelineStore';
 import { useSessionTimeline } from '@/features/sessionTimeline/useSessionTimeline';
 import { isSessionTimelineEnabled } from '@/features/sessionTimeline/flag';
 import { useTaskEvents } from '@/features/task/useTaskEvents';
@@ -159,17 +159,34 @@ export function useEditorAiRuntime(): void {
   }, [taskId, taskStatus, reqStatus, syncTimelineFromProject]);
 }
 
-/** 供 EditorToolbar / StatusBar 消费的 AI 状态摘要 */
+const FALLBACK_TASK_BADGE: TaskBadgeSummary = {
+  latestStage: '',
+  pendingApprovalIds: [],
+  resolvedApprovalIds: [],
+  pendingQuestionIds: [],
+  answeredQuestionIds: [],
+};
+
+const FALLBACK_SESSION_BADGE: SessionBadgeSummary = {
+  pendingApprovalIds: [],
+  resolvedApprovalIds: [],
+  pendingQuestionIds: [],
+  answeredQuestionIds: [],
+};
+
+/** 供 EditorToolbar / StatusBar 消费的 AI 状态摘要（WP-3.1 S14：O(1) 增量订阅，chunk/thinking 流式帧 0 重绘） */
 export function useEditorAiBadge(): EditorAiBadge {
   const reqStatus = useAgentStore((s) => s.requirementsStatus);
   const reqBusy = useAgentStore((s) => s.requirementsBusy);
   const sessionId = useAgentStore((s) => s.requirementsSessionId);
   const diffReady = useAgentStore((s) => Boolean(s.agentTimeline));
   const taskStatus = useTaskStore((s) => s.task?.status ?? '');
-  const taskEvents = useTaskStore((s) => s.events);
+  const taskBadge = useTaskStore((s) => s.badgeSummary ?? FALLBACK_TASK_BADGE);
   const taskStreamLink = useTaskStore((s) => s.streamLink);
   const sessionLink = useSessionTimelineStore((s) => (sessionId ? (s.link[sessionId] ?? 'idle') : 'idle'));
-  const sessionBucket = useSessionTimelineStore((s) => (sessionId ? (s.bySession[sessionId] ?? EMPTY_BUCKET) : EMPTY_BUCKET));
+  const sessionBadge = useSessionTimelineStore((s) =>
+    (sessionId ? (s.badgeBySession?.[sessionId] ?? FALLBACK_SESSION_BADGE) : FALLBACK_SESSION_BADGE),
+  );
 
   return useMemo(() => {
     const running = reqBusy
@@ -177,49 +194,28 @@ export function useEditorAiBadge(): EditorAiBadge {
       || reqStatus === 'planning'
       || ['running', 'planning', 'waiting_user'].includes(taskStatus);
 
-    // 统计未决审批与待答问题
-    const resolvedApprovals = new Set<string>();
+    const resolvedApprovals = new Set<string>([
+      ...taskBadge.resolvedApprovalIds,
+      ...sessionBadge.resolvedApprovalIds,
+    ]);
     const pendingApprovalsSet = new Set<string>();
-    const answeredQuestions = new Set<string>();
+    for (const id of taskBadge.pendingApprovalIds) {
+      if (!resolvedApprovals.has(id)) pendingApprovalsSet.add(id);
+    }
+    for (const id of sessionBadge.pendingApprovalIds) {
+      if (!resolvedApprovals.has(id)) pendingApprovalsSet.add(id);
+    }
+
+    const answeredQuestions = new Set<string>([
+      ...taskBadge.answeredQuestionIds,
+      ...sessionBadge.answeredQuestionIds,
+    ]);
     const pendingQuestionsSet = new Set<string>();
-    let latestStage = '';
-
-    for (const ev of taskEvents) {
-      const d = (ev.detail || {}) as Record<string, unknown>;
-      if (ev.type === 'step_start' && typeof d.stage === 'string') {
-        latestStage = d.stage;
-      } else if (ev.type === 'approval_result' && typeof d.approval_id === 'string') {
-        resolvedApprovals.add(d.approval_id);
-        pendingApprovalsSet.delete(d.approval_id);
-      } else if (ev.type === 'approval_request' && typeof d.approval_id === 'string' && !d.status) {
-        if (!resolvedApprovals.has(d.approval_id)) pendingApprovalsSet.add(d.approval_id);
-      } else if (ev.type === 'answer' && typeof d.question_id === 'string') {
-        answeredQuestions.add(d.question_id);
-        pendingQuestionsSet.delete(d.question_id);
-      } else if (ev.type === 'question' && typeof d.question_id === 'string') {
-        if (!answeredQuestions.has(d.question_id)) pendingQuestionsSet.add(d.question_id);
-      }
+    for (const id of taskBadge.pendingQuestionIds) {
+      if (!answeredQuestions.has(id)) pendingQuestionsSet.add(id);
     }
-
-    // 也扫描 sessionTimeline 桶内未决项
-    const sessionItems = Object.values(sessionBucket);
-    for (const it of sessionItems) {
-      if (it.type === 'answer' && typeof it.meta?.question_id === 'string') {
-        answeredQuestions.add(it.meta.question_id);
-        pendingQuestionsSet.delete(it.meta.question_id);
-      }
-    }
-    for (const it of sessionItems) {
-      if (it.type === 'approval') {
-        const aid = typeof it.meta?.approval_id === 'string' ? it.meta.approval_id : '';
-        const st = String(it.meta?.status ?? '').toLowerCase();
-        if (aid && st === 'pending' && !resolvedApprovals.has(aid)) {
-          pendingApprovalsSet.add(aid);
-        }
-      } else if (it.type === 'question') {
-        const qid = typeof it.meta?.question_id === 'string' ? it.meta.question_id : '';
-        if (qid && !answeredQuestions.has(qid)) pendingQuestionsSet.add(qid);
-      }
+    for (const id of sessionBadge.pendingQuestionIds) {
+      if (!answeredQuestions.has(id)) pendingQuestionsSet.add(id);
     }
 
     const streamLink = taskStreamLink !== 'idle' && taskStreamLink !== 'ended'
@@ -228,11 +224,11 @@ export function useEditorAiBadge(): EditorAiBadge {
 
     return {
       running,
-      stage: latestStage || (reqStatus === 'planning' ? 'planning' : ''),
+      stage: taskBadge.latestStage || (reqStatus === 'planning' ? 'planning' : ''),
       pendingApprovals: pendingApprovalsSet.size,
       pendingQuestions: pendingQuestionsSet.size,
       diffReady,
       streamLink,
     };
-  }, [reqStatus, reqBusy, diffReady, taskStatus, taskEvents, taskStreamLink, sessionLink, sessionBucket]);
+  }, [reqStatus, reqBusy, diffReady, taskStatus, taskBadge, taskStreamLink, sessionLink, sessionBadge]);
 }

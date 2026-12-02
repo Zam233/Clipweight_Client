@@ -1,15 +1,57 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import type { ReactNode } from 'react';
+
+/**
+ * 按空行切分安全顶层段落块（WP-3.1）：
+ * 仅在围栏代码块闭合（fence 计数为偶数）时于空行处切段，
+ * 流式输出追加到末尾时，已完成的前置块保持相同字符串引用并由 React.memo 跳过重解析。
+ */
+function splitMarkdownSegments(text: string): string[] {
+  if (!text) return [];
+  const lines = text.split('\n');
+  const segments: string[] = [];
+  let buf: string[] = [];
+  let inFence = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trim().startsWith('```')) {
+      inFence = !inFence;
+      buf.push(line);
+      continue;
+    }
+    if (!inFence && line.trim() === '') {
+      if (buf.length > 0) {
+        segments.push(buf.join('\n'));
+        buf = [];
+      }
+      continue;
+    }
+    buf.push(line);
+  }
+  if (buf.length > 0) segments.push(buf.join('\n'));
+  return segments;
+}
+
+const MarkdownSegment = memo(function MarkdownSegment({ source }: { source: string }) {
+  const nodes = useMemo(() => parseBlocks(source), [source]);
+  return <>{nodes}</>;
+});
 
 /**
  * Markdown — a lightweight, dependency-free renderer for the subset of
  * Markdown the Agents emit (headings, bold/italic, lists, code, quotes).
  * Renders to React elements (no dangerouslySetInnerHTML), so it is safe.
  */
-export function Markdown({ text, className }: { text: string; className?: string }) {
-  const blocks = useMemo(() => parseBlocks(text), [text]);
-  return <div className={className}>{blocks}</div>;
-}
+export const Markdown = memo(function Markdown({ text, className }: { text: string; className?: string }) {
+  const segments = useMemo(() => splitMarkdownSegments(text), [text]);
+  return (
+    <div className={className}>
+      {segments.map((seg, idx) => (
+        <MarkdownSegment key={idx} source={seg} />
+      ))}
+    </div>
+  );
+});
 
 function parseBlocks(text: string): ReactNode[] {
   const lines = text.split('\n');

@@ -3472,7 +3472,8 @@
     "searchEventsPlaceholder": "Search events / tool / seq…",
     "filterOnlyFailed": "Failed only",
     "exportEventsJson": "Export JSON",
-    "jumpToLatest": "Jump to latest"
+    "jumpToLatest": "Jump to latest",
+    "showEarlierLocalEvents": "Show {{v0}} earlier local events ({{v1}} remaining)"
   },
   "runtime": {
     "k_f24a2c7b": "Unauthorized (401): check that the API token in Settings → Backend matches the server",
