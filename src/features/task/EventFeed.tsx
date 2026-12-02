@@ -11,7 +11,7 @@
  *   行内可展开看详情；`doc_write` / `report` 直接给出产物路径（可复制）。
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -203,6 +203,10 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
   useTranslation();
   const [query, setQuery] = useState('');
   const [onlyFailed, setOnlyFailed] = useState(false);
+  const [showJumpLatest, setShowJumpLatest] = useState(false);
+  const feedRootRef = useRef<HTMLDivElement | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const stickBottomRef = useRef(true);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -214,6 +218,49 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
       return ev.type.toLowerCase().includes(q) || msg.includes(q) || tool.includes(q) || String(ev.seq).includes(q);
     });
   }, [events, query, onlyFailed]);
+
+  const findScrollParent = (): HTMLElement | null => {
+    let cur: HTMLElement | null = feedRootRef.current?.parentElement ?? null;
+    while (cur) {
+      const style = typeof window !== 'undefined' ? window.getComputedStyle(cur) : null;
+      const oy = style?.overflowY ?? '';
+      if (oy === 'auto' || oy === 'scroll' || cur.scrollHeight > cur.clientHeight + 4) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  };
+
+  useEffect(() => {
+    const parent = findScrollParent();
+    if (!parent) return undefined;
+    const onScroll = () => {
+      const dist = parent.scrollHeight - parent.scrollTop - parent.clientHeight;
+      const atBottom = dist <= 48;
+      stickBottomRef.current = atBottom;
+      setShowJumpLatest(!atBottom && parent.scrollHeight > parent.clientHeight + 80);
+    };
+    parent.addEventListener('scroll', onScroll, { passive: true });
+    return () => parent.removeEventListener('scroll', onScroll);
+  }, [events.length > 0]);
+
+  const lastSeq = visible.length ? visible[visible.length - 1].seq : 0;
+  useEffect(() => {
+    if (!stickBottomRef.current || visible.length === 0) return;
+    const parent = findScrollParent();
+    if (parent) {
+      parent.scrollTop = parent.scrollHeight;
+    }
+  }, [visible.length, lastSeq]);
+
+  const jumpToLatest = () => {
+    stickBottomRef.current = true;
+    setShowJumpLatest(false);
+    const parent = findScrollParent();
+    if (parent) parent.scrollTop = parent.scrollHeight;
+    endRef.current?.scrollIntoView?.({ block: 'end' });
+  };
 
   if (events.length === 0) {
     return (
@@ -233,7 +280,7 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
   };
 
   return (
-    <>
+    <div ref={feedRootRef} className="relative">
       <div className="mb-1 flex flex-wrap items-center gap-1.5 px-2" data-testid="event-feed-controls">
         <input
           type="search"
@@ -297,7 +344,20 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
           />
         ))}
       </ol>
-    </>
+      <div ref={endRef} />
+      {showJumpLatest && (
+        <div className="sticky bottom-2 flex justify-end pr-2 pointer-events-none">
+          <button
+            type="button"
+            data-testid="event-feed-jump-latest"
+            onClick={jumpToLatest}
+            className="pointer-events-auto rounded-full border border-primary/40 bg-surface-container-high/95 px-2.5 py-1 text-caption text-primary shadow-md hover:bg-primary hover:text-on-primary cursor-pointer"
+          >
+            {i18nT('feat_task.jumpToLatest')}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

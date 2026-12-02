@@ -34,6 +34,7 @@ import {
   isBriefItem,
   itemObject,
   itemText,
+  MAX_ITEMS_PER_SESSION,
   type SessionTimelineItem,
 } from '@/features/sessionTimeline/types';
 import {
@@ -588,6 +589,17 @@ function EmptyState({
   if (link === 'retry') {
     return <span data-empty="retry">{i18nT('feat_sessionTimeline.k_e61ce5d8')}</span>;
   }
+  if (link === 'stalled') {
+    return (
+      <span data-empty="stalled">
+        {i18nT('feat_sessionTimeline.emptyStalled')}
+        <button type="button" className="ml-1 text-primary underline cursor-pointer"
+          data-testid="session-timeline-retry" onClick={onRetry}>
+          {i18nT('common.retry')}
+        </button>
+      </span>
+    );
+  }
   if (link === 'loading' || link === 'idle') {
     return <span data-empty="loading">{i18nT('feat_sessionTimeline.k_3bfd112e')}</span>;
   }
@@ -646,6 +658,7 @@ export function SessionTimeline({
   const bucket = useSessionTimelineStore((s) => s.bySession[sessionId] ?? EMPTY_BUCKET);
   const orderedSeqs = useSessionTimelineStore((s) => s.orderedSeqs?.[sessionId]);
   const link = useSessionTimelineStore((s) => s.link[sessionId] ?? 'idle');
+  const retryCount = useSessionTimelineStore((s) => s.retryCount?.[sessionId] ?? 0);
   const error = useSessionTimelineStore((s) => s.lastError[sessionId] ?? '');
   const backfilled = useSessionTimelineStore((s) => s.backfilled[sessionId] ?? 0);
   const hasMore = useSessionTimelineStore((s) => s.hasMore[sessionId] ?? false);
@@ -672,7 +685,6 @@ export function SessionTimeline({
     const text = itemText(last);
     return `${last.seq}:${last.state}:${text.length}:${text.slice(-64)}`;
   }, [items]);
-  const headSeq = items.length ? items[0].seq : 0;
 
   const [visible, setVisible] = React.useState(WINDOW);
   const [loadingOlder, setLoadingOlder] = React.useState(false);
@@ -688,6 +700,15 @@ export function SessionTimeline({
   const earlierInFlight = React.useRef(false);
   const prependAnchor = React.useRef<{ height: number; top: number; headSeq: number } | null>(null);
 
+  const shown = React.useMemo(
+    () => items.slice(Math.max(0, items.length - visible)),
+    [items, visible],
+  );
+  const hidden = items.length - shown.length;
+  // S13：锚定当前可见窗口的首条 seq（而非全桶首条），确保展开本地隐藏项与拉取远端历史都能准确补偿 scrollTop
+  const shownHeadSeq = shown.length ? shown[0].seq : 0;
+  const atCap = items.length >= MAX_ITEMS_PER_SESSION;
+
   // 跟随最新：用户本来就在底部（或首屏）时滚到底；主动上滑看历史时不打扰
   React.useEffect(() => {
     const el = scrollerRef.current;
@@ -695,25 +716,25 @@ export function SessionTimeline({
     el.scrollTop = el.scrollHeight;
   }, [items.length, visible, lastFingerprint]);
 
-  // T-01：历史记录插到顶部后，浏览器不会自动保持视觉位置 —— 用加载前的
-  // scrollHeight 差值把 scrollTop 补回去。只在"触发了 loadEarlier"的场景挂锚点。
+  // T-01 + S13：历史记录插到顶部（无论来自本地展开还是远端分页）后，用 scrollHeight 差值把 scrollTop 补回去
   React.useLayoutEffect(() => {
     const anchor = prependAnchor.current;
-    if (!anchor || headSeq === anchor.headSeq) return;   // 还没有更早条目插入
+    if (!anchor || shownHeadSeq === anchor.headSeq) return;
     const el = scrollerRef.current;
     prependAnchor.current = null;
     if (!el) return;
     const delta = el.scrollHeight - anchor.height;
     if (delta > 0) el.scrollTop = anchor.top + delta;
-  }, [headSeq, items.length]);
+  }, [shownHeadSeq, visible, items.length]);
 
   const requestEarlier = React.useCallback(() => {
-    if (earlierInFlight.current || !hasMore) return;
+    // S13：已达本地缓存上限时停止继续网络分页，避免「拉回最老 → capBucket 立即淘汰」死循环
+    if (earlierInFlight.current || !hasMore || atCap) return;
     earlierInFlight.current = true;
     const el = scrollerRef.current;
     if (el) {
       prependAnchor.current = {
-        height: el.scrollHeight, top: el.scrollTop, headSeq,
+        height: el.scrollHeight, top: el.scrollTop, headSeq: shownHeadSeq,
       };
     }
     setLoadingOlder(true);
@@ -726,7 +747,7 @@ export function SessionTimeline({
         earlierInFlight.current = false;
         setLoadingOlder(false);
       });
-  }, [hasMore, headSeq, sessionId]);
+  }, [hasMore, atCap, shownHeadSeq, sessionId]);
 
   const onScroll = React.useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
@@ -737,12 +758,12 @@ export function SessionTimeline({
     if (el.scrollTop > 24) return;
     // 优先展开本地窗口；本地全部展示完毕后再向网络请求 loadEarlier
     if (visible < items.length) {
-      prependAnchor.current = { height: el.scrollHeight, top: el.scrollTop, headSeq };
+      prependAnchor.current = { height: el.scrollHeight, top: el.scrollTop, headSeq: shownHeadSeq };
       setVisible((v) => (v < 4000 ? v + WINDOW : v));
       return;
     }
     requestEarlier();
-  }, [requestEarlier, visible, items.length, headSeq]);
+  }, [requestEarlier, visible, items.length, shownHeadSeq]);
 
   if (!items.length && noticeList.length === 0) {
     return (
@@ -752,9 +773,6 @@ export function SessionTimeline({
       </div>
     );
   }
-
-  const shown = items.slice(Math.max(0, items.length - visible));
-  const hidden = items.length - shown.length;
 
   const jumpToBottom = () => {
     const el = scrollerRef.current;
@@ -768,6 +786,7 @@ export function SessionTimeline({
       <LiveStreamBanner
         link={link}
         running={Boolean(busy)}
+        retryCount={retryCount}
         error={error}
         onReconnect={retry}
       />
@@ -783,13 +802,20 @@ export function SessionTimeline({
         {LINK_CN[link] && (
           <div className="sr-only" data-testid="session-timeline-link">{LINK_CN[link]}</div>
         )}
-      {(hidden > 0 || hasMore) && (
+      {(hidden > 0 || (hasMore && !atCap)) && (
         <button
           type="button"
           data-testid="session-load-earlier"
-          className="mb-1 px-2 text-caption text-primary hover:underline"
+          className="mb-1 px-2 text-caption text-primary hover:underline cursor-pointer"
           onClick={() => {
-            setVisible((v) => v + WINDOW);
+            if (hidden > 0) {
+              const el = scrollerRef.current;
+              if (el) {
+                prependAnchor.current = { height: el.scrollHeight, top: el.scrollTop, headSeq: shownHeadSeq };
+              }
+              setVisible((v) => v + WINDOW);
+              return;
+            }
             requestEarlier();
           }}
         >

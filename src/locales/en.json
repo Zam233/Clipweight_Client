@@ -2561,7 +2561,10 @@
     "aiRunningStatus": "AI Running",
     "toolSelect": "Select",
     "toolRazor": "Razor",
-    "toolRange": "Range"
+    "toolRange": "Range",
+    "streamReconnecting": "AI stream reconnecting",
+    "streamStalled": "AI stream stalled",
+    "streamDisconnected": "AI stream disconnected"
   },
   "feat_agent": {
     "k_1a0db8dc": "Idle",
@@ -3066,7 +3069,8 @@
     "k_319402e8": "Timeline stream interrupted",
     "k_ee1dcc0d": "Live stream failed after multiple reconnects",
     "linkStalled": "Stream silent, click to sync",
-    "jumpToBottom": "Jump to bottom ↓"
+    "jumpToBottom": "Jump to bottom ↓",
+    "emptyStalled": "Live stream is quiet with no new events yet"
   },
   "feat_supervisor": {
     "k_ea4c1bc7": "Auto-run low risk:",
@@ -3467,7 +3471,8 @@
     "injectedReceipt": "Sent note: {{v0}}",
     "searchEventsPlaceholder": "Search events / tool / seq…",
     "filterOnlyFailed": "Failed only",
-    "exportEventsJson": "Export JSON"
+    "exportEventsJson": "Export JSON",
+    "jumpToLatest": "Jump to latest"
   },
   "runtime": {
     "k_f24a2c7b": "Unauthorized (401): check that the API token in Settings → Backend matches the server",

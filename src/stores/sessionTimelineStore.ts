@@ -12,10 +12,12 @@
 
 import { create } from 'zustand';
 
-import type {
-  SessionTimelineFrame,
-  SessionTimelineItem,
+import {
+  MAX_ITEMS_PER_SESSION,
+  type SessionTimelineFrame,
+  type SessionTimelineItem,
 } from '@/features/sessionTimeline/types';
+export { MAX_ITEMS_PER_SESSION };
 
 export type SessionLinkState = 'idle' | 'loading' | 'live' | 'retry' | 'stalled' | 'down';
 
@@ -30,14 +32,6 @@ export interface LocalTimelineNotice {
 }
 
 export type SessionBucket = Record<number, SessionTimelineItem>;
-
-/**
- * 每会话前端保留的条目上限。
- *
- * 服务端有 5000 条归档策略，但浏览器没必要同时持有那么多（长会话滚动会卡）。
- * 超了从前端桶里丢**最老**的，服务端仍在——向前翻页能再取回来。
- */
-export const MAX_ITEMS_PER_SESSION = 3000;
 
 interface SessionTimelineState {
   /** sessionId → (seq → item) */
@@ -58,6 +52,8 @@ interface SessionTimelineState {
   backfilled: Record<string, number>;
   /** sessionId → 重试计数（+1 触发订阅 hook 重跑：关旧流、重新拉、重连） */
   retryTick: Record<string, number>;
+  /** sessionId → 自动重连尝试次数（供 LiveStreamBanner 展示） */
+  retryCount: Record<string, number>;
   /** sessionId → 客户端本地瞬态提示（报错/中止/编辑与上传回执，切会话清） */
   localNotices: Record<string, LocalTimelineNotice[]>;
 
@@ -67,7 +63,7 @@ interface SessionTimelineState {
     opts?: { latestSeq?: number; hasMore?: boolean; archivedUntil?: number; backfilled?: number },
   ) => void;
   applyFrame: (sessionId: string, frame: SessionTimelineFrame) => void;
-  setLink: (sessionId: string, link: SessionLinkState, error?: string) => void;
+  setLink: (sessionId: string, link: SessionLinkState, error?: string, retryCount?: number) => void;
   pushLocalNotice: (sessionId: string, notice: Omit<LocalTimelineNotice, 'id' | 'ts'> & { id?: string; ts?: string }) => void;
   dismissLocalNotice: (sessionId: string, id: string) => void;
   clearLocalNotices: (sessionId: string) => void;
@@ -167,6 +163,7 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
   lastError: {},
   backfilled: {},
   retryTick: {},
+  retryCount: {},
   localNotices: {},
 
   hydrate: (sessionId, items, opts = {}) => set((s) => {
@@ -296,9 +293,15 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
     }
   }),
 
-  setLink: (sessionId, link, error) => set((s) => ({
+  setLink: (sessionId, link, error, retryCount) => set((s) => ({
     link: { ...s.link, [sessionId]: link },
     lastError: { ...s.lastError, [sessionId]: error ?? (link === 'live' ? '' : s.lastError[sessionId] ?? '') },
+    retryCount: {
+      ...s.retryCount,
+      [sessionId]: typeof retryCount === 'number'
+        ? retryCount
+        : (link === 'live' ? 0 : s.retryCount[sessionId] ?? 0),
+    },
   })),
 
   pushLocalNotice: (sessionId, notice) => set((s) => {
@@ -329,6 +332,7 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
 
   retry: (sessionId) => set((s) => ({
     retryTick: { ...s.retryTick, [sessionId]: (s.retryTick[sessionId] ?? 0) + 1 },
+    retryCount: { ...s.retryCount, [sessionId]: 0 },
     lastError: { ...s.lastError, [sessionId]: '' },
     link: { ...s.link, [sessionId]: 'loading' },
   })),
@@ -337,7 +341,7 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
     if (!sessionId) {
       return {
         bySession: {}, orderedSeqs: {}, latestSeq: {}, hasMore: {}, archivedUntil: {},
-        link: {}, lastError: {}, backfilled: {}, retryTick: {}, localNotices: {},
+        link: {}, lastError: {}, backfilled: {}, retryTick: {}, retryCount: {}, localNotices: {},
       };
     }
     const { [sessionId]: _d, ...rest } = s.bySession;
@@ -349,10 +353,11 @@ export const useSessionTimelineStore = create<SessionTimelineState>((set) => ({
     const { [sessionId]: _e, ...lastError } = s.lastError;
     const { [sessionId]: _b, ...backfilled } = s.backfilled;
     const { [sessionId]: _t, ...retryTick } = s.retryTick;
+    const { [sessionId]: _rc, ...retryCount } = s.retryCount;
     const { [sessionId]: _n, ...localNotices } = s.localNotices;
     return {
       bySession: rest, orderedSeqs: ordered, latestSeq: latest, hasMore, archivedUntil: arch,
-      link, lastError, backfilled, retryTick, localNotices,
+      link, lastError, backfilled, retryTick, retryCount, localNotices,
     };
   }),
 }));

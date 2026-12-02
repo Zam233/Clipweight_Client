@@ -12,7 +12,7 @@ import { resolve } from 'node:path';
 const createPage = readFileSync(resolve(__dirname, '../../pages/CreatePage.tsx'), 'utf-8');
 const advanced = readFileSync(resolve(__dirname, '../creation/AdvancedOptionsAccordion.tsx'), 'utf-8');
 const draftStore = readFileSync(resolve(__dirname, '../../stores/creationDraftStore.ts'), 'utf-8');
-const agent = readFileSync(resolve(__dirname, 'useRequirementsActions.ts'), 'utf-8');
+const agent = `${readFileSync(resolve(__dirname, 'useRequirementsActions.ts'), 'utf-8')}\n${readFileSync(resolve(__dirname, 'confirmActions.ts'), 'utf-8')}`;
 const store = readFileSync(resolve(__dirname, '../../stores/projectStore.ts'), 'utf-8');
 
 describe('D23 镜头节奏策略下发链路', () => {

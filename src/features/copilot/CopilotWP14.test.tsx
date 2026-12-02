@@ -18,11 +18,21 @@ afterEach(() => {
 });
 
 describe('WP-1.4 Copilot/SSE & D3 Diff UI', () => {
-  it('LiveStreamBanner shows reconnect button when stalled or down', () => {
+  it('LiveStreamBanner shows reconnect button when stalled (while running) or down, and suppresses stalled when idle', () => {
     const onReconnect = vi.fn();
-    render(
+    const { rerender } = render(
       <LiveStreamBanner
         link="stalled"
+        running={false}
+        onReconnect={onReconnect}
+      />,
+    );
+    expect(screen.queryByTestId('live-stream-banner')).toBeNull();
+
+    rerender(
+      <LiveStreamBanner
+        link="stalled"
+        running
         onReconnect={onReconnect}
       />,
     );

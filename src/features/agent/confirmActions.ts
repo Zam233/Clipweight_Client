@@ -29,7 +29,7 @@ type ProceedProjectSlice = Pick<
   | 'reasoningEffort'
 >;
 
-/** 构造 /proceed 的 extra_params（与 AgentPanel 口径一致，仅非空/非默认才下发）。 */
+/** 构造 /proceed 的 extra_params（与 AgentPanel 口径一致，仅非空/非默认才下发；默认交给后端 merge + split 保总时长）。 */
 export function buildProceedExtraParams(st: ProceedProjectSlice): Record<string, unknown> {
   return {
     dry_run: st.dryRun,
@@ -102,12 +102,14 @@ export async function confirmPlanAction(opts: ConfirmPlanOptions): Promise<boole
     }
     return true;
   } catch {
+    const planErr = i18nT('feat_agent.k_7203ae20');
     useAgentStore.getState().setRequirementsStatus('plan_ready');
+    useSessionTimelineStore.getState().pushLocalNotice?.(sessionId, { kind: 'error', text: planErr });
     useAgentStore.getState().addRequirementsMessage({
       id: uid('m'),
       role: 'assistant',
       timestamp: new Date().toISOString(),
-      content: i18nT('feat_agent.k_7203ae20'),
+      content: planErr,
     });
     return false;
   }
@@ -203,13 +205,17 @@ export async function confirmBriefAction(opts: ConfirmBriefOptions): Promise<boo
     const reason = typeof detail === 'object' && detail
       ? String((detail as { reason?: string }).reason || '')
       : '';
+    const briefErr = reason === 'no_brief'
+      ? i18nT('feat_agent.k_db691183')
+      : i18nT('residual.planDispatchFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') });
+    if (sid) {
+      useSessionTimelineStore.getState().pushLocalNotice?.(sid, { kind: 'error', text: briefErr });
+    }
     useAgentStore.getState().addRequirementsMessage({
       id: uid('m'),
       role: 'assistant',
       timestamp: new Date().toISOString(),
-      content: reason === 'no_brief'
-        ? i18nT('feat_agent.k_db691183')
-        : i18nT('residual.planDispatchFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') }),
+      content: briefErr,
     });
     useAgentStore.getState().setRequirementsStatus('brief_ready');
     return false;

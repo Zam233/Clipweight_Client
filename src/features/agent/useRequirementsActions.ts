@@ -20,7 +20,7 @@ import { requirementsApi, taskApi } from '@/services/api';
 import { StreamTimeoutError } from '@/services/api/ssePost';
 import { uid } from '@/lib/utils';
 import { asText } from '@/lib/render';
-import { applyProceedResult } from './proceedResult';
+import { confirmBriefAction, confirmPlanAction } from './confirmActions';
 import { resolveMessageAttachments } from './requirementsAttachments';
 import { buildSelectionSnapshot, type SelectionSnapshot } from './selectionSnapshot';
 import type { Clip, ClipKind } from '@/types/timeline';
@@ -107,8 +107,6 @@ export function useRequirementsActions(params: {
   const setBrief = useAgentStore((s) => s.setCreativeBrief);
   const setPlan = useAgentStore((s) => s.setProductionPlan);
   const setSession = useAgentStore((s) => s.setRequirementsSession);
-  const setPipelineId = useAgentStore((s) => s.setPipelineId);
-  const updatePhase = useAgentStore((s) => s.updatePhase);
 
   const pushLocal = useCallback((
     sid: string | null | undefined,
@@ -551,158 +549,29 @@ export function useRequirementsActions(params: {
     const ag = useAgentStore.getState();
     if (ag.requirementsBusy) return;
     ag.setRequirementsBusy(true);
-    setStatus('planning');
-    addMessage({
-      id: uid('m'),
-      role: 'assistant',
-      timestamp: new Date().toISOString(),
-      content: i18nT('feat_agent.k_bf46138e'),
+    const dispatched = await confirmBriefAction({
+      sessionId: ag.requirementsSessionId,
+      onRefreshQuestions: (sid) => { void refreshQuestions(sid); },
     });
-    try {
-      const sid = ag.requirementsSessionId;
-      if (sid) {
-        const res = await requirementsApi.dispatchPlan(sid, false) as {
-          task_id?: string; status?: string; reused?: boolean;
-        };
-        if (res?.task_id) {
-          void useTaskStore.getState().load(String(res.task_id));
-        }
-        setStatus('planning');
-        void (async () => {
-          const stillCurrent = () => useAgentStore.getState().requirementsSessionId === sid;
-          for (let i = 0; i < 900; i += 1) {
-            await new Promise((r) => { setTimeout(r, 2000); });
-            if (!stillCurrent()) return;
-            let st = '';
-            try {
-              const s = await requirementsApi.getSession(sid) as {
-                status?: string; creative_brief?: CreativeBrief; production_plan?: ProductionPlan;
-              };
-              st = String(s?.status || '');
-              if (!stillCurrent()) return;
-              if (s?.production_plan) setPlan(s.production_plan);
-              if (s?.creative_brief) setBrief(s.creative_brief);
-            } catch { /* ignore */ }
-            if (!stillCurrent()) return;
-            if (st && st !== 'planning') {
-              useAgentStore.getState().setRequirementsStatus(st as RequirementsStatus);
-              void pullTimelineOnce(sid, 0);
-              void refreshQuestions(sid);
-              break;
-            }
-          }
-          if (stillCurrent()) useAgentStore.getState().setRequirementsBusy(false);
-        })();
-        return;
-      }
-      addMessage({
-        id: uid('m'),
-        role: 'assistant',
-        timestamp: new Date().toISOString(),
-        content: i18nT('feat_agent.k_fa57bf2d'),
-      });
-      setStatus('gathering');
-      useAgentStore.getState().setRequirementsBusy(false);
-    } catch (e) {
-      const detail = (e as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
-      const reason = typeof detail === 'object' && detail
-        ? String((detail as { reason?: string }).reason || '')
-        : '';
-      const briefErr = reason === 'no_brief'
-        ? i18nT('feat_agent.k_db691183')
-        : i18nT('residual.planDispatchFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') });
-      pushLocal(ag.requirementsSessionId, 'error', briefErr);
-      addMessage({
-        id: uid('m'),
-        role: 'assistant',
-        timestamp: new Date().toISOString(),
-        content: briefErr,
-      });
-      setStatus('brief_ready');
+    if (!dispatched) {
       useAgentStore.getState().setRequirementsBusy(false);
     }
-  }, [setStatus, addMessage, setPlan, setBrief, refreshQuestions]);
+  }, [refreshQuestions]);
 
   const confirmPlan = useCallback(async () => {
     const ag = useAgentStore.getState();
     if (ag.requirementsBusy) return;
     ag.setRequirementsBusy(true);
-    const sid = ag.requirementsSessionId;
     try {
-      if (ag.requirementsStatus === 'pipeline_running') {
-        addMessage({
-          id: uid('m'),
-          role: 'assistant',
-          timestamp: new Date().toISOString(),
-          content: i18nT('feat_agent.k_619e7e60'),
-        });
-        return;
-      }
-      if (!sid) {
-        addMessage({
-          id: uid('m'),
-          role: 'assistant',
-          timestamp: new Date().toISOString(),
-          content: i18nT('feat_agent.k_34e0ea7c'),
-        });
-        return;
-      }
-      setStatus('pipeline_running');
-      useAgentStore.getState().setError(null);
-      addMessage({
-        id: uid('m'),
-        role: 'assistant',
-        timestamp: new Date().toISOString(),
-        content: i18nT('feat_agent.k_bf94e887'),
-      });
-      const st = useProjectStore.getState();
-      const res = await requirementsApi.proceed(
-        sid,
-        st.personaId ?? 'default',
-        st.pluginId ?? 'knowledge_longform',
-        {
-          dry_run: st.dryRun,
-          ...(st.cutOnBeat && st.beatBpm ? { cut_on_beat: true, bpm: st.beatBpm } : {}),
-          // F-04：提示词直达管线（需求阶段已消费；这里再兜一次，保证 proceed 也带）
-          ...(st.creativePrompt ? { creative_prompt: st.creativePrompt } : {}),
-          ...(st.creativeAvoid.length > 0 ? { creative_avoid: st.creativeAvoid } : {}),
-          // D23：镜头节奏策略。`default` = 不下发，跟随后端默认（merge + split
-          // 都保总时长）；off/record/extend/loop 是显式覆盖，用于取证或救急。
-          ...(st.shotFloorPolicy && st.shotFloorPolicy !== 'default'
-            ? { shot_floor_policy: st.shotFloorPolicy }
-            : {}),
-          // 上界切分（V35）：只在显式选择时下发，默认交给后端 split
-          ...(st.shotCapPolicy && st.shotCapPolicy !== 'default'
-            ? { shot_cap_policy: st.shotCapPolicy }
-            : {}),
-          // B5：推理强度（空 = 不下发，跟随模型配置）
-          ...(st.reasoningEffort ? { reasoning_effort: st.reasoningEffort } : {}),
-        },
-        st.projectId ?? undefined,
-      ) as { pipeline_id?: string; task_id?: string; workspace_root?: string };
-      const target = applyProceedResult(res);
-      if (target?.mode === 'task') {
-        setStatus('pipeline_running');
-        updatePhase('structure', 5);
-        void useTaskStore.getState().load(target.id);
-      } else if (target) {
-        setPipelineId(target.id);
-        updatePhase('structure', 5);
-      }
-    } catch {
-      setStatus('plan_ready');
-      const planErr = i18nT('feat_agent.k_7203ae20');
-      pushLocal(sid, 'error', planErr);
-      addMessage({
-        id: uid('m'),
-        role: 'assistant',
-        timestamp: new Date().toISOString(),
-        content: planErr,
+      await confirmPlanAction({
+        sessionId: ag.requirementsSessionId,
+        noSessionMessage: i18nT('feat_agent.k_34e0ea7c'),
+        startMessage: i18nT('feat_agent.k_bf94e887'),
       });
     } finally {
       useAgentStore.getState().setRequirementsBusy(false);
     }
-  }, [setStatus, addMessage, updatePhase, setPipelineId]);
+  }, []);
 
   const handleUploadFile = useCallback(async (file: File) => {
     const sid = useAgentStore.getState().requirementsSessionId;

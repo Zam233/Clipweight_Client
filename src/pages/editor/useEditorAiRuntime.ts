@@ -107,19 +107,34 @@ export function useEditorAiRuntime(): void {
     }
   }, []);
 
-  // ① 事件驱动：artifact(kind=timeline) 立刻刷新
+  // ① 事件驱动：扫描整批新增事件中的 artifact(kind=timeline)（避免同批尾部有其他事件时漏掉）
   const lastTimelineEventRef = useRef(0);
+  const lastTimelineTaskRef = useRef(taskId);
   useEffect(() => {
-    const last = taskEvents[taskEvents.length - 1];
-    if (!last || last.type !== 'artifact') return;
-    const detail = (last.detail || {}) as Record<string, unknown>;
-    if (String(detail.kind || '') !== 'timeline') return;
-    if (lastTimelineEventRef.current === last.seq) return;
-    lastTimelineEventRef.current = last.seq;
+    if (lastTimelineTaskRef.current !== taskId) {
+      lastTimelineTaskRef.current = taskId;
+      lastTimelineEventRef.current = 0;
+    }
+    if (!taskEvents.length) return;
+    let maxSeq = lastTimelineEventRef.current;
+    let shouldSync = false;
+    for (let i = taskEvents.length - 1; i >= 0; i -= 1) {
+      const ev = taskEvents[i];
+      if (ev.seq <= lastTimelineEventRef.current) break;
+      if (ev.seq > maxSeq) maxSeq = ev.seq;
+      if (ev.type === 'artifact') {
+        const detail = (ev.detail || {}) as Record<string, unknown>;
+        if (String(detail.kind || '') === 'timeline') shouldSync = true;
+      }
+    }
+    if (maxSeq > lastTimelineEventRef.current) {
+      lastTimelineEventRef.current = maxSeq;
+    }
+    if (!shouldSync) return;
     const pid = useProjectStore.getState().projectId;
     if (!pid) return;
     void syncTimelineFromProject(pid).catch(() => {});
-  }, [taskEvents, syncTimelineFromProject]);
+  }, [taskId, taskEvents, syncTimelineFromProject]);
 
   // ② 轮询兜底：任务运行或会话 planning/pipeline_running 时每 4s 拉一次
   useEffect(() => {

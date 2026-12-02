@@ -277,6 +277,7 @@ export function ComposerBar({
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.shiftKey) return;
             if (e.nativeEvent.isComposing) return;
+            e.preventDefault();
             if (busy) return;
             submitMessage();
           }}

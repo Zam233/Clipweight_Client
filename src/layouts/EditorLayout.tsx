@@ -27,6 +27,8 @@ import { useTimelineStore } from '@/stores/timelineStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useHistoryStore } from '@/stores/historyStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useTaskStore } from '@/stores/taskStore';
+import { useSessionTimelineStore } from '@/stores/sessionTimelineStore';
 import type { SelectionMode } from '@/stores/selectionStore';
 import { formatTimecode } from '@/lib/utils';
 import { secondsToFrame } from '@/lib/mediaTime';
@@ -515,6 +517,38 @@ function StatusBar() {
             <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
             {i18nT('editor.aiRunningStatus')}
           </span>
+        )}
+        {(aiBadge.streamLink === 'retry' || aiBadge.streamLink === 'stalled' || aiBadge.streamLink === 'down') && (
+          <button
+            type="button"
+            data-testid="statusbar-stream-health"
+            data-link={aiBadge.streamLink}
+            onClick={() => {
+              const tid = useTaskStore.getState().task?.id;
+              if (tid) useTaskStore.getState().reconnectStream?.();
+              const sid = useAgentStore.getState().requirementsSessionId;
+              if (sid) useSessionTimelineStore.getState().retry(sid);
+            }}
+            title={i18nT('feat_copilot.streamReconnectNow')}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-cw-xs px-1.5 py-0.5 text-caption font-medium transition-colors cursor-pointer',
+              aiBadge.streamLink === 'down'
+                ? 'bg-error/15 text-error hover:bg-error/25'
+                : 'bg-warning/15 text-warning hover:bg-warning/25',
+            )}
+          >
+            <span
+              className={cn(
+                'h-1.5 w-1.5 rounded-full',
+                aiBadge.streamLink === 'down' ? 'bg-error' : 'bg-warning animate-pulse',
+              )}
+            />
+            {aiBadge.streamLink === 'down'
+              ? i18nT('editor.streamDisconnected')
+              : aiBadge.streamLink === 'stalled'
+                ? i18nT('editor.streamStalled')
+                : i18nT('editor.streamReconnecting')}
+          </button>
         )}
         {isLooping && loopRegion && (
           <span className="text-track-video">

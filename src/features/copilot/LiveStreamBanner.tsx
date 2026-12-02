@@ -20,10 +20,21 @@ export type StreamBannerLink = 'idle' | 'loading' | 'live' | 'retry' | 'stalled'
 export interface LiveStreamBannerProps {
   link: StreamBannerLink;
   running?: boolean;
+  /** 任务或会话的真实启动时间戳（ms 或 ISO 字符串），防止重连/切 Tab 时计时器归零 */
+  startedAt?: number | string | null;
   retryCount?: number;
   error?: string;
   onReconnect?: () => void;
   className?: string;
+}
+
+function parseStartedAt(v: number | string | null | undefined): number | null {
+  if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;
+  if (typeof v === 'string' && v.trim()) {
+    const ms = Date.parse(v);
+    if (!Number.isNaN(ms) && ms > 0) return ms;
+  }
+  return null;
 }
 
 function fmtElapsed(sec: number): string {
@@ -35,29 +46,42 @@ function fmtElapsed(sec: number): string {
 export function LiveStreamBanner({
   link,
   running = false,
+  startedAt,
   retryCount = 0,
   error = '',
   onReconnect,
   className,
 }: LiveStreamBannerProps) {
   useTranslation();
-  const [elapsedSec, setElapsedSec] = React.useState(0);
+  const anchorRef = React.useRef<number | null>(null);
+  const parsedStart = parseStartedAt(startedAt);
+  const [elapsedSec, setElapsedSec] = React.useState(() => {
+    if (!running) return 0;
+    const base = parsedStart ?? Date.now();
+    return Math.max(0, Math.floor((Date.now() - base) / 1000));
+  });
 
   React.useEffect(() => {
-    if (!running || link !== 'live') {
+    if (!running) {
+      anchorRef.current = null;
       setElapsedSec(0);
       return;
     }
-    const startedAt = Date.now();
-    const timer = window.setInterval(() => {
-      setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
-    }, 1000);
+    if (parsedStart !== null) {
+      anchorRef.current = parsedStart;
+    } else if (anchorRef.current === null) {
+      anchorRef.current = Date.now();
+    }
+    const base = anchorRef.current;
+    const sync = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - base) / 1000)));
+    sync();
+    const timer = window.setInterval(sync, 1000);
     return () => window.clearInterval(timer);
-  }, [running, link]);
+  }, [running, parsedStart]);
 
   if (link === 'idle' || link === 'ended') return null;
-  // 非运行态下的正常 live 不占额外行，保持界面清爽
-  if (link === 'live' && !running) return null;
+  // 非运行态下的正常 live 与静默 stalled 不占额外行（空闲/暂停/等待用户/终态下静默属正常行为）
+  if ((link === 'live' || link === 'stalled') && !running) return null;
 
   const isError = link === 'down';
   const isWarn = link === 'retry' || link === 'stalled';

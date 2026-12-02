@@ -94,6 +94,19 @@ export function CopilotTabBar() {
             {tab.id === 'trace' && hasAttention && tab.id !== activeId && (
               <span className="h-1.5 w-1.5 rounded-full bg-error" data-testid="tab-attention-dot" />
             )}
+            {(tab.id === 'trace' || tab.id === 'requirements')
+              && tab.id !== activeId
+              && (aiBadge.streamLink === 'down' || aiBadge.streamLink === 'retry' || aiBadge.streamLink === 'stalled')
+              && !(tab.id === 'trace' && hasAttention) && (
+                <span
+                  data-testid="tab-stream-health-dot"
+                  data-link={aiBadge.streamLink}
+                  className={cn(
+                    'h-1.5 w-1.5 rounded-full',
+                    aiBadge.streamLink === 'down' ? 'bg-error' : 'bg-warning animate-pulse',
+                  )}
+                />
+              )}
             {tab.closable && (
               <button
                 type="button"

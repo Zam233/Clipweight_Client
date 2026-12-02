@@ -867,9 +867,9 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
     });
   }, []);
   React.useEffect(() => {
-    if (touched.current || selectedSeq !== null) return;
+    if (touched.current) return;
     const last = events[events.length - 1];
-    if (last) setSelectedSeq(last.seq);
+    if (last && last.seq !== selectedSeq) setSelectedSeq(last.seq);
   }, [events, selectedSeq]);
 
   /**
@@ -903,7 +903,8 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
     <div className="flex h-full min-h-0 flex-col" data-testid="task-run-tab">
       <LiveStreamBanner
         link={streamLink}
-        running={!terminal && Boolean(effectiveTaskId)}
+        running={Boolean(effectiveTaskId) && (status === 'running' || status === 'planning')}
+        startedAt={task?.created_at}
         retryCount={streamRetryCount}
         error={streamError}
         onReconnect={reconnectStream ? () => reconnectStream() : undefined}
@@ -1001,7 +1002,6 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
             onOpenStage={onOpenStage}
             onInspectEvent={onInspectSeq}
           />
-          <TaskArtifacts taskId={effectiveTaskId} enabled={terminal} />
         </div>
       ) : (
         <div
@@ -1037,7 +1037,7 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
             {/* PRD modern-agent-review M3：事件流只有采样，全量轨迹单独读盘上的 transcript */}
             <TaskToolTrace taskId={effectiveTaskId} active={!terminal} />
 
-            <div className="min-h-0 flex-1 overflow-auto px-1 py-1">
+            <div className="px-1 py-1">
               <EventFeed
                 events={events}
                 hasEarlierEvents={hasEarlierEvents}

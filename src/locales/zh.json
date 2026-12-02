@@ -2561,7 +2561,10 @@
     "aiRunningStatus": "AI 执行中",
     "toolSelect": "选择",
     "toolRazor": "剃刀",
-    "toolRange": "范围"
+    "toolRange": "范围",
+    "streamReconnecting": "AI 流重连中",
+    "streamStalled": "AI 流静默",
+    "streamDisconnected": "AI 流已断开"
   },
   "feat_agent": {
     "k_1a0db8dc": "待命",
@@ -3066,7 +3069,8 @@
     "k_319402e8": "时间线流中断",
     "k_ee1dcc0d": "实时流多次重连失败",
     "linkStalled": "连接静默，点击同步",
-    "jumpToBottom": "回到底部 ↓"
+    "jumpToBottom": "回到底部 ↓",
+    "emptyStalled": "实时流暂时静默，未收到新事件"
   },
   "feat_supervisor": {
     "k_ea4c1bc7": "低风险自动执行：",
@@ -3467,7 +3471,8 @@
     "injectedReceipt": "已发送插话：{{v0}}",
     "searchEventsPlaceholder": "搜索事件 / 工具 / seq…",
     "filterOnlyFailed": "仅看失败",
-    "exportEventsJson": "导出 JSON"
+    "exportEventsJson": "导出 JSON",
+    "jumpToLatest": "跳至最新"
   },
   "runtime": {
     "k_f24a2c7b": "未授权（401）：请检查「设置 → 后端连接」中的 API 令牌是否与后端一致",

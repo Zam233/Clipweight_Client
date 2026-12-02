@@ -828,6 +828,10 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
             <Bot className="w-4 h-4" />
             {aiBadge.pendingApprovals + aiBadge.pendingQuestions > 0 ? (
               <span data-testid="header-ai-attention" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-error" />
+            ) : aiBadge.streamLink === 'down' ? (
+              <span data-testid="header-ai-stream-down" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-error" />
+            ) : aiBadge.streamLink === 'retry' || aiBadge.streamLink === 'stalled' ? (
+              <span data-testid="header-ai-stream-warn" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-warning animate-pulse" />
             ) : aiBadge.diffReady ? (
               <span data-testid="header-ai-diff" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-track-audio" />
             ) : aiBadge.running ? (

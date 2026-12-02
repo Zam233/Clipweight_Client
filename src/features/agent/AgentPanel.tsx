@@ -273,6 +273,7 @@ function RequirementsView() {
             : i18nT('feat_agent.k_4cc57deb')));
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const outerStickBottom = useRef(true);
 
   useEffect(() => {
     void actions.refreshQuestions(requirementsSessionId);
@@ -410,8 +411,11 @@ function RequirementsView() {
 
   const lastMsgLen = messages.length ? messages[messages.length - 1].content.length : 0;
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages.length, busy, lastMsgLen]);
+    if (unified) return;
+    const el = scrollRef.current;
+    if (!el || !outerStickBottom.current) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, [unified, messages.length, busy, lastMsgLen]);
 
   const onGenUIAction = (event: GenUIActionEvent) => {
     const sid = useAgentStore.getState().requirementsSessionId;
@@ -452,6 +456,10 @@ function RequirementsView() {
     <div className="flex flex-col h-full">
       <div
         ref={scrollRef}
+        onScroll={unified ? undefined : (e) => {
+          const el = e.currentTarget;
+          outerStickBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 40;
+        }}
         className={`flex-1 p-3 space-y-3 min-h-0 ${unified ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'}`}
         data-testid="requirements-scroll"
         data-scroll-mode={unified ? 'inner' : 'outer'}
@@ -507,6 +515,7 @@ function RequirementsView() {
         {unified && requirementsSessionId && (
           <div data-testid="requirements-unified-stream" className="min-h-0 flex-1">
             <SessionTimeline
+              key={requirementsSessionId}
               sessionId={requirementsSessionId}
               busy={busy}
               busyLabel={busyLabel}

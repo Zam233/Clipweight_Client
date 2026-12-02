@@ -148,9 +148,9 @@ export function useSessionTimeline(
             setLink(sessionId, 'live');
           }
         },
-        onRetry: () => {
+        onRetry: (attempt) => {
           if (sub.closed || sub.refs <= 0) return;
-          setLink(sessionId, 'retry');
+          setLink(sessionId, 'retry', undefined, attempt);
           const last = useSessionTimelineStore.getState().latestSeq[sessionId] ?? 0;
           void pull(last, false, true);
         },
