@@ -39,18 +39,23 @@ export function validateGeneration(raw: Partial<Record<keyof ModelGeneration, st
   const errors: GenerationValidation['errors'] = {};
   (Object.keys(GENERATION_LIMITS) as Array<keyof ModelGeneration>).forEach((key) => {
     const limits = GENERATION_LIMITS[key];
-    const input = raw[key];
+    const rawInput = raw[key];
+    const input = typeof rawInput === 'string' ? rawInput.trim() : rawInput;
     if (input === undefined || input === null || input === '') return;
     const num = typeof input === 'number' ? input : Number(input);
     if (!Number.isFinite(num)) {
       errors[key] = i18nT('runtime.k_8dd2518f', { v0: limits.label });
       return;
     }
+    if (limits.int && !Number.isInteger(num)) {
+      errors[key] = i18nT('runtime.mustBeInteger', { v0: limits.label });
+      return;
+    }
     if (num < limits.min || num > limits.max) {
       errors[key] = i18nT('runtime.k_cb5c0a23', { v0: limits.label, v1: limits.min, v2: limits.max });
       return;
     }
-    value[key] = limits.int ? Math.round(num) : num;
+    value[key] = num;
   });
   return { value, errors };
 }
@@ -82,7 +87,7 @@ export interface ProviderSource {
   kind: ProviderKind;
   provider: string;
   base_url?: string;
-  timeout_sec?: number;
+  timeout_sec?: number | null;
   proxy?: string;
   headers?: Record<string, string>;
   models?: ProviderModel[];
@@ -159,7 +164,7 @@ export interface ProviderSourceInput {
   kind?: ProviderKind;
   provider?: string;
   base_url?: string;
-  timeout_sec?: number;
+  timeout_sec?: number | null;
   proxy?: string;
   headers?: Record<string, string>;
   api_keys?: string[];
@@ -220,13 +225,85 @@ export const KIND_ROLES: Record<ProviderKind, ProviderRole[]> = {
 
 export const ROLE_LABELS: Record<ProviderRole, string> = {
   get main() { return i18nT('runtime.k_06df4212'); },
-  flash: 'Flash LLM',
+  get flash() { return i18nT('runtime.flashLlm'); },
   get vision() { return i18nT('runtime.k_2bee30fa'); },
   get embed() { return i18nT('runtime.k_501dda39'); },
   get rerank() { return i18nT('runtime.k_4e814056'); },
   get tts() { return i18nT('admin_providers.k_38340c27'); },
   get image() { return i18nT('runtime.k_86f96a17'); },
 };
+
+
+/** 从 available.provider_meta 取某 provider 的展示元数据（不变量 #24）。 */
+export function providerDisplayMeta(
+  available: AvailableProviders | null,
+  kind: ProviderKind,
+  providerId: string,
+): ProviderDisplayMeta | null {
+  if (!available?.provider_meta || !providerId) return null;
+  const bucket = available.provider_meta[`${kind}_provider`] ?? available.provider_meta[kind];
+  return bucket?.[providerId] ?? null;
+}
+
+/** 人类可读 provider 展示名（回落为原始 id，不猜厂商）。 */
+export function providerDisplayName(
+  available: AvailableProviders | null,
+  kind: ProviderKind,
+  providerId: string,
+): string {
+  const meta = providerDisplayMeta(available, kind, providerId);
+  return (typeof meta?.name === 'string' && meta.name.trim()) ? meta.name.trim() : providerId;
+}
+
+/** 按 schema 默认值生成初始 config 映射。 */
+export function defaultConfigFromSchema(schema: ProviderDeclaredSchema | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!schema?.config_schema) return out;
+  for (const [k, spec] of Object.entries(schema.config_schema)) {
+    if (spec?.default !== undefined && spec.default !== null) {
+      out[k] = String(spec.default);
+    }
+  }
+  return out;
+}
+
+/** 提交前校验表单（超时正数、重复 Header、Schema 必填项）。返回首个可读错误或 null。 */
+export function validateSourceForm(
+  input: {
+    name: string;
+    provider: string;
+    timeoutSec: string;
+    headers: { key: string; value: string }[];
+    config?: Record<string, string>;
+  },
+  declared: ProviderDeclaredSchema | null,
+): string | null {
+  const trimmedTimeout = input.timeoutSec.trim();
+  if (trimmedTimeout) {
+    const t = Number(trimmedTimeout);
+    if (!Number.isFinite(t) || t <= 0) {
+      return i18nT('admin_providers.invalidTimeout');
+    }
+  }
+  const seenHeaders = new Set<string>();
+  for (const h of input.headers) {
+    const k = h.key.trim().toLowerCase();
+    if (!k) continue;
+    if (seenHeaders.has(k)) {
+      return i18nT('admin_providers.duplicateHeader', { v0: h.key.trim() });
+    }
+    seenHeaders.add(k);
+  }
+  if (declared?.config_schema) {
+    for (const [fieldKey, spec] of Object.entries(declared.config_schema)) {
+      if (spec?.required && !(input.config?.[fieldKey] ?? '').trim()) {
+        const lbl = (typeof spec.label === 'string' && spec.label) ? spec.label : fieldKey;
+        return i18nT('admin_providers.requiredFieldMissing', { v0: lbl });
+      }
+    }
+  }
+  return null;
+}
 
 export function providersForKind(
   available: AvailableProviders | null,
@@ -376,6 +453,7 @@ export function buildSourcePayload(input: {
   headers: { key: string; value: string }[];
   keys: string[];
   config?: Record<string, string>;
+  clearEmptyTimeout?: boolean;
 }): ProviderSourceInput {
   const headers: Record<string, string> = {};
   for (const h of input.headers) {
@@ -394,8 +472,10 @@ export function buildSourcePayload(input: {
   const configEntries = Object.entries(input.config ?? {})
     .map(([k, v]) => [k, String(v ?? '')] as const);
   if (configEntries.length) payload.config = Object.fromEntries(configEntries);
-  const t = Number(input.timeoutSec);
-  if (input.timeoutSec.trim() && Number.isFinite(t) && t > 0) payload.timeout_sec = t;
+  const trimmedTimeout = input.timeoutSec.trim();
+  const t = Number(trimmedTimeout);
+  if (trimmedTimeout && Number.isFinite(t) && t > 0) payload.timeout_sec = t;
+  else if (!trimmedTimeout && input.clearEmptyTimeout) payload.timeout_sec = null;
   return payload;
 }
 
