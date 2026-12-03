@@ -6,6 +6,8 @@
  */
 
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Loader2, RefreshCw } from 'lucide-react';
 
 import { Button } from '@/components/ui';
@@ -16,6 +18,7 @@ import { SupervisorModeSwitch, type SupervisorMode } from '@/features/supervisor
 import { ConsoleHeading, ConsoleShell } from './ConsoleShell';
 
 export function SupervisorAdminPage() {
+  useTranslation();
   const [mode, setMode] = useState<SupervisorMode>('off');
   const [routes, setRoutes] = useState<RoutesResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -45,24 +48,22 @@ export function SupervisorAdminPage() {
     <ConsoleShell>
       <ConsoleHeading
         kicker="SUPERVISOR"
-        title="调度中枢"
-        desc="模式开关 · 模型路由表 · 跨 provider 白名单（改动即时生效）"
+        title={i18nT('nav.consoleSupervisor')}
+        desc={i18nT('admin_supervisorAdmin.k_9f2ae990')}
       />
 
       <div className="mb-3">
         <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}>
           <RefreshCw className="w-3.5 h-3.5 mr-1" />
-          刷新
-        </Button>
+          {i18nT('common.refresh')} </Button>
       </div>
 
-      {error && <p className="text-caption text-error mb-3">加载失败：{error}</p>}
+      {error && <p className="text-caption text-error mb-3">{i18nT('admin_supervisorAdmin.k_e6d92111')}{error}</p>}
 
       {loading ? (
         <p className="text-caption text-on-surface-variant">
           <Loader2 className="w-3.5 h-3.5 inline animate-spin mr-1" />
-          加载中…
-        </p>
+          {i18nT('common.loading')} </p>
       ) : (
         <div className="space-y-6 max-w-[720px]">
           <section className="space-y-2">
@@ -86,7 +87,7 @@ export function SupervisorAdminPage() {
           </section>
 
           <section>
-            <h3 className="text-body-sm font-semibold text-on-surface mb-2">模型路由表</h3>
+            <h3 className="text-body-sm font-semibold text-on-surface mb-2">{i18nT('admin_supervisorAdmin.k_90171859')}</h3>
             <RouteTableEditor
               initial={routes}
               busy={busy}

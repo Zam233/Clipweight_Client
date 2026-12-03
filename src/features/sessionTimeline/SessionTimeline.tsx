@@ -14,11 +14,16 @@
  */
 
 import React from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Wrench } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { asText, textList } from '@/lib/render';
 import { handleArtifactClick } from '@/features/copilot/artifactOpen';
+import { ExecPermissionDialog } from '@/features/supervisor/ExecPermissionDialog';
+import { LiveStreamBanner } from '@/features/copilot/LiveStreamBanner';
+import type { PendingExecApproval } from '@/types/supervisor';
 import {
   EMPTY_BUCKET,
   itemsOf,
@@ -29,6 +34,7 @@ import {
   isBriefItem,
   itemObject,
   itemText,
+  MAX_ITEMS_PER_SESSION,
   type SessionTimelineItem,
 } from '@/features/sessionTimeline/types';
 import {
@@ -40,137 +46,210 @@ import {
 const WINDOW = 120;
 
 const ORIGIN_CN: Record<string, string> = {
-  main: '主 agent', subagent: '子 agent', skill: '技能', internal: '内部',
+  get main() { return i18nT('feat_copilot.k_bbc3017f'); }, get subagent() { return i18nT('feat_copilot.k_e1492a39'); }, get skill() { return i18nT('feat_copilot.k_53da139b'); }, get internal() { return i18nT('feat_sessionTimeline.k_d162da4e'); },
 };
 
 // T-04：中文界面里不直接吐内部枚举。原始值留进 title，便于排查而不干扰阅读。
 const STATUS_CN: Record<string, string> = {
-  pending: '待处理', approved: '已授权', rejected: '已拒绝', denied: '已拒绝',
-  ok: '成功', done: '完成', success: '成功', error: '出错', failed: '失败',
-  dry_run: '试运行', running: '进行中', streaming: '进行中', interrupted: '中断',
-  skipped: '跳过', cancelled: '已取消', timeout: '超时',
+  get pending() { return i18nT('feat_sessionTimeline.k_59a9eb4e'); }, get approved() { return i18nT('feat_copilot.k_284cc0ba'); }, get rejected() { return i18nT('feat_copilot.k_4c7c52c7'); }, get denied() { return i18nT('feat_copilot.k_4c7c52c7'); },
+  get ok() { return i18nT('feat_sessionTimeline.k_51991a5d'); }, get done() { return i18nT('export.k_33246f6a'); }, get success() { return i18nT('feat_sessionTimeline.k_51991a5d'); }, get error() { return i18nT('feat_sessionTimeline.k_d66349f6'); }, get failed() { return i18nT('export.k_3e3c8068'); },
+  get dry_run() { return i18nT('feat_sessionTimeline.k_2d0d3fe9'); }, get running() { return i18nT('export.k_6f1972e4'); }, get streaming() { return i18nT('export.k_6f1972e4'); }, get interrupted() { return i18nT('feat_sessionTimeline.k_44e681a3'); },
+  get skipped() { return i18nT('feat_sessionTimeline.k_31a98593'); }, get cancelled() { return i18nT('export.k_a5ffdc95'); }, get timeout() { return i18nT('feat_sessionTimeline.k_ff06c243'); },
 };
 const RISK_CN: Record<string, string> = {
-  low: '低风险', medium: '中风险', high: '高风险', critical: '极高风险',
+  get low() { return i18nT('feat_sessionTimeline.k_117a4348'); }, get medium() { return i18nT('feat_sessionTimeline.k_83a55f12'); }, get high() { return i18nT('feat_sessionTimeline.k_7a83b6c0'); }, get critical() { return i18nT('feat_sessionTimeline.k_c39001c9'); },
 };
 const TYPE_CN: Record<string, string> = {
-  thinking: '思考', content: '正文', tool: '工具', skill: '技能',
-  subagent: '子 agent', report: '汇报', plan: '规划书', question: '提问',
-  answer: '回答', approval: '授权', degradation: '降级', stage: '阶段', artifact: '产物',
+  get thinking() { return i18nT('feat_sessionTimeline.k_a6c14992'); }, get content() { return i18nT('feat_sessionTimeline.k_a0d95bc3'); }, get tool() { return i18nT('feat_keyboard.k_a72ef18d'); }, get skill() { return i18nT('feat_copilot.k_53da139b'); },
+  get subagent() { return i18nT('feat_copilot.k_e1492a39'); }, get report() { return i18nT('feat_sessionTimeline.k_07db9105'); }, get plan() { return i18nT('feat_sessionTimeline.k_a9f4339a'); }, get question() { return i18nT('feat_sessionTimeline.k_cea7163a'); },
+  get answer() { return i18nT('feat_sessionTimeline.k_065b4570'); }, get approval() { return i18nT('feat_copilot.k_3a6e607f'); }, get degradation() { return i18nT('feat_sessionTimeline.k_d8518883'); }, get stage() { return i18nT('feat_copilot.k_4ca39faa'); }, get artifact() { return i18nT('feat_sessionTimeline.k_0fc6c7ff'); },
 };
 
 /** 统一状态映射：未知值显示「其他」，title 里保留原始枚举值。 */
 function enumLabel(raw: unknown, table: Record<string, string>): { label: string; raw: string } {
   const original = asText(raw);
   const known = Object.prototype.hasOwnProperty.call(table, original);
-  return { label: known ? table[original] : '其他', raw: original };
+  return { label: known ? table[original] : i18nT('feat_sessionTimeline.k_1a26edf9'), raw: original };
 }
 
 function StateBadge({ item }: { item: SessionTimelineItem }) {
+  useTranslation();
   if (item.state === 'streaming') {
-    return <span className="text-caption text-on-surface-variant/70">进行中…</span>;
+    return <span className="text-caption text-on-surface-variant/70">{i18nT('feat_sessionTimeline.k_b36d6dd2')}</span>;
   }
   if (item.state === 'failed') {
-    return <span className="text-caption text-error">失败</span>;
+    return <span className="text-caption text-error">{i18nT('export.k_3e3c8068')}</span>;
   }
   if (item.state === 'interrupted') {
     return (
-      <span className="text-caption text-warning" title="进程中断，内容只到上一次落盘">
-        中断
-      </span>
+      <span className="text-caption text-warning" title={i18nT('feat_sessionTimeline.k_8fcf0e45')}>
+        {i18nT('feat_sessionTimeline.k_44e681a3')} </span>
     );
   }
   return null;
 }
 
-function ThinkingRow({ item }: { item: SessionTimelineItem }) {
-  // T-08：只有当前仍在流式中的思考默认展开；历史思考默认折叠。
-  // `manual` 用 state 记住用户手动展开/折叠，条目状态随后变化也不抢这个选择。
+const ThinkingRow = React.memo(function ThinkingRow({ item }: { item: SessionTimelineItem }) {
+  useTranslation();
   const [manual, setManual] = React.useState<boolean | null>(null);
   const open = manual ?? (item.state === 'streaming');
   const text = itemText(item);
   const truncated = !!(item.meta?.truncated || item.state === 'interrupted');
+  const preRef = React.useRef<HTMLPreElement | null>(null);
+  const followPre = React.useRef(true);
+
+  React.useEffect(() => {
+    const el = preRef.current;
+    if (!el || !open || item.state !== 'streaming' || !followPre.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [text.length, open, item.state]);
+
   return (
     <div className="px-2 py-1" data-testid="session-item-thinking" data-seq={item.seq}>
       <button
         type="button"
-        className="flex items-center gap-1 text-caption text-on-surface-variant hover:text-on-surface"
+        className="flex items-center gap-1 text-caption text-on-surface-variant hover:text-on-surface cursor-pointer"
         onClick={() => setManual((v) => !(v ?? (item.state === 'streaming')))}
         aria-expanded={open}
       >
         {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-        思考（{text.length.toLocaleString()} 字）
-        {item.state === 'streaming' ? ' · 进行中' : ''}
+        {i18nT('feat_sessionTimeline.k_e83344b9')}{text.length.toLocaleString()} {i18nT('persona.k_83442815')} {item.state === 'streaming' ? i18nT('feat_sessionTimeline.k_a9e306e2') : ''}
       </button>
       {open && (
-        <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-cw-sm bg-surface-container p-2 text-caption text-on-surface-variant">
+        <pre
+          ref={preRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            followPre.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 24;
+          }}
+          className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-cw-sm bg-surface-container p-2 text-caption text-on-surface-variant"
+        >
           {text}
         </pre>
       )}
       {truncated && (
         <div className="mt-0.5 text-caption text-warning/80">
           {item.state === 'interrupted'
-            ? '本轮中断，内容截到上一次落盘'
-            : `思考过长已截断（原文 ${Number(item.meta?.chars_full ?? 0).toLocaleString()} 字）`}
+            ? i18nT('feat_sessionTimeline.k_de7383c0')
+            : i18nT('feat_sessionTimeline.k_8bd08b43', { v0: Number(item.meta?.chars_full ?? 0).toLocaleString() })}
         </div>
       )}
     </div>
   );
-}
+});
 
 // T-03：按条目 id 记提交结果（组件内 state，切会话不串），提交成功即撤掉整组按钮。
 type SubmittedMap = Record<string, string>;
 type OnSubmitted = (id: string, note: string) => void;
+
+const RESOLVED_APPROVAL_STATUSES = new Set([
+  'approved', 'rejected', 'denied', 'ok', 'done', 'error', 'expired', 'failed', 'cancelled',
+]);
+
+function _buildExecApproval(item: SessionTimelineItem, approvalId: string, riskRaw: string, tool: string): PendingExecApproval {
+  const m = (item.meta ?? {}) as Record<string, unknown>;
+  const risk = (['low', 'medium', 'high', 'critical'].includes(riskRaw)
+    ? riskRaw
+    : 'medium') as PendingExecApproval['riskLevel'];
+  const report = m.risk_report as { reasons?: unknown } | undefined;
+  const reported = Array.isArray(m.risk_reasons)
+    ? m.risk_reasons.map(String)
+    : Array.isArray(report?.reasons) ? report.reasons.map(String) : [];
+  const command = asText(m.command) || asText(m.cmd) || tool || itemText(item);
+  return {
+    id: approvalId,
+    command,
+    riskLevel: risk,
+    riskReasons: reported,
+    dangerExplanation: asText(m.danger_explanation) || asText(m.reason) || itemText(item),
+    requestedBy: asText(m.requested_by) || 'kernel',
+    expiresAt: typeof m.expires_at === 'string' ? m.expires_at : '',
+    exec_request_id: typeof m.exec_request_id === 'string' ? m.exec_request_id : undefined,
+    cwd: typeof m.cwd === 'string' ? m.cwd : undefined,
+    history: Array.isArray(m.history) ? (m.history as PendingExecApproval['history']) : undefined,
+    riskReport: m.risk_report as PendingExecApproval['riskReport'],
+    needsDoubleConfirm: Boolean(m.needs_double_confirm) || risk === 'critical',
+    hardFloor: Boolean(m.hard_floor),
+  };
+}
 
 function ApprovalRow({ item, submittedNote, onSubmitted }: {
   item: SessionTimelineItem;
   submittedNote?: string;
   onSubmitted: OnSubmitted;
 }) {
+  useTranslation();
   const taskId = typeof item.meta?.task_id === 'string' ? item.meta.task_id : '';
+  const rawStatus = asText(item.meta?.status ?? (item.state === 'streaming' ? 'pending' : '')).toLowerCase();
   const status = enumLabel(
     item.meta?.status ?? (item.state === 'streaming' ? 'pending' : 'done'), STATUS_CN);
   const tool = asText(item.meta?.tool);
   const riskRaw = asText(item.meta?.risk);
   const risk = enumLabel(riskRaw, RISK_CN);
   const approvalId = typeof item.meta?.approval_id === 'string' ? item.meta.approval_id : '';
-  const locked = !!submittedNote;
+  const serverResolved = RESOLVED_APPROVAL_STATUSES.has(rawStatus) || Boolean(item.meta?.result);
+  const locked = !!submittedNote || serverResolved;
   return (
     <div className="flex flex-wrap items-baseline gap-2 px-2 py-0.5 text-caption"
       data-testid="session-item-approval" data-seq={item.seq}>
-      <span className="text-warning">授权</span>
+      <span className="text-warning">{i18nT('feat_copilot.k_3a6e607f')}</span>
       <span className="text-on-surface-variant">{tool}</span>
       <span className="text-on-surface-variant/80" title={status.raw}>{status.label}</span>
       {riskRaw && <span className="text-on-surface-variant/60" title={riskRaw}>{risk.label}</span>}
       {locked
-        ? <span className="text-on-surface-variant/80">{submittedNote}</span>
+        ? (submittedNote ? <span className="text-on-surface-variant/80">{submittedNote}</span> : null)
         : (approvalId && taskId &&
-          <ApprovalButtons taskId={taskId} approvalId={approvalId} risk={riskRaw}
-            onSubmitted={(note) => onSubmitted(`approval:${approvalId}`, note)} />)}
+          <ApprovalButtons
+            item={item}
+            taskId={taskId}
+            approvalId={approvalId}
+            risk={riskRaw}
+            tool={tool}
+            onSubmitted={(note) => onSubmitted(`approval:${approvalId}`, note)}
+          />)}
     </div>
   );
 }
 
-function ApprovalButtons({ taskId, approvalId, risk, onSubmitted }: {
-  taskId: string; approvalId: string; risk: string;
+function ApprovalButtons({ item, taskId, approvalId, risk, tool, onSubmitted }: {
+  item: SessionTimelineItem;
+  taskId: string;
+  approvalId: string;
+  risk: string;
+  tool: string;
   onSubmitted: (note: string) => void;
 }) {
+  useTranslation();
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState('');
-  const submit = async (approve: boolean) => {
+  const [dialog, setDialog] = React.useState<PendingExecApproval | null>(null);
+  const highRisk = risk === 'high' || risk === 'critical';
+
+  const submit = async (approve: boolean, confirmHigh = false, secondConfirm = false) => {
     if (busy) return;
-    const highRisk = risk === 'high' || risk === 'critical';
-    if (approve && highRisk && !window.confirm(`这条操作被判定为 ${risk} 风险，确认授权？`)) return;
+    if (approve && highRisk && !confirmHigh) {
+      setDialog(_buildExecApproval(item, approvalId, risk, tool));
+      return;
+    }
     setBusy(true);
     try {
       const { supervisorApi } = await import('@/services/api');
-      if (approve) await supervisorApi.approveExec(taskId, approvalId, highRisk, risk === 'critical');
-      else await supervisorApi.rejectExec(taskId, approvalId);
+      if (approve) {
+        await supervisorApi.approveExec(
+          taskId,
+          approvalId,
+          confirmHigh || !highRisk,
+          secondConfirm || risk === 'critical',
+        );
+      } else {
+        await supervisorApi.rejectExec(taskId, approvalId);
+      }
+      setDialog(null);
       // 提交成功即锁定该条目的所有按钮，只留结果（T-03）
-      onSubmitted(approve ? '已授权' : '已拒绝');
+      onSubmitted(approve ? i18nT('feat_copilot.k_284cc0ba') : i18nT('feat_copilot.k_4c7c52c7'));
       return;
     } catch (e) {
-      setNote(`提交失败：${(e as Error)?.message || '未知错误'}`);
+      setNote(i18nT('residual.submitFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') }));
     } finally {
       setBusy(false);
     }
@@ -178,46 +257,84 @@ function ApprovalButtons({ taskId, approvalId, risk, onSubmitted }: {
   return (
     <>
       <button type="button" disabled={busy}
+        data-approval-detail={approvalId}
+        className="rounded-cw-xs border border-outline-variant/40 px-1.5 text-on-surface-variant hover:border-primary disabled:opacity-50"
+        onClick={() => setDialog(_buildExecApproval(item, approvalId, risk, tool))}>
+        {i18nT('admin_preprocess.k_4f55ee1e')}
+      </button>
+      <button type="button" disabled={busy}
         data-approval-approve={approvalId}
         className="rounded-cw-xs border border-primary/40 px-1.5 text-primary hover:bg-primary/10 disabled:opacity-50"
-        onClick={() => void submit(true)}>授权</button>
+        onClick={() => void submit(true)}>
+        {i18nT('feat_copilot.k_3a6e607f')}
+      </button>
       <button type="button" disabled={busy}
         data-approval-reject={approvalId}
         className="rounded-cw-xs border border-error/40 px-1.5 text-error hover:bg-error/10 disabled:opacity-50"
-        onClick={() => void submit(false)}>拒绝</button>
+        onClick={() => void submit(false)}>
+        {i18nT('feat_copilot.k_03e210a6')}
+      </button>
       {note && <span className="text-on-surface-variant/80">{note}</span>}
+      <ExecPermissionDialog
+        approval={dialog}
+        busy={busy}
+        onApprove={(confirm, second) => { void submit(true, confirm, second); }}
+        onReject={() => {
+          setDialog(null);
+          void submit(false);
+        }}
+      />
     </>
   );
 }
 
 /** 问题条目上的作答入口（选项 + 可选自由文本）。提交走 requirementsApi.answer。 */
+function _fmtQuestionLeft(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, '0')}`;
+}
+
 function QuestionActions({
-  questionId, options, allowFreeText, onAnswer, submittedNote, onSubmitted,
+  questionId, options, allowFreeText, defaultOptionId, deadlineAt, onAnswer, submittedNote, onSubmitted,
 }: {
   questionId: string;
   options: { id?: string; label?: string; detail?: string }[];
   allowFreeText: boolean;
+  defaultOptionId?: string | null;
+  deadlineAt?: number | null;
   onAnswer?: (a: { questionId: string; optionId?: string | null; text?: string | null }) => Promise<void>;
   submittedNote?: string;
   onSubmitted: OnSubmitted;
 }) {
+  useTranslation();
   const [busy, setBusy] = React.useState(false);
   const [freeText, setFreeText] = React.useState('');
   const [note, setNote] = React.useState('');
+  const [now, setNow] = React.useState(() => Date.now());
   // 提交结果按条目 id 存在父组件：本组件重挂载（窗口化 / 折叠）也仍锁定
   const done = !!submittedNote;
+  const leftMs = deadlineAt ? deadlineAt * 1000 - now : 0;
+  const expired = Boolean(deadlineAt) && leftMs <= 0;
+
+  React.useEffect(() => {
+    if (!deadlineAt || done || expired) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [deadlineAt, done, expired]);
+
   if (!onAnswer || !questionId) return null;
 
   const submit = async (optionId?: string | null, text?: string | null) => {
-    if (busy || done) return;
+    if (busy || done || expired) return;
     setBusy(true);
     try {
       await onAnswer({ questionId, optionId: optionId ?? null, text: text ?? null });
       // 提交成功即锁定整组按钮，只留结果（T-03）
-      onSubmitted(`question:${questionId}`, '已提交');
+      onSubmitted(`question:${questionId}`, i18nT('feat_sessionTimeline.k_61215789'));
       return;
     } catch (e) {
-      setNote(`提交失败：${(e as Error)?.message || '未知错误'}`);
+      setNote(i18nT('residual.submitFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') }));
     } finally {
       setBusy(false);
     }
@@ -235,13 +352,16 @@ function QuestionActions({
           <button
             key={id || asText(opt.label)}
             type="button"
-            disabled={busy}
+            disabled={busy || expired}
             data-question-option={id}
             title={asText(opt.detail)}
             className="rounded-cw-xs border border-primary/40 px-2 py-0.5 text-primary hover:bg-primary/10 disabled:opacity-50"
             onClick={() => void submit(id, null)}
           >
             {asText(opt.label) || id}
+            {defaultOptionId && defaultOptionId === id && (
+              <span className="ml-1 text-on-surface-variant/60">{i18nT('feat_task.k_87ec3379')}</span>
+            )}
           </button>
         );
       })}
@@ -250,7 +370,7 @@ function QuestionActions({
           <input
             value={freeText}
             onChange={(e) => setFreeText(e.target.value)}
-            placeholder="自己说…"
+            placeholder={i18nT('feat_sessionTimeline.k_0cf27ac2')}
             data-testid="session-question-free-text"
             className="w-40 rounded-cw-xs border border-outline-variant/40 bg-surface-container px-2 py-0.5 text-caption text-on-surface outline-none focus:border-primary"
             onKeyDown={(e) => {
@@ -261,15 +381,19 @@ function QuestionActions({
           />
           <button
             type="button"
-            disabled={busy || !freeText.trim()}
+            disabled={busy || expired || !freeText.trim()}
             data-testid="session-question-submit"
             className="rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
             onClick={() => void submit(null, freeText.trim())}
           >
-            提交
-          </button>
+            {i18nT('feat_sessionTimeline.k_09cbc97a')} </button>
         </>
       )}
+      {deadlineAt ? (
+        <span data-question-countdown={questionId} className="text-on-surface-variant/60" aria-live="polite">
+          {expired ? i18nT('feat_task.k_45fd4550') : i18nT('feat_task.k_b56d4690', { v0: _fmtQuestionLeft(leftMs) })}
+        </span>
+      ) : null}
       </>}
       {note && !done && <span className="text-on-surface-variant/80">{note}</span>}
     </div>
@@ -285,6 +409,7 @@ function Row({
   submitted: SubmittedMap;
   onSubmitted: OnSubmitted;
 }) {
+  useTranslation();
   switch (item.type) {
     case 'thinking':
       return <ThinkingRow item={item} />;
@@ -306,7 +431,7 @@ function Row({
         <div className="flex items-baseline gap-2 px-2 py-0.5 text-caption"
           data-testid="session-item-tool" data-seq={item.seq} data-origin={origin}>
           <Wrench className="h-3 w-3 shrink-0 text-on-surface-variant/60" />
-          {isSkill && <span className="shrink-0 rounded-cw-xs bg-primary/15 px-1 text-primary">技能</span>}
+          {isSkill && <span className="shrink-0 rounded-cw-xs bg-primary/15 px-1 text-primary">{i18nT('residual.badgeSkill')}</span>}
           <span className="w-14 shrink-0 text-on-surface-variant/60">
             {ORIGIN_CN[origin] ?? origin}
           </span>
@@ -355,6 +480,12 @@ function Row({
       const options = Array.isArray(obj.options) ? obj.options : [];
       const allowFreeText = obj.allow_free_text === true
         || item.meta?.allow_free_text === true;
+      const defaultOptionId = typeof obj.default_option_id === 'string'
+        ? obj.default_option_id
+        : (typeof item.meta?.default_option_id === 'string' ? item.meta.default_option_id : null);
+      const deadlineAt = typeof obj.deadline_at === 'number'
+        ? obj.deadline_at
+        : (typeof item.meta?.deadline_at === 'number' ? item.meta.deadline_at : null);
       return (
         <div className="px-2 py-1 text-caption" data-testid="session-item-question"
           data-seq={item.seq} data-answered={answered ? '1' : '0'}>
@@ -368,6 +499,8 @@ function Row({
               questionId={qid}
               options={options}
               allowFreeText={allowFreeText}
+              defaultOptionId={defaultOptionId}
+              deadlineAt={deadlineAt}
               onAnswer={onAnswer}
               submittedNote={submittedNote}
               onSubmitted={onSubmitted}
@@ -381,7 +514,7 @@ function Row({
       return (
         <div className="px-2 py-0.5 text-caption" data-testid="session-item-answer"
           data-seq={item.seq}>
-          <span className="mr-1 text-primary">已答</span>
+          <span className="mr-1 text-primary">{i18nT('residual.badgeAnswered')}</span>
           <span className="text-on-surface-variant/80">{text}</span>
         </div>
       );
@@ -395,7 +528,7 @@ function Row({
       return (
         <div className="flex items-baseline gap-2 px-2 py-0.5 text-caption"
           data-testid="session-item-artifact" data-seq={item.seq}>
-          <span className="rounded-cw-xs bg-surface-container px-1 text-on-surface-variant">产物</span>
+          <span className="rounded-cw-xs bg-surface-container px-1 text-on-surface-variant">{i18nT('residual.badgeArtifact')}</span>
           {path ? (
             // 直接点击 → 应用内新开标签；Ctrl/⌘+点击 → 系统默认程序打开
             <button type="button"
@@ -437,7 +570,12 @@ function Row({
 }
 
 const LINK_CN: Record<SessionLinkState, string> = {
-  idle: '', loading: '同步中…', live: '', retry: '重连中…', down: '实时流已断开',
+  idle: '',
+  get loading() { return i18nT('feat_sessionTimeline.k_915d375a'); },
+  live: '',
+  get retry() { return i18nT('feat_sessionTimeline.k_90fd6882'); },
+  get stalled() { return i18nT('feat_sessionTimeline.linkStalled'); },
+  get down() { return i18nT('feat_sessionTimeline.k_f7745630'); },
 };
 
 /** 四支空态：把"同步中 / 旧会话已迁移 / 真没记录 / 接口坏了"分开说（T2） */
@@ -446,22 +584,33 @@ function EmptyState({
 }: {
   link: SessionLinkState; error: string; backfilled: number; onRetry: () => void;
 }) {
+  useTranslation();
   // 1) 还在同步 / 重连中：绝不能落到"这个会话还没有记录"（T-06）
   if (link === 'retry') {
-    return <span data-empty="retry">正在重连…</span>;
+    return <span data-empty="retry">{i18nT('feat_sessionTimeline.k_e61ce5d8')}</span>;
+  }
+  if (link === 'stalled') {
+    return (
+      <span data-empty="stalled">
+        {i18nT('feat_sessionTimeline.emptyStalled')}
+        <button type="button" className="ml-1 text-primary underline cursor-pointer"
+          data-testid="session-timeline-retry" onClick={onRetry}>
+          {i18nT('common.retry')}
+        </button>
+      </span>
+    );
   }
   if (link === 'loading' || link === 'idle') {
-    return <span data-empty="loading">正在同步会话记录…</span>;
+    return <span data-empty="loading">{i18nT('feat_sessionTimeline.k_3bfd112e')}</span>;
   }
   // 2) 接口/实时流坏了——必须说清楚，不能说是"没有内容"
   if (link === 'down') {
     return (
       <span data-empty="error">
-        时间线不可用{error ? `（${error}）` : ''}，
+        {i18nT('feat_sessionTimeline.k_6c9cdd96')}{error ? `（${error}）` : ''}，
         <button type="button" className="ml-1 text-primary underline"
           data-testid="session-timeline-retry" onClick={onRetry}>
-          重试
-        </button>
+          {i18nT('common.retry')} </button>
       </span>
     );
   }
@@ -469,12 +618,11 @@ function EmptyState({
   if (backfilled > 0) {
     return (
       <span data-empty="backfilled">
-        已从历史消息迁移 {backfilled} 条记录（更早的已随会话压缩，无法恢复）。
-      </span>
+        {i18nT('feat_sessionTimeline.k_e61cc902')} {backfilled} {i18nT('feat_sessionTimeline.k_98e3b3ef')} </span>
     );
   }
   // 4) 真没记录
-  return <span data-empty="empty">这个会话还没有记录：发一条消息就会有内容。</span>;
+  return <span data-empty="empty">{i18nT('feat_sessionTimeline.k_83028dff')}</span>;
 }
 
 export interface SessionTimelineProps {
@@ -496,20 +644,28 @@ export interface SessionTimelineProps {
   onAnswerQuestion?: (
     a: { questionId: string; optionId?: string | null; text?: string | null },
   ) => Promise<void>;
+  /** WP-0.3 (D4)：本地失败/中止条目上的「重试」回调 */
+  onRetryMessage?: (message: string) => void;
 }
 
 export function SessionTimeline({
   sessionId, className, renderContent, renderReport, renderPlan,
-  busy, busyLabel, reasoningNote, onAnswerQuestion,
+  busy, busyLabel, reasoningNote, onAnswerQuestion, onRetryMessage,
 }: SessionTimelineProps) {
+  useTranslation();
   useSessionTimeline(sessionId);
   const retry = useRetrySessionTimeline(sessionId);
   const bucket = useSessionTimelineStore((s) => s.bySession[sessionId] ?? EMPTY_BUCKET);
+  const orderedSeqs = useSessionTimelineStore((s) => s.orderedSeqs?.[sessionId]);
   const link = useSessionTimelineStore((s) => s.link[sessionId] ?? 'idle');
+  const retryCount = useSessionTimelineStore((s) => s.retryCount?.[sessionId] ?? 0);
   const error = useSessionTimelineStore((s) => s.lastError[sessionId] ?? '');
   const backfilled = useSessionTimelineStore((s) => s.backfilled[sessionId] ?? 0);
   const hasMore = useSessionTimelineStore((s) => s.hasMore[sessionId] ?? false);
-  const items = React.useMemo(() => itemsOf(bucket), [bucket]);
+  const localNotices = useSessionTimelineStore((s) => s.localNotices?.[sessionId]);
+  const dismissLocalNotice = useSessionTimelineStore((s) => s.dismissLocalNotice);
+  const noticeList = localNotices ?? [];
+  const items = React.useMemo(() => itemsOf(bucket, orderedSeqs), [bucket, orderedSeqs]);
   // 哪些问题已经被答过：看有没有同 question_id 的 answer 条目（服务端写的，不靠本地状态）
   const answeredQids = React.useMemo(() => {
     const set = new Set<string>();
@@ -529,7 +685,6 @@ export function SessionTimeline({
     const text = itemText(last);
     return `${last.seq}:${last.state}:${text.length}:${text.slice(-64)}`;
   }, [items]);
-  const headSeq = items.length ? items[0].seq : 0;
 
   const [visible, setVisible] = React.useState(WINDOW);
   const [loadingOlder, setLoadingOlder] = React.useState(false);
@@ -540,9 +695,19 @@ export function SessionTimeline({
   }, []);
   const scrollerRef = React.useRef<HTMLDivElement | null>(null);
   const stickBottom = React.useRef(true);
+  const [showJumpBottom, setShowJumpBottom] = React.useState(false);
   // T-01：同步 in-flight ref（state 的 loadingOlder 是异步的，挡不住同一批 scroll 事件）
   const earlierInFlight = React.useRef(false);
   const prependAnchor = React.useRef<{ height: number; top: number; headSeq: number } | null>(null);
+
+  const shown = React.useMemo(
+    () => items.slice(Math.max(0, items.length - visible)),
+    [items, visible],
+  );
+  const hidden = items.length - shown.length;
+  // S13：锚定当前可见窗口的首条 seq（而非全桶首条），确保展开本地隐藏项与拉取远端历史都能准确补偿 scrollTop
+  const shownHeadSeq = shown.length ? shown[0].seq : 0;
+  const atCap = items.length >= MAX_ITEMS_PER_SESSION;
 
   // 跟随最新：用户本来就在底部（或首屏）时滚到底；主动上滑看历史时不打扰
   React.useEffect(() => {
@@ -551,25 +716,25 @@ export function SessionTimeline({
     el.scrollTop = el.scrollHeight;
   }, [items.length, visible, lastFingerprint]);
 
-  // T-01：历史记录插到顶部后，浏览器不会自动保持视觉位置 —— 用加载前的
-  // scrollHeight 差值把 scrollTop 补回去。只在"触发了 loadEarlier"的场景挂锚点。
+  // T-01 + S13：历史记录插到顶部（无论来自本地展开还是远端分页）后，用 scrollHeight 差值把 scrollTop 补回去
   React.useLayoutEffect(() => {
     const anchor = prependAnchor.current;
-    if (!anchor || headSeq === anchor.headSeq) return;   // 还没有更早条目插入
+    if (!anchor || shownHeadSeq === anchor.headSeq) return;
     const el = scrollerRef.current;
     prependAnchor.current = null;
     if (!el) return;
     const delta = el.scrollHeight - anchor.height;
     if (delta > 0) el.scrollTop = anchor.top + delta;
-  }, [headSeq, items.length]);
+  }, [shownHeadSeq, visible, items.length]);
 
   const requestEarlier = React.useCallback(() => {
-    if (earlierInFlight.current || !hasMore) return;
+    // S13：已达本地缓存上限时停止继续网络分页，避免「拉回最老 → capBucket 立即淘汰」死循环
+    if (earlierInFlight.current || !hasMore || atCap) return;
     earlierInFlight.current = true;
     const el = scrollerRef.current;
     if (el) {
       prependAnchor.current = {
-        height: el.scrollHeight, top: el.scrollTop, headSeq,
+        height: el.scrollHeight, top: el.scrollTop, headSeq: shownHeadSeq,
       };
     }
     setLoadingOlder(true);
@@ -582,17 +747,25 @@ export function SessionTimeline({
         earlierInFlight.current = false;
         setLoadingOlder(false);
       });
-  }, [hasMore, headSeq, sessionId]);
+  }, [hasMore, atCap, shownHeadSeq, sessionId]);
 
   const onScroll = React.useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
-    stickBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const atBottom = distFromBottom <= 32;
+    stickBottom.current = atBottom;
+    setShowJumpBottom(!atBottom && el.scrollHeight > el.clientHeight + 80);
     if (el.scrollTop > 24) return;
-    setVisible((v) => (v < 4000 ? v + WINDOW : v));
+    // 优先展开本地窗口；本地全部展示完毕后再向网络请求 loadEarlier
+    if (visible < items.length) {
+      prependAnchor.current = { height: el.scrollHeight, top: el.scrollTop, headSeq: shownHeadSeq };
+      setVisible((v) => (v < 4000 ? v + WINDOW : v));
+      return;
+    }
     requestEarlier();
-  }, [requestEarlier]);
+  }, [requestEarlier, visible, items.length, shownHeadSeq]);
 
-  if (!items.length) {
+  if (!items.length && noticeList.length === 0) {
     return (
       <div className={cn('px-3 py-6 text-center text-caption text-on-surface-variant/60', className)}
         data-testid="session-timeline-empty">
@@ -601,36 +774,54 @@ export function SessionTimeline({
     );
   }
 
-  const shown = items.slice(Math.max(0, items.length - visible));
-  const hidden = items.length - shown.length;
+  const jumpToBottom = () => {
+    const el = scrollerRef.current;
+    stickBottom.current = true;
+    setShowJumpBottom(false);
+    if (el) el.scrollTop = el.scrollHeight;
+  };
 
   return (
-    <div
-      ref={scrollerRef}
-      onScroll={onScroll}
-      className={cn('h-full min-h-0 overflow-y-auto text-body-sm', className)}
-      data-testid="session-timeline"
-      data-total={items.length}
-      data-rendered={shown.length}
-      data-latest-seq={items[items.length - 1]?.seq ?? 0}
-    >
-      {LINK_CN[link] && (
-        <div className="px-2 py-0.5 text-caption text-on-surface-variant/60"
-          data-testid="session-timeline-link">{LINK_CN[link]}</div>
-      )}
-      {(hidden > 0 || hasMore) && (
+    <div className={cn('relative h-full min-h-0 flex flex-col', className)}>
+      <LiveStreamBanner
+        link={link}
+        running={Boolean(busy)}
+        retryCount={retryCount}
+        error={error}
+        onReconnect={retry}
+      />
+      <div
+        ref={scrollerRef}
+        onScroll={onScroll}
+        className="h-full min-h-0 flex-1 overflow-y-auto text-body-sm"
+        data-testid="session-timeline"
+        data-total={items.length}
+        data-rendered={shown.length}
+        data-latest-seq={items[items.length - 1]?.seq ?? 0}
+      >
+        {LINK_CN[link] && (
+          <div className="sr-only" data-testid="session-timeline-link">{LINK_CN[link]}</div>
+        )}
+      {(hidden > 0 || (hasMore && !atCap)) && (
         <button
           type="button"
           data-testid="session-load-earlier"
-          className="mb-1 px-2 text-caption text-primary hover:underline"
+          className="mb-1 px-2 text-caption text-primary hover:underline cursor-pointer"
           onClick={() => {
-            setVisible((v) => v + WINDOW);
+            if (hidden > 0) {
+              const el = scrollerRef.current;
+              if (el) {
+                prependAnchor.current = { height: el.scrollHeight, top: el.scrollTop, headSeq: shownHeadSeq };
+              }
+              setVisible((v) => v + WINDOW);
+              return;
+            }
             requestEarlier();
           }}
         >
-          {loadingOlder ? '加载中…'
-            : hidden <= 0 ? '加载更早记录'
-              : `加载更早（还有 ${hidden} 条${hasMore ? '，服务端仍有更早记录' : ''}）`}
+          {loadingOlder ? i18nT('common.loading')
+            : hidden <= 0 ? i18nT('feat_sessionTimeline.k_6b97a808')
+              : i18nT('residual.loadEarlierHidden', { v0: hidden, v1: hasMore ? i18nT('feat_sessionTimeline.k_402f4f6c') : '' })}
         </button>
       )}
       {shown.map((item) => {
@@ -658,10 +849,10 @@ export function SessionTimeline({
               data-seq={item.seq}>
               <div className="text-caption text-on-surface-variant/70">
                 {item.type === 'report'
-                  ? (isBriefItem(item) ? '创意简报' : '主 agent 汇报')
-                  : '规划书'}
+                  ? (isBriefItem(item) ? i18nT('feat_agent.k_64d2e094') : i18nT('feat_sessionTimeline.k_fed60f91'))
+                  : i18nT('feat_sessionTimeline.k_a9f4339a')}
                 {item.type === 'plan' && typeof item.meta?.scene_count === 'number'
-                  ? ` · ${item.meta.scene_count} 场景` : ''}
+                  ? i18nT('feat_sessionTimeline.k_4df649c2', { v0: item.meta.scene_count }) : ''}
               </div>
               {title && <div className="text-body-sm text-on-surface">{title}</div>}
               {bullets.length > 0 && (
@@ -682,16 +873,69 @@ export function SessionTimeline({
       })}
       {/* 忙碌行：用户发出去到首个条目到达之间不能毫无反应（T3.1）。
           只在"本轮还没有流式条目"时出现，避免和真实的思考/正文条目重复。 */}
+      {/* WP-0.3 (S1/D4)：统一时间线模式下呈现客户端错误、停止提示、编辑与上传回执 */}
+      {noticeList.length > 0 && (
+        <div className="space-y-1.5 px-2 py-1" data-testid="session-local-notices">
+          {noticeList.map((n) => (
+            <div
+              key={n.id}
+              data-testid="session-local-notice"
+              data-notice-kind={n.kind}
+              className={cn(
+                "flex items-start gap-2 rounded-cw-sm border px-2.5 py-2 text-caption leading-relaxed",
+                n.kind === "error"
+                  ? "border-error/40 bg-error/10 text-error"
+                  : n.kind === "stopped"
+                    ? "border-warning/40 bg-warning/10 text-warning"
+                    : "border-outline-variant/40 bg-surface-container text-on-surface",
+              )}
+            >
+              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{asText(n.text)}</span>
+              {n.retryMessage && onRetryMessage && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissLocalNotice(sessionId, n.id);
+                    onRetryMessage(n.retryMessage!);
+                  }}
+                  className="shrink-0 rounded-cw-xs border border-current/40 px-1.5 py-0.5 text-[11px] hover:bg-current/10 cursor-pointer"
+                >
+                  {i18nT("common.retry")}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={i18nT("common.close")}
+                onClick={() => dismissLocalNotice(sessionId, n.id)}
+                className="shrink-0 opacity-60 hover:opacity-100 cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {busy && !items.some((i) => i.state === 'streaming') && (
         <div className="flex items-center gap-2 px-2 py-1 text-caption text-on-surface-variant"
           data-testid="session-busy-row">
           <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-primary" />
-          <span>{busyLabel || '正在处理…'}</span>
+          <span>{busyLabel || i18nT('feat_sessionTimeline.k_ce9fd54c')}</span>
           {reasoningNote && (
             <span className="text-on-surface-variant/60"
               data-testid="session-reasoning-note">· {reasoningNote}</span>
           )}
         </div>
+      )}
+      </div>
+      {showJumpBottom && (
+        <button
+          type="button"
+          data-testid="session-jump-bottom"
+          onClick={jumpToBottom}
+          className="absolute bottom-3 right-3 z-10 rounded-full border border-primary/40 bg-surface-container-high/95 px-2.5 py-1 text-caption text-primary shadow-md hover:bg-primary hover:text-on-primary cursor-pointer"
+        >
+          {i18nT('feat_sessionTimeline.jumpToBottom')}
+        </button>
       )}
     </div>
   );

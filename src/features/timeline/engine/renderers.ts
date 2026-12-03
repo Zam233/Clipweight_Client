@@ -3,10 +3,12 @@
  * Aesthetic: Premiere Pro density + Material You color science.
  */
 import type { Track, Clip, ClipKind } from '@/types/timeline';
+import { t as i18nT } from '@/i18n';
 import { TRACK_COLORS } from '@/types/timeline';
 import type { TimelineLayout, Marker } from './types';
 import type { MotionSpecMarker } from '@/features/textMotion/markers';
-import { timeToX, trackToY, scrollbarGeom } from './types';
+import type { TimelineDiff } from '@/features/agent/timelineDiff';
+import { timeToX, trackToY, scrollbarGeom, vScrollbarGeom } from './types';
 import { mediaManager } from '@/services/media/mediaManager';
 import { secondsToFrame } from '@/lib/mediaTime';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -100,10 +102,25 @@ export function drawTrackLanes(
     ctx.lineTo(L.width, y + L.trackH - 0.5);
     ctx.stroke();
 
-    // Muted overlay
-    if (track.muted) {
-      ctx.fillStyle = 'rgba(11,13,21,0.55)';
+    // Muted / hidden overlay（WP-2.3：隐藏轨绘制斜纹指示）
+    if (track.muted || track.hidden) {
+      ctx.fillStyle = track.hidden ? 'rgba(11,13,21,0.68)' : 'rgba(11,13,21,0.55)';
       ctx.fillRect(L.headerW, y, L.width - L.headerW, L.trackH);
+      if (track.hidden) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(L.headerW, y, L.width - L.headerW, L.trackH);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(141,141,153,0.16)';
+        ctx.lineWidth = 1;
+        for (let sx = L.headerW - L.trackH; sx < L.width; sx += 14) {
+          ctx.beginPath();
+          ctx.moveTo(sx, y + L.trackH);
+          ctx.lineTo(sx + L.trackH, y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
   }
 }
@@ -274,29 +291,36 @@ export function drawTrackHeaders(
     ctx.fillRect(0, y + 8, 3, L.trackH - 16);
 
     // Track name
-    ctx.fillStyle = track.muted ? '#5A5A66' : '#C4C4D0';
+    ctx.fillStyle = track.muted || track.hidden ? '#5A5A66' : '#C4C4D0';
     ctx.font = `500 10px ${SANS}`;
     ctx.textBaseline = 'middle';
-    ctx.fillText(track.name, 12, y + L.trackH / 2 - 6, L.headerW - 40);
+    ctx.fillText(track.name, 12, y + L.trackH / 2 - 6, L.headerW - 72);
 
     // Kind label
     ctx.fillStyle = rgba(color, 0.8);
     ctx.font = `500 8px ${SANS}`;
     ctx.fillText(track.kind.toUpperCase(), 12, y + L.trackH / 2 + 8);
 
-    // Lock / mute indicators
-    let ix = L.headerW - 22;
-    if (track.locked) {
-      ctx.fillStyle = '#8D8D99';
-      ctx.font = `400 10px ${SANS}`;
-      ctx.fillText('🔒', ix, y + L.trackH / 2);
-      ix -= 16;
-    }
-    if (track.muted) {
-      ctx.fillStyle = '#8D8D99';
-      ctx.font = `400 9px ${SANS}`;
-      ctx.fillText('M', ix + 4, y + L.trackH / 2);
-    }
+    // WP-2.3: 轨道头直接可点击的 静音(M) / 锁定(L) / 隐藏(H) 控件（右对齐 3 个 18x18 命中盒）
+    const btnY = y + L.trackH / 2 - 9;
+    const drawHeaderBtn = (bx: number, label: string, active: boolean, activeColor: string) => {
+      ctx.fillStyle = active ? rgba(activeColor, 0.24) : 'rgba(255,255,255,0.04)';
+      roundRect(ctx, bx, btnY, 18, 18, 4);
+      ctx.fill();
+      ctx.strokeStyle = active ? rgba(activeColor, 0.7) : 'rgba(141,141,153,0.18)';
+      ctx.lineWidth = 1;
+      roundRect(ctx, bx + 0.5, btnY + 0.5, 17, 17, 4);
+      ctx.stroke();
+      ctx.fillStyle = active ? activeColor : '#6B6B78';
+      ctx.font = `600 9px ${MONO}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, bx + 9, btnY + 9.5);
+      ctx.textAlign = 'left';
+    };
+    drawHeaderBtn(L.headerW - 60, 'M', !!track.muted, '#EF4444');
+    drawHeaderBtn(L.headerW - 40, track.locked ? '🔒' : 'L', !!track.locked, '#F59E0B');
+    drawHeaderBtn(L.headerW - 20, track.hidden ? '✕' : '👁', !!track.hidden, '#94A3B8');
 
     // Bottom border
     ctx.strokeStyle = 'rgba(70,70,79,0.25)';
@@ -454,8 +478,8 @@ export function drawClip(
 }
 
 const TRANSITION_LABEL: Record<string, string> = {
-  fade: '淡入淡出', dissolve: '溶解', glitch: '故障', pixel_dissolve: '像素溶解',
-  slide: '滑动', wipe: '划像', hard_cut: '硬切',
+  get fade() { return i18nT('feat_properties.k_31f825ff'); }, get dissolve() { return i18nT('feat_properties.k_854e15b9'); }, get glitch() { return i18nT('feat_properties.k_5e3fe540'); }, get pixel_dissolve() { return i18nT('feat_properties.k_46386cd3'); },
+  get slide() { return i18nT('feat_properties.k_3723aab5'); }, get wipe() { return i18nT('feat_timeline.k_29d02eac'); }, get hard_cut() { return i18nT('admin_typeMaker.k_96180841'); },
 };
 
 /** M11: 在片段边缘绘制转场指示（进/出转场）。 */
@@ -515,6 +539,23 @@ function clipLabel(clip: Clip, kind: ClipKind): string {
   return kind;
 }
 
+/** WP-2.2：按 [source_offset_sec, source_offset_sec + duration_sec * speed] / assetDuration 截取波形峰值窗口。 */
+export function waveformPeakWindow(
+  peaksLength: number,
+  sourceOffsetSec: number,
+  durationSec: number,
+  speed: number,
+  assetDurationSec: number,
+): { startFrac: number; endFrac: number } {
+  if (peaksLength <= 0 || assetDurationSec <= 0) {
+    return { startFrac: 0, endFrac: 1 };
+  }
+  const effSpeed = speed > 0 ? speed : 1;
+  const startFrac = Math.max(0, Math.min(1, sourceOffsetSec / assetDurationSec));
+  const endFrac = Math.max(startFrac, Math.min(1, (sourceOffsetSec + durationSec * effSpeed) / assetDurationSec));
+  return { startFrac, endFrac };
+}
+
 function drawWaveform(
   ctx: CanvasRenderingContext2D, clip: Clip,
   x: number, y: number, w: number, h: number,
@@ -527,14 +568,18 @@ function drawWaveform(
   // Try real decoded peaks first
   const peaks = mediaManager.getCachedWaveform(clip.asset_id);
   if (peaks && peaks.length > 0) {
-    // Kick off decode if this was a placeholder empty array
     ctx.fillStyle = 'rgba(255,255,255,0.62)';
     const n = peaks.length;
+    const assetDur = mediaManager.getDuration(clip.asset_id);
+    const { startFrac, endFrac } = waveformPeakWindow(
+      n, clip.source_offset_sec, clip.duration_sec, clip.speed, assetDur,
+    );
+    const spanFrac = Math.max(1e-6, endFrac - startFrac);
     const usable = Math.max(1, Math.floor(w / (barW + gap)));
     for (let i = 0; i < usable; i++) {
-      // Map visible bar index -> peak index, honoring source offset/speed window
       const frac = usable > 1 ? i / (usable - 1) : 0;
-      const pIdx = Math.min(n - 1, Math.floor(frac * n));
+      const peakFrac = startFrac + frac * spanFrac;
+      const pIdx = Math.min(n - 1, Math.max(0, Math.floor(peakFrac * n)));
       const amp = Math.max(1.5, peaks[pIdx] * maxAmp);
       ctx.fillRect(x + 4 + i * (barW + gap), mid - amp, barW, amp * 2);
     }
@@ -759,10 +804,10 @@ export function drawEmptyState(ctx: CanvasRenderingContext2D, L: TimelineLayout)
   ctx.textBaseline = 'middle';
   const cx = L.headerW + (L.width - L.headerW) / 2;
   const cy = L.rulerH + (L.height - L.rulerH) / 2;
-  ctx.fillText('时间轴为空 — 从素材面板拖入素材，或让 Agent 生成初稿', cx, cy - 10);
+  ctx.fillText(i18nT('feat_timeline.k_bd7393a4'), cx, cy - 10);
   ctx.font = `400 10px ${SANS}`;
   ctx.fillStyle = '#46464F';
-  ctx.fillText('点击下方「添加轨道」开始编辑', cx, cy + 10);
+  ctx.fillText(i18nT('feat_timeline.k_26a5137b'), cx, cy + 10);
   ctx.textAlign = 'left';
 }
 
@@ -823,4 +868,110 @@ export function drawMotionSpecMarkers(
     ctx.lineTo(x, L.height);
     ctx.stroke();
   }
+}
+
+/** D3: AI 时间线提案差异叠层（新增=绿、修改=琥珀、删除=红，不遮挡监视器/时间线操作）。 */
+export function drawTimelineDiffOverlay(
+  ctx: CanvasRenderingContext2D,
+  L: TimelineLayout,
+  tracks: Track[],
+  diff: TimelineDiff,
+) {
+  if (diff.isEmpty || tracks.length === 0) return;
+  const trackIndexById = new Map<string, number>();
+  for (let i = 0; i < tracks.length; i++) trackIndexById.set(tracks[i].id, i);
+
+  const drawOutline = (
+    clip: Clip,
+    color: string,
+    fillAlpha: number,
+    dashed: boolean,
+    strike = false,
+  ) => {
+    const tIdx = trackIndexById.get(clip.track_id) ?? 0;
+    const x = timeToX(clip.start_sec, L);
+    const w = Math.max(4, clip.duration_sec * L.zoom);
+    const y = trackToY(tIdx, L) + 2;
+    const h = L.trackH - 4;
+    if (x + w < L.headerW || x > L.width || y + h < L.rulerH || y > L.height) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(L.headerW, L.rulerH, L.width - L.headerW, L.height - L.rulerH);
+    ctx.clip();
+    roundRect(ctx, x, y, w, h, 5);
+    ctx.fillStyle = rgba(color, fillAlpha);
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    if (dashed) ctx.setLineDash([5, 3]);
+    roundRect(ctx, x + 0.5, y + 0.5, Math.max(2, w - 1), h - 1, 5);
+    ctx.stroke();
+    if (strike) {
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(x + 4, y + h / 2);
+      ctx.lineTo(x + w - 4, y + h / 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  for (const clip of diff.addedClips) {
+    drawOutline(clip, '#34D399', 0.22, true);
+  }
+  for (const m of diff.modifiedClips) {
+    drawOutline(m.proposed, '#F59E0B', 0.14, false);
+  }
+  for (const clip of diff.removedClips) {
+    drawOutline(clip, '#EF4444', 0.18, true, true);
+  }
+}
+
+/** WP-2.3：右侧纵向滚动条（仅多轨溢出视口时绘制）。 */
+export function drawVerticalScrollbar(
+  ctx: CanvasRenderingContext2D,
+  L: TimelineLayout,
+  totalTracksH: number,
+  state: 'idle' | 'hover' | 'drag',
+) {
+  const g = vScrollbarGeom(L, totalTracksH);
+  if (g.maxY <= 0 || g.trackH <= 0) return;
+  ctx.fillStyle = 'rgba(14,16,26,0.75)';
+  ctx.fillRect(g.x, g.trackY, g.w, g.trackH);
+  const pad = 2;
+  ctx.fillStyle = state === 'drag'
+    ? 'rgba(110,155,255,0.95)'
+    : state === 'hover'
+      ? 'rgba(150,165,205,0.85)'
+      : 'rgba(125,135,165,0.55)';
+  roundRect(ctx, g.x + pad, g.thumbY + pad, g.w - pad * 2, Math.max(16, g.thumbH - pad * 2), 3);
+  ctx.fill();
+}
+
+/** WP-2.3：实时交互 HUD（Alt+修剪滚动编辑 / Alt+拖音频增益 dB·%）。 */
+export function drawInteractionHud(
+  ctx: CanvasRenderingContext2D,
+  L: TimelineLayout,
+  x: number,
+  y: number,
+  text: string,
+) {
+  if (!text) return;
+  ctx.save();
+  ctx.font = `600 10px ${MONO}`;
+  const w = ctx.measureText(text).width + 14;
+  const h = 20;
+  const bx = Math.max(L.headerW + 4, Math.min(L.width - w - 6, x + 10));
+  const by = Math.max(L.rulerH + 4, Math.min(L.height - L.scrollbarH - h - 4, y - h - 8));
+  ctx.fillStyle = 'rgba(14,16,26,0.92)';
+  roundRect(ctx, bx, by, w, h, 4);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(79,140,255,0.65)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, bx + 0.5, by + 0.5, w - 1, h - 1, 4);
+  ctx.stroke();
+  ctx.fillStyle = '#E5E7EB';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, bx + 7, by + h / 2);
+  ctx.restore();
 }

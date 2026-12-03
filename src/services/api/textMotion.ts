@@ -1,4 +1,5 @@
 import { getApiClient } from './client';
+import { apiBase } from './sse';
 import { connectSseStream, type SseStreamHandle } from './sseStream';
 import type { MotionSpec, MotionValidationError } from '@/features/textMotion/types';
 
@@ -164,7 +165,7 @@ export const textMotionApi = {
     onRetry?: (attempt: number) => void,
     onGiveUp?: () => void,
   ): SseStreamHandle => connectSseStream({
-    url: `/api/text-animation/author/${encodeURIComponent(taskId)}/events`,
+    url: `${apiBase()}/api/text-animation/author/${encodeURIComponent(taskId)}/events`,
     onMessage: (data) => {
       if (data && typeof data === 'object') onStatus(data as AuthorTaskStatus);
     },

@@ -13,6 +13,7 @@
  * 单独成模块是为了让测试只 mock 这两个函数，而不是整条 axios 客户端。
  */
 import { authorizePluginCall } from './pluginApiGuard';
+import { t as i18nT } from '@/i18n';
 import { executePluginAction } from './executePluginAction';
 
 export type Json = Record<string, unknown>;
@@ -44,7 +45,7 @@ export async function probeEndpoint(endpoint: string, owner = '', contributionId
   const result = await executePluginAction(owner, { endpoint, method: 'GET' }, {
     contributionId,
   });
-  if (!result.ok) throw new Error(result.message ?? '探针请求失败');
+  if (!result.ok) throw new Error(result.message ?? i18nT('feat_plugins.k_1b764f46'));
   return asRecord(result.data);
 }
 
@@ -63,14 +64,14 @@ export async function triggerEndpoint(
   if (!decision.ok) throw new Error(decision.message);
   const result = await executePluginAction(owner, { endpoint, method }, {
     contributionId,
-    label: '安装依赖',
+    label: i18nT('feat_plugins.k_cd101d13'),
     confirmHandled: true,
   });
   if (!result.ok) {
     return {
       ok: false,
       cancelled: result.reason === 'cancelled',
-      message: result.message ?? '安装请求失败',
+      message: result.message ?? i18nT('feat_plugins.k_9ba47ba4'),
     };
   }
   return asRecord(result.data);

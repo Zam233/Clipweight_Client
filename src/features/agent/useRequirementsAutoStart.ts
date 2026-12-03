@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react';
+import { t as i18nT } from '@/i18n';
 import { useProjectStore } from '@/stores/projectStore';
 import { useAgentStore } from '@/stores/agentStore';
 import { requirementsApi } from '@/services/api';
+import { StreamTimeoutError } from '@/services/api/ssePost';
 import { uid } from '@/lib/utils';
+import { asText } from '@/lib/render';
 import { demoBrief } from './AgentPanel';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { resolveMessageAttachments } from './requirementsAttachments';
@@ -48,14 +51,15 @@ export function useRequirementsAutoStart(ready: boolean) {
     ag.setRequirementsBusy(true);
     ag.setRequirementsStatus('gathering');
     // B15: 仅保留一条 user 消息（合并选题/文稿/时长），避免双气泡冗余
-    let firstMsg = `我的选题是：${t}。`;
-    if (st.requirementsScript) firstMsg += `文稿：${st.requirementsScript}。`;
-    firstMsg += `预估时长：${st.requirementsAudioDuration}秒。请帮我生成创意简报。`;
+    let firstMsg = i18nT('feat_agent.k_ec62b3ee', { v0: t });
+    if (st.requirementsScript) firstMsg += i18nT('feat_agent.k_8e95414f', { v0: st.requirementsScript });
+    firstMsg += i18nT('feat_agent.k_72fa1e4a', { v0: st.requirementsAudioDuration });
     ag.addRequirementsMessage({ id: uid('m'), role: 'user', content: firstMsg, timestamp: new Date().toISOString() });
 
     // 过期判定：项目被换掉 / 组件卸载（unmounted 标志）。消费 topic 本身不再触发取消。
     let unmounted = false;
-    const stale = () => unmounted || useProjectStore.getState().projectId !== forProjectId;
+    const controller = new AbortController();
+    const stale = () => unmounted || controller.signal.aborted || useProjectStore.getState().projectId !== forProjectId;
     (async () => {
       try {
         const res = await requirementsApi.init({
@@ -89,8 +93,11 @@ export function useRequirementsAutoStart(ready: boolean) {
           // 失败时回退非流式，行为与旧实现一致。
           let chatRes: Record<string, unknown> = {};
           let streamedId: string | null = null;
+          let receivedAnyChunk = false;
           try {
             chatRes = await requirementsApi.streamChat(res.session_id, firstMsg, (chunk) => {
+              if (stale()) return;
+              receivedAnyChunk = true;
               const ag2 = useAgentStore.getState();
               if (chunk.type === 'delta' && typeof chunk.data === 'string') {
                 if (!streamedId) {
@@ -103,11 +110,25 @@ export function useRequirementsAutoStart(ready: boolean) {
                   ag2.appendRequirementsDelta(streamedId, chunk.data as string);
                 }
               }
-              // 思考不再需要前端转存：服务端已把它作为时间线条目按 seq 落好，
-              // AgentPanel 挂载时直接读 GET /timeline（位置 = 发生时刻，不靠推断）。
-            });
-          } catch {
-            chatRes = await requirementsApi.chat({ session_id: res.session_id, message: firstMsg });
+            }, controller.signal, forProjectId || undefined);
+          } catch (streamErr) {
+            if (stale()) return;
+            // S8/S9：已收到任何分片或空闲超时时，严禁再发一次 chat 造成双发
+            if (receivedAnyChunk || streamErr instanceof StreamTimeoutError) {
+              if (streamedId) {
+                const existing = useAgentStore.getState().requirementsMessages.find((m) => m.id === streamedId)?.content ?? '';
+                const suffix = streamErr instanceof StreamTimeoutError
+                  ? i18nT('feat_agent.streamTimeout')
+                  : i18nT('feat_agent.k_37aac9aa');
+                useAgentStore.getState().updateRequirementsMessage(streamedId, {
+                  content: existing ? `${existing}\n\n${suffix}` : suffix,
+                  streaming: false,
+                });
+                return;
+              }
+              throw streamErr;
+            }
+            chatRes = await requirementsApi.chat({ session_id: res.session_id, message: firstMsg }, controller.signal);
           }
           if (stale()) return;
           const brief = (chatRes.creative_brief ?? null) as CreativeBrief | null;
@@ -116,7 +137,8 @@ export function useRequirementsAutoStart(ready: boolean) {
           if (brief) { ag2.setCreativeBrief(brief); ag2.setRequirementsStatus('brief_ready'); }
           if (plan) { ag2.setProductionPlan(plan); ag2.setRequirementsStatus('plan_ready'); }
           const att = resolveMessageAttachments(chatRes.status as string, brief, plan);
-          const finalText = String(chatRes.reply ?? chatRes.message ?? '已收到。');
+          const rawReply = chatRes.reply ?? chatRes.message;
+          const finalText = rawReply != null && rawReply !== '' ? asText(rawReply) : i18nT('feat_agent.k_ba519aac');
           if (streamedId) {
             // 收尾：用权威 reply 替换打字气泡，不再新增一条
             useAgentStore.getState().updateRequirementsMessage(streamedId, {
@@ -132,7 +154,7 @@ export function useRequirementsAutoStart(ready: boolean) {
         } catch {
           if (stale()) return;
           if (!useSettingsStore.getState().allowDemoFallback) {
-            useAgentStore.getState().addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: '后端暂不可达，无法生成简报（可在设置中开启离线演示回退）' });
+            useAgentStore.getState().addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: i18nT('feat_agent.k_37aac9aa') });
             useAgentStore.getState().setRequirementsStatus('idle');
             return;
           }
@@ -140,13 +162,13 @@ export function useRequirementsAutoStart(ready: boolean) {
           const ag2 = useAgentStore.getState();
           ag2.setCreativeBrief(brief);
           ag2.setRequirementsStatus('brief_ready');
-          ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: '已为你生成创意简报，请审阅后确认。', creative_brief: brief });
+          ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: i18nT('feat_agent.k_8257345a'), creative_brief: brief });
         }
       } catch {
         if (stale()) return;
         if (!useSettingsStore.getState().allowDemoFallback) {
           const ag2 = useAgentStore.getState();
-          ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: '后端暂不可达，无法生成简报（可在设置中开启离线演示回退）' });
+          ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: i18nT('feat_agent.k_37aac9aa') });
           ag2.setRequirementsStatus('idle');
           return;
         }
@@ -154,12 +176,12 @@ export function useRequirementsAutoStart(ready: boolean) {
         const ag2 = useAgentStore.getState();
         ag2.setCreativeBrief(brief);
         ag2.setRequirementsStatus('brief_ready');
-        ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: '已为你生成创意简报，请审阅后确认。', creative_brief: brief });
+        ag2.addRequirementsMessage({ id: uid('m'), role: 'assistant', timestamp: new Date().toISOString(), content: i18nT('feat_agent.k_8257345a'), creative_brief: brief });
       } finally {
         if (!stale()) useAgentStore.getState().setRequirementsBusy(false);
       }
     })();
-    return () => { unmounted = true; };
+    return () => { unmounted = true; controller.abort(); };
     // 依赖只留 ready 与 projectId：topic 在 effect 内从 store 读取。
     // 把 requirementsTopic 放进依赖会让「消费 topic」本身重新触发本例程并自取消（E-01 根因）。
     // projectId 变化时允许重新尝试（切项目应能启动新项目的需求会话）。

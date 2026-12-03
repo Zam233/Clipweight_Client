@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import { backendConfigApi } from '@/services/api';
 import type { BackendConfigField, BackendConfigGroup, BackendConfigResponse } from '@/services/api';
@@ -21,28 +23,30 @@ const INPUT_MIN_W = 'min-w-[220px]';
 const SESSION_SENSITIVE = new Set(['api_token', 'local_secret']);
 
 function RestartBadge() {
+  useTranslation();
   return (
     <span className="inline-flex items-center px-1.5 py-0.5 rounded-cw-xs font-mono text-caption
-      bg-warning/10 text-warning border border-warning/30 shrink-0" title="该配置只在服务启动时读取，保存后需重启后端生效">
-      需重启
-    </span>
+      bg-warning/10 text-warning border border-warning/30 shrink-0" title={i18nT('admin_backendConfig.k_28bb5677')}>
+      {i18nT('admin_backendConfig.k_2b829e54')} </span>
   );
 }
 
 function SourceBadge({ source }: { source: BackendConfigField['source'] }) {
+  useTranslation();
   if (source === 'default') return null;
   return (
     <span className={cn('inline-flex items-center px-1.5 py-0.5 rounded-cw-xs font-mono text-caption border shrink-0',
       source === 'store'
         ? 'bg-primary-container/40 text-primary border-primary/30'
         : 'bg-surface-container/60 text-on-surface-variant border-outline-variant/30')}
-      title={source === 'store' ? 'settings.json 覆盖值（可在本页清除）' : '来自环境变量/.env'}>
-      {source === 'store' ? '已覆盖' : 'env'}
+      title={source === 'store' ? i18nT('admin_backendConfig.k_d9d71f0d') : i18nT('admin_backendConfig.k_23f126d1')}>
+      {source === 'store' ? i18nT('admin_backendConfig.k_8c3a2682') : 'env'}
     </span>
   );
 }
 
 export function BackendConfigPage() {
+  useTranslation();
   const [data, setData] = useState<BackendConfigResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +63,7 @@ export function BackendConfigPage() {
       setData(res);
       setEdits({});
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '读取配置失败');
+      setError(e instanceof Error ? e.message : i18nT('settingsPanels.k_fc8bd476'));
     } finally {
       setLoading(false);
     }
@@ -108,20 +112,20 @@ export function BackendConfigPage() {
       payload[k] = v;
     }
     if (Object.keys(payload).length === 0) {
-      toast('没有可保存的修改', 'info');
+      toast(i18nT('admin_backendConfig.k_871fefc2'), 'info');
       return;
     }
     setSaving(true);
     try {
       const res = await backendConfigApi.update(payload);
       const touchSensitive = Object.keys(payload).some((k) => SESSION_SENSITIVE.has(k));
-      toast(`已保存 ${res.applied.length} 项、清除 ${res.cleared.length} 项配置`, 'success');
+      toast(i18nT('admin_backendConfig.k_02af483c', { v0: res.applied.length, v1: res.cleared.length }), 'success');
       for (const w of res.warnings) toast(w, 'info');
-      if (touchSensitive) toast('鉴权配置已变更：如已启用 API 令牌，请同步更新设置中的本地令牌', 'info');
+      if (touchSensitive) toast(i18nT('admin_backendConfig.k_b827f291'), 'info');
       void load();
     } catch (e: unknown) {
       const detail = (e as { response?: { data?: { detail?: string } } }).response?.data?.detail;
-      toast(typeof detail === 'string' ? detail : '保存失败', 'error');
+      toast(typeof detail === 'string' ? detail : i18nT('settingsPanels.k_40525a73'), 'error');
     } finally {
       setSaving(false);
     }
@@ -131,10 +135,10 @@ export function BackendConfigPage() {
     setSaving(true);
     try {
       const res = await backendConfigApi.reset([]);
-      toast(`已清除 ${res.cleared.length} 项覆盖，回退环境变量/默认值`, 'success');
+      toast(i18nT('admin_backendConfig.k_fd0ebbd9', { v0: res.cleared.length }), 'success');
       void load();
     } catch {
-      toast('重置失败', 'error');
+      toast(i18nT('admin_backendConfig.k_dd9a02ea'), 'error');
     } finally {
       setSaving(false);
     }
@@ -148,8 +152,8 @@ export function BackendConfigPage() {
         <div className="flex items-start justify-between gap-4">
           <ConsoleHeading
             kicker="BACKEND CONFIG"
-            title="后端配置"
-            desc="运行时配置（优先级 settings.json > .env > 默认值）；标「需重启」的项保存后要重启后端"
+            title={i18nT('nav.consoleBackendConfig')}
+            desc={i18nT('admin_backendConfig.k_38d04c30')}
           />
           <div className="flex items-center gap-2 shrink-0 mt-1">
             <button
@@ -159,16 +163,14 @@ export function BackendConfigPage() {
                 text-on-surface-variant hover:text-on-surface border border-outline-variant/30
                 hover:border-outline-variant transition-colors cursor-pointer disabled:opacity-50"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> 全部还原
-            </button>
+              <RotateCcw className="w-3.5 h-3.5" /> {i18nT('admin_backendConfig.k_1a8a8aeb')} </button>
           </div>
         </div>
 
         {data && !data.has_encryption_key && (
           <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-cw-xs bg-error/10 border border-error/30 text-label-sm text-error">
             <KeyRound className="w-4 h-4 shrink-0" />
-            未配置 CLIPWRIGHT_WEBHOOK_SECRET_KEY：密钥类（secret）字段无法在本页保存，请先在 .env 设置加密密钥
-          </div>
+            {i18nT('admin_backendConfig.k_6bb52792')} </div>
         )}
 
         {/* PRD B8：渲染后端与产物清理（后端早有端点，前端此前无入口） */}
@@ -179,7 +181,7 @@ export function BackendConfigPage() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索配置项（名称 / 说明）"
+            placeholder={i18nT('admin_backendConfig.k_70c46fa3')}
             className="w-full bg-surface rounded-cw-xs pl-8 pr-3 py-2 text-body-sm text-on-surface
               outline-none border border-outline-variant/30 focus:border-primary"
           />
@@ -187,8 +189,7 @@ export function BackendConfigPage() {
 
         {loading && (
           <div className="flex items-center justify-center gap-2 py-16 text-on-surface-variant text-body-sm">
-            <Loader2 className="w-4 h-4 animate-spin" /> 加载配置中…
-          </div>
+            <Loader2 className="w-4 h-4 animate-spin" /> {i18nT('admin_backendConfig.k_d9dc93ea')} </div>
         )}
 
         {!loading && error && (
@@ -199,8 +200,7 @@ export function BackendConfigPage() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-cw-xs text-label-sm
                 border border-outline-variant/30 hover:border-primary transition-colors cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5" /> 重试
-            </button>
+              <RefreshCw className="w-3.5 h-3.5" /> {i18nT('common.retry')} </button>
           </div>
         )}
 
@@ -240,7 +240,7 @@ export function BackendConfigPage() {
                           value={displayValue(f)}
                           disabled={saving}
                           placeholder={f.secret
-                            ? (f.masked || (f.has_value ? '已设置（输入新值覆盖）' : ''))
+                            ? (f.masked || (f.has_value ? i18nT('admin_backendConfig.k_eb1ad0c6') : ''))
                             : undefined}
                           onChange={(v) => setEdit(f.key, v)}
                         />
@@ -250,13 +250,12 @@ export function BackendConfigPage() {
                       <button
                         onClick={() => clearField(f.key)}
                         disabled={saving}
-                        title="清除覆盖/已存值，回退环境变量或默认值"
+                        title={i18nT('admin_backendConfig.k_4b0c12c7')}
                         className="shrink-0 px-2 py-1 rounded-cw-xs text-caption text-on-surface-variant
                           hover:text-error border border-outline-variant/30 hover:border-error/50
                           transition-colors cursor-pointer disabled:opacity-50"
                       >
-                        清除
-                      </button>
+                        {i18nT('admin_backendConfig.k_7b15e5e8')} </button>
                     )}
                   </div>
                 </div>
@@ -268,7 +267,7 @@ export function BackendConfigPage() {
         {!loading && !error && dirtyCount > 0 && (
           <div className="sticky bottom-4 z-10 flex items-center justify-between gap-4 px-4 py-2.5
             rounded-cw-sm bg-surface-container-high border border-primary/40 shadow-lg">
-            <span className="text-body-sm text-on-surface">{dirtyCount} 项待保存</span>
+            <span className="text-body-sm text-on-surface">{dirtyCount} {i18nT('admin_backendConfig.k_df33dd02')}</span>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setEdits({})}
@@ -276,8 +275,7 @@ export function BackendConfigPage() {
                 className="px-3 py-1.5 rounded-cw-xs text-label-sm text-on-surface-variant
                   hover:text-on-surface transition-colors cursor-pointer"
               >
-                放弃
-              </button>
+                {i18nT('admin_backendConfig.k_b8a81b7a')} </button>
               <button
                 onClick={() => void save()}
                 disabled={saving}
@@ -285,8 +283,7 @@ export function BackendConfigPage() {
                   bg-primary text-on-primary hover:brightness-110 transition-all cursor-pointer disabled:opacity-50"
               >
                 {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                保存
-              </button>
+                {i18nT('common.save')} </button>
             </div>
           </div>
         )}

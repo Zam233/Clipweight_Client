@@ -4,26 +4,29 @@
  * (scrub, select, marquee, move, trim, snap, pan).
  */
 import type { Track, Clip } from '@/types/timeline';
+import { t as i18nT } from '@/i18n';
 import type { MotionSpecMarker } from '@/features/textMotion/markers';
 import { useTimelineStore } from '@/stores/timelineStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { usePreviewStore } from '@/stores/previewStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useAgentStore } from '@/stores/agentStore';
+import { computeTimelineDiff, type TimelineDiff } from '@/features/agent/timelineDiff';
 import { normalizeClipKind } from '@/lib/utils';
 import { useHistoryStore } from '@/stores/historyStore';
 import {
   makeLayout, xToTime, yToTrackIndex, timeToX, trackToY,
-  makeDragState, scrollbarGeom, MIN_ZOOM, MAX_ZOOM, DEFAULT_ZOOM, TRIM_HANDLE_PX,
+  makeDragState, scrollbarGeom, vScrollbarGeom, MIN_ZOOM, MAX_ZOOM, DEFAULT_ZOOM, TRIM_HANDLE_PX,
   type TimelineLayout, type DragState, type Marker,
 } from './types';
 import {
   drawBackground, drawTrackLanes, drawRuler, drawTrackHeaders,
   drawClip, drawPlayhead, drawMarkers, drawMotionSpecMarkers, drawSnapGuide, drawMarquee, drawEmptyState,
-  drawHorizontalScrollbar,
+  drawHorizontalScrollbar, drawVerticalScrollbar, drawInteractionHud, drawTimelineDiffOverlay,
 } from './renderers';
 import { collectSnapTargets, applySnap } from './snap';
 import { clamp } from '@/lib/utils';
-import { mediaManager } from '@/services/media/mediaManager';
+import { mediaManager, withMediaToken } from '@/services/media/mediaManager';
 import { toast } from '@/stores/toastStore';
 
 export class TimelineEngine {
@@ -43,8 +46,12 @@ export class TimelineEngine {
   private hoveredClipId: string | null = null;
   private hoveredTrackId: string | null = null;
   private scrollbarHover = false;
+  private vScrollbarHover = false;
+  private manualScrollUntil = 0;
   private lastClickTime = 0;
   private lastClickX = 0;
+  private lastHeaderClickTime = 0;
+  private lastHeaderTrackId = '';
   markers: Marker[] = [];
   motionSpecMarkers: MotionSpecMarker[] = [];
   /** M14: 范围工具点击回调（面板接线：两击设置 In/Out 区间） */
@@ -53,6 +60,8 @@ export class TimelineEngine {
   onMarkersChange: ((markers: Marker[]) => void) | null = null;
   /** M8: 双击已有标记触发重命名（面板接线弹出命名输入框） */
   onMarkerRename: ((time: number) => void) | null = null;
+  /** WP-2.3: 双击轨道头轨名触发重命名 */
+  onTrackRename: ((trackId: string, name: string) => void) | null = null;
   onMotionSpecMarkerClick: ((marker: MotionSpecMarker) => void) | null = null;
   onMotionSpecMarkerDrag: ((marker: MotionSpecMarker, time: number) => void) | null = null;
   private motionDrag: MotionSpecMarker | null = null;
@@ -67,8 +76,10 @@ export class TimelineEngine {
   private resizeObserver: ResizeObserver | null = null;
   /** C2: Alt 键当前是否按住（用于悬停光标切换） */
   private altKeyHeld = false;
+  private dragAnchorTrackId = '';
   private _keyHandler: ((e: KeyboardEvent) => void) | null = null;
   private _keyUnsubs: (() => void)[] | null = null;
+  private diffCache: { cur: unknown; agent: unknown; diff: TimelineDiff } | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -113,10 +124,10 @@ export class TimelineEngine {
   private showDropFeedback(type: 'before' | 'after' | 'reject', clipId: string, trackId: string, time: number) {
     if (this.feedbackTimer) clearTimeout(this.feedbackTimer);
     this.dropFeedback = { type, clipId, trackId, time };
-    this.dirty = true;
+    this.requestRender();
     this.feedbackTimer = setTimeout(() => {
       this.dropFeedback = null;
-      this.dirty = true;
+      this.requestRender();
     }, 600);
   }
 
@@ -125,8 +136,8 @@ export class TimelineEngine {
     this.showDropFeedback('reject', '', trackId, time);
     toast(
       reason === 'locked'
-        ? '轨道已锁定，无法投放素材（请先解锁）'
-        : '隐藏轨不可作为投放目标',
+        ? i18nT('feat_timeline.k_c4f662a5')
+        : i18nT('feat_timeline.k_3360eefe'),
       'error',
     );
   }
@@ -143,7 +154,7 @@ export class TimelineEngine {
     this.canvas.style.width = `${this.cssW}px`;
     this.canvas.style.height = `${this.cssH}px`;
     this.clampScroll();
-    this.dirty = true;
+    this.requestRender();
   }
 
   private bindResizeObserver() {
@@ -159,10 +170,26 @@ export class TimelineEngine {
   // ── store subscriptions ──────────────────────────────
   private bindStoreSubscriptions() {
     const mark = () => this.requestRender();
-    this.unsubscribers.push(useTimelineStore.subscribe(mark));
-    this.unsubscribers.push(useSelectionStore.subscribe(mark));
-    this.unsubscribers.push(usePreviewStore.subscribe(mark));
-    this.unsubscribers.push(useSettingsStore.subscribe(mark));
+    this.unsubscribers.push(useTimelineStore.subscribe((s, prev) => {
+      if (s.timeline !== prev.timeline) mark();
+    }));
+    this.unsubscribers.push(useSelectionStore.subscribe((s, prev) => {
+      if (s.selectedClipIds !== prev.selectedClipIds || s.selectedTrackId !== prev.selectedTrackId || s.toolMode !== prev.toolMode) mark();
+    }));
+    this.unsubscribers.push(usePreviewStore.subscribe((s, prev) => {
+      if (s.currentTimeSec !== prev.currentTimeSec || s.loopRegion !== prev.loopRegion) {
+        if (s.isPlaying && Date.now() > this.manualScrollUntil) {
+          this.scrollToPlayhead(s.currentTimeSec);
+        }
+        mark();
+      }
+    }));
+    this.unsubscribers.push(useSettingsStore.subscribe((s, prev) => {
+      if (s.showFramesInRuler !== prev.showFramesInRuler || s.snapEnabled !== prev.snapEnabled || s.snapToGrid !== prev.snapToGrid) mark();
+    }));
+    this.unsubscribers.push(useAgentStore.subscribe((s, prev) => {
+      if (s.agentTimeline !== prev.agentTimeline) mark();
+    }));
     this.unsubscribers.push(mediaManager.onChange(mark));
   }
 
@@ -264,12 +291,27 @@ export class TimelineEngine {
       }
     }
 
-    drawMarkers(ctx, L, this.markers);
-    drawMotionSpecMarkers(ctx, L, this.motionSpecMarkers);
+    // D3: 非遮挡 AI 提案差异外框高亮（新增绿 / 修改琥珀 / 删除红）
+    const agentTimeline = useAgentStore.getState().agentTimeline;
+    if (agentTimeline && tracks.length > 0) {
+      if (!this.diffCache || this.diffCache.cur !== timeline || this.diffCache.agent !== agentTimeline) {
+        this.diffCache = {
+          cur: timeline,
+          agent: agentTimeline,
+          diff: computeTimelineDiff(timeline, agentTimeline),
+        };
+      }
+      drawTimelineDiffOverlay(ctx, L, tracks, this.diffCache.diff);
+    } else {
+      this.diffCache = null;
+    }
+
     if (this.drag.snapX !== null) drawSnapGuide(ctx, L, this.drag.snapX);
     if (this.drag.marquee) drawMarquee(ctx, this.drag.marquee);
     drawTrackHeaders(ctx, L, tracks, selection.selectedTrackId, this.hoveredTrackId);
     drawRuler(ctx, L, timeline.fps);
+    drawMarkers(ctx, L, this.markers);
+    drawMotionSpecMarkers(ctx, L, this.motionSpecMarkers);
     drawPlayhead(ctx, L, playhead);
 
     // Drop feedback animation
@@ -305,9 +347,30 @@ export class TimelineEngine {
       }
     }
 
-    // Horizontal scrollbar — drawn last so it sits on top
+    // WP-2.3: 滚动修剪与音频增益实时 HUD
+    if (this.drag.mode === 'gain' && this.drag.gainClipId) {
+      const gClip = useTimelineStore.getState().getClip(this.drag.gainClipId);
+      if (gClip) {
+        const pct = Math.round(gClip.volume * 100);
+        const db = gClip.volume > 0.001 ? `${(20 * Math.log10(gClip.volume)).toFixed(1)} dB` : '-∞ dB';
+        drawInteractionHud(ctx, L, this.lastMouse.x, this.lastMouse.y, `${db} · ${pct}%`);
+      }
+    } else if ((this.drag.mode === 'trim-start' || this.drag.mode === 'trim-end') && this.drag.trimOrig && this.altKeyHeld) {
+      const ghost = this.computeTrimGhost();
+      if (ghost) {
+        const delta = this.drag.mode === 'trim-start'
+          ? ghost.start_sec - this.drag.trimOrig.start_sec
+          : ghost.duration_sec - this.drag.trimOrig.duration_sec;
+        const sign = delta >= 0 ? '+' : '';
+        drawInteractionHud(ctx, L, this.lastMouse.x, this.lastMouse.y, `Rolling · ${sign}${delta.toFixed(2)}s`);
+      }
+    }
+
+    // Horizontal & vertical scrollbars — drawn last so they sit on top
     const sbState = this.drag.mode === 'scrollbar' ? 'drag' : this.scrollbarHover ? 'hover' : 'idle';
     drawHorizontalScrollbar(ctx, L, timeline.duration_sec * L.zoom, sbState);
+    const vsbState = this.drag.mode === 'vscrollbar' ? 'drag' : this.vScrollbarHover ? 'hover' : 'idle';
+    drawVerticalScrollbar(ctx, L, tracks.length * L.trackH, vsbState);
   }
 
   // ── pointer interactions ─────────────────────────────
@@ -365,11 +428,52 @@ export class TimelineEngine {
       return;
     }
 
-    // Header → select track
+    // Header → direct M/L/H toggle buttons, double-click rename, or select track (WP-2.3)
     if (x < L.headerW) {
       const tIdx = yToTrackIndex(y, L);
       if (tIdx >= 0 && tIdx < timeline.tracks.length) {
-        selection.selectTrack(timeline.tracks[tIdx].id);
+        const tr = timeline.tracks[tIdx];
+        const rowY = trackToY(tIdx, L);
+        const btnY = rowY + L.trackH / 2 - 9;
+        const inBtnY = y >= btnY && y <= btnY + 18;
+        if (inBtnY && x >= L.headerW - 60 && x <= L.headerW - 42) {
+          useHistoryStore.getState().pushState(timeline, 'track-state');
+          useTimelineStore.getState().toggleTrackMute(tr.id);
+          return;
+        }
+        if (inBtnY && x >= L.headerW - 40 && x <= L.headerW - 22) {
+          useHistoryStore.getState().pushState(timeline, 'track-state');
+          useTimelineStore.getState().toggleTrackLock(tr.id);
+          return;
+        }
+        if (inBtnY && x >= L.headerW - 20 && x <= L.headerW - 2) {
+          useHistoryStore.getState().pushState(timeline, 'track-state');
+          useTimelineStore.getState().toggleTrackHidden(tr.id);
+          return;
+        }
+        selection.selectTrack(tr.id);
+        const now = performance.now();
+        if (now - this.lastHeaderClickTime < 400 && this.lastHeaderTrackId === tr.id) {
+          this.onTrackRename?.(tr.id, tr.name);
+          this.lastHeaderClickTime = 0;
+        } else {
+          this.lastHeaderClickTime = now;
+          this.lastHeaderTrackId = tr.id;
+        }
+      }
+      return;
+    }
+
+    // Vertical scrollbar → drag to scroll tracks (WP-2.3)
+    const vg = vScrollbarGeom(L, timeline.tracks.length * L.trackH);
+    if (vg.maxY > 0 && x >= vg.x && y >= vg.trackY && y < vg.trackY + vg.trackH) {
+      this.drag.mode = 'vscrollbar';
+      this.manualScrollUntil = Date.now() + 2500;
+      if (y >= vg.thumbY && y <= vg.thumbY + vg.thumbH) {
+        this.drag.scrollbarGrabOffset = y - vg.thumbY;
+      } else {
+        this.drag.scrollbarGrabOffset = vg.thumbH / 2;
+        this.applyVScrollbarScroll(y);
       }
       return;
     }
@@ -463,6 +567,7 @@ export class TimelineEngine {
       } else {
         // Begin move for all selected clips (M2: 展开同组片段一起移动)
         this.drag.mode = 'move-clip';
+        this.dragAnchorTrackId = track.id;
         const tl = useTimelineStore.getState().timeline;
         const store = useTimelineStore.getState();
         const moveIds = new Set(useSelectionStore.getState().selectedClipIds);
@@ -537,7 +642,14 @@ export class TimelineEngine {
       }
       case 'scrollbar': {
         this.canvas.style.cursor = 'grabbing';
+        this.manualScrollUntil = Date.now() + 2500;
         this.applyScrollbarScroll(x);
+        break;
+      }
+      case 'vscrollbar': {
+        this.canvas.style.cursor = 'grabbing';
+        this.manualScrollUntil = Date.now() + 2500;
+        this.applyVScrollbarScroll(y);
         break;
       }
       case 'marquee': {
@@ -572,7 +684,9 @@ export class TimelineEngine {
 
         // Vertical track delta (Shift constrains horizontal-only)
         if (!e.shiftKey) {
-          const startTrackIdx = this.trackIndexOf(this.drag.origClips.values().next().value?.track_id);
+          const startTrackIdx = this.trackIndexOf(
+            this.dragAnchorTrackId || this.drag.origClips.values().next().value?.track_id,
+          );
           const curTrackIdx = yToTrackIndex(y, L);
           this.drag.deltaTrack = curTrackIdx - startTrackIdx;
         }
@@ -900,6 +1014,17 @@ export class TimelineEngine {
   private updateCursor(x: number, y: number) {
     const L = this.layout();
     // Scrollbar hover → brighten thumb + grab cursor
+    const tlH = useTimelineStore.getState().timeline.tracks.length * L.trackH;
+    const vg = vScrollbarGeom(L, tlH);
+    const inVScroll = vg.maxY > 0 && x >= vg.x && y >= vg.trackY && y < vg.trackY + vg.trackH;
+    if (inVScroll !== this.vScrollbarHover) {
+      this.vScrollbarHover = inVScroll;
+      this.requestRender();
+    }
+    if (inVScroll) {
+      this.canvas.style.cursor = 'grab';
+      return;
+    }
     const inScrollbar = y >= L.height - L.scrollbarH && x >= L.headerW && this.hScrollbar().maxX > 0;
     if (inScrollbar !== this.scrollbarHover) {
       this.scrollbarHover = inScrollbar;
@@ -957,6 +1082,7 @@ export class TimelineEngine {
       if (e.deltaX) this.scrollX = Math.max(0, this.scrollX + e.deltaX);
       if (e.deltaY) this.scrollY = Math.max(0, this.scrollY + e.deltaY);
     }
+    this.manualScrollUntil = Date.now() + 2500;
     this.clampScroll();
     this.requestRender();
   };
@@ -984,6 +1110,18 @@ export class TimelineEngine {
     if (free <= 0 || g.maxX <= 0) return;
     const thumbX = mouseX - this.drag.scrollbarGrabOffset - g.trackX;
     this.scrollX = clamp((thumbX / free) * g.maxX, 0, g.maxX);
+    this.clampScroll();
+    this.requestRender();
+  }
+
+  private applyVScrollbarScroll(mouseY: number) {
+    const L = this.layout();
+    const totalH = useTimelineStore.getState().timeline.tracks.length * L.trackH;
+    const g = vScrollbarGeom(L, totalH);
+    const free = g.trackH - g.thumbH;
+    if (free <= 0 || g.maxY <= 0) return;
+    const thumbY = mouseY - this.drag.scrollbarGrabOffset - g.trackY;
+    this.scrollY = clamp((thumbY / free) * g.maxY, 0, g.maxY);
     this.clampScroll();
     this.requestRender();
   }
@@ -1136,17 +1274,41 @@ export class TimelineEngine {
   dropAssetAt(
     canvasX: number,
     canvasY: number,
-    asset: { id: string; kind: string; filename: string; duration: number },
+    asset: {
+      id: string;
+      kind: string;
+      filename: string;
+      duration: number;
+      local_path?: string;
+      url?: string;
+      startOffsetSec?: number;
+    },
   ) {
     const L = this.layout();
     const store = useTimelineStore.getState();
-    const dropTime = Math.max(0, xToTime(canvasX, L));
+    const dropTime = Math.max(0, xToTime(canvasX, L)) + (asset.startOffsetSec ?? 0);
     const dropTrackIdx = yToTrackIndex(canvasY, L);
 
     const clipKind = normalizeClipKind(asset.kind);
     const clipDuration = asset.duration || 5;
     // Snap drop time to a sensible grid (0.1s)
     const startSec = Math.round(dropTime * 10) / 10;
+    const clipMeta: Record<string, unknown> = {
+      title: asset.filename,
+      ...(asset.local_path ? { local_path: asset.local_path } : {}),
+      ...(asset.url ? { url: asset.url } : {}),
+    };
+    if ((clipKind === "video" || clipKind === "audio" || clipKind === "image") && !mediaManager.hasRealMedia(asset.id)) {
+      if (asset.url) {
+        mediaManager.registerUrl(asset.id, asset.url, clipKind);
+      } else if (asset.local_path) {
+        mediaManager.registerUrl(
+          asset.id,
+          withMediaToken(`/api/asset/by-path?path=${encodeURIComponent(asset.local_path)}`),
+          clipKind,
+        );
+      }
+    }
 
     // Find existing tracks of the same kind.
     // TL-04：锁定/隐藏轨既不作为投放目标，也不进入自动选轨候选（隐藏轨永不自动选）。
@@ -1184,7 +1346,7 @@ export class TimelineEngine {
         asset_id: asset.id,
         start_sec: lastEnd,
         duration_sec: clipDuration,
-        metadata: { title: asset.filename },
+        metadata: clipMeta,
       });
       if (clipId) useSelectionStore.getState().selectClip(clipId);
       this.requestRender();
@@ -1212,7 +1374,7 @@ export class TimelineEngine {
       asset_id: asset.id,
       start_sec: startSec,
       duration_sec: clipDuration,
-      metadata: { title: asset.filename },
+      metadata: clipMeta,
     });
     if (clipId) {
       useSelectionStore.getState().selectClip(clipId);
@@ -1222,12 +1384,12 @@ export class TimelineEngine {
     this.requestRender();
   }
 
-  scrollToPlayhead() {
+  scrollToPlayhead(explicitT?: number) {
     const L = this.layout();
-    const t = usePreviewStore.getState().currentTimeSec;
+    const t = explicitT ?? usePreviewStore.getState().currentTimeSec;
     const x = timeToX(t, L);
-    if (x < L.headerW || x > L.width) {
-      this.scrollX = Math.max(0, t * this.zoom - (L.width - L.headerW) / 3);
+    if (x < L.headerW || x > L.width - 24) {
+      this.scrollX = Math.max(0, t * this.zoom - (L.width - L.headerW) * 0.2);
       this.clampScroll();
       this.requestRender();
     }
@@ -1254,11 +1416,19 @@ export class TimelineEngine {
         this.requestRender();
       }
     };
+    const onBlur = () => {
+      if (this.altKeyHeld) {
+        this.altKeyHeld = false;
+        this.requestRender();
+      }
+    };
     window.addEventListener('keydown', this._keyHandler);
     window.addEventListener('keyup', this._keyHandler);
+    window.addEventListener('blur', onBlur);
     this._keyUnsubs = [
       () => window.removeEventListener('keydown', this._keyHandler!),
       () => window.removeEventListener('keyup', this._keyHandler!),
+      () => window.removeEventListener('blur', onBlur),
     ];
   }
   private removePointerEvents() {

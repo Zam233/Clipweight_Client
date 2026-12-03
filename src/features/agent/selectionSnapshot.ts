@@ -11,6 +11,7 @@
  * - 摘要最多 **8000** 字符：按行组织，超了截断并标记 `truncated`（服务端会再次收口）。
  */
 import type { Clip, ClipKind } from '@/types/timeline';
+import { t as i18nT } from '@/i18n';
 
 export const MAX_SELECTED_CLIPS = 20;
 export const MAX_SELECTION_SUMMARY_CHARS = 8000;
@@ -75,6 +76,6 @@ export function buildSelectionSnapshot(
 /** 快照里带了几个片段之外，还能给用户一句人话提示（空选区返回空串）。 */
 export function selectionHint(snap: SelectionSnapshot): string {
   if (snap.total === 0) return '';
-  if (!snap.truncated) return `已带上所选 ${snap.total} 个片段`;
-  return `选中 ${snap.total} 个片段，超过上限只带前 ${snap.ids.length} 个`;
+  if (!snap.truncated) return i18nT('feat_agent.k_6aeee3b4', { v0: snap.total });
+  return i18nT('feat_agent.k_6dce83e2', { v0: snap.total, v1: snap.ids.length });
 }

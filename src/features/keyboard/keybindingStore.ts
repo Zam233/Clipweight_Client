@@ -9,6 +9,7 @@
  * - **严格导入**：导入设置时逐条校验，非法 combo 拒绝并回报，绝不半途写入脏数据。
  */
 import { create } from 'zustand';
+import { t as i18nT } from '@/i18n';
 import { loadPref, savePref } from '@/services/storage/localPrefs';
 
 const STORAGE_KEY = 'keybindingOverrides';
@@ -49,9 +50,11 @@ export function isValidCombo(combo: string): boolean {
  */
 export function normalizeCombo(combo: string): string {
   const parts = combo.toLowerCase().split('+').map((p) => p.trim()).filter(Boolean);
-  const modifiers = ['ctrl', 'mod', 'meta', 'shift', 'alt'];
-  const mods = modifiers.filter((m) => parts.includes(m));
-  const keys = parts.filter((p) => !modifiers.includes(p));
+  const hasCtrl = parts.includes('ctrl') || parts.includes('mod') || parts.includes('meta');
+  const hasShift = parts.includes('shift');
+  const hasAlt = parts.includes('alt');
+  const keys = parts.filter((p) => !['ctrl', 'mod', 'meta', 'shift', 'alt'].includes(p));
+  const mods = [hasCtrl ? 'ctrl' : '', hasShift ? 'shift' : '', hasAlt ? 'alt' : ''].filter(Boolean);
   return [...mods, ...keys].join('+');
 }
 
@@ -179,12 +182,12 @@ export const useKeybindingStore = create<KeybindingState>((set, get) => ({
       try {
         candidate = JSON.parse(payload) as Record<string, unknown>;
       } catch {
-        return { imported: 0, rejected: [{ key: '-', reason: '不是合法 JSON' }], conflicts: [] };
+        return { imported: 0, rejected: [{ key: '-', reason: i18nT('feat_keyboard.k_bb62f17a') }], conflicts: [] };
       }
     } else if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
       candidate = payload as Record<string, unknown>;
     } else {
-      return { imported: 0, rejected: [{ key: '-', reason: '导入内容必须是对象或 JSON 字符串' }], conflicts: [] };
+      return { imported: 0, rejected: [{ key: '-', reason: i18nT('feat_keyboard.k_7bd910d0') }], conflicts: [] };
     }
 
     // 版本判定：带 version.overrides 的是新格式，裸 map 视为 v1（老导出）。
@@ -194,7 +197,7 @@ export const useKeybindingStore = create<KeybindingState>((set, get) => ({
     if (version > KEYBINDING_VERSION) {
       return {
         imported: 0,
-        rejected: [{ key: '-', reason: `导入文件版本过新（v${version} > v${KEYBINDING_VERSION}），请升级后再导入` }],
+        rejected: [{ key: '-', reason: i18nT('feat_keyboard.k_234b6a39', { v0: version, v1: KEYBINDING_VERSION }) }],
         conflicts: [],
       };
     }
@@ -206,11 +209,11 @@ export const useKeybindingStore = create<KeybindingState>((set, get) => ({
     for (const [key, value] of Object.entries(sourceRaw)) {
       if (key === 'version' || key === 'overrides') continue;
       if (!key || key.length > 64) {
-        rejected.push({ key, reason: 'bindingId 非法' });
+        rejected.push({ key, reason: i18nT('feat_keyboard.k_f5d6728f') });
         continue;
       }
       if (typeof value !== 'string' || !isValidCombo(value)) {
-        rejected.push({ key, reason: `非法组合键 "${String(value)}"` });
+        rejected.push({ key, reason: i18nT('feat_keyboard.k_31d6d476', { v0: String(value) }) });
         continue;
       }
       next[key] = normalizeCombo(value);

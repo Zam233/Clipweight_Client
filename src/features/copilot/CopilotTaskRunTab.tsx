@@ -6,6 +6,8 @@
  * 数据源只有两处：任务事件 SSE（`useTaskEvents`）+ 子 agent 快照（`supervisorApi.getSubagents`）。
  */
 import React from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useTaskStore } from '@/stores/taskStore';
 import { cn } from '@/lib/utils';
 import { asText } from '@/lib/render';
@@ -25,10 +27,21 @@ import type { TaskEvent } from '@/types/task';
 import { supervisorApi } from '@/services/api';
 import { ThinkingDisclosure } from './ThinkingDisclosure';
 import { RunningSubagents } from './RunningSubagents';
+import { LiveStreamBanner } from './LiveStreamBanner';
+import { CopilotSimpleRunView } from './CopilotSimpleRunView';
+import { useCopilotStore } from '@/stores/copilotStore';
+import { useProjectStore } from '@/stores/projectStore';
 import { ExecPermissionDialog } from '@/features/supervisor/ExecPermissionDialog';
 import type { PendingExecApproval } from '@/types/supervisor';
 
-function StageRows({ events }: { events: ReturnType<typeof useTaskStore.getState>['events'] }) {
+function StageRows({
+  events,
+  onOpenStage,
+}: {
+  events: ReturnType<typeof useTaskStore.getState>['events'];
+  onOpenStage?: (stage: string) => void;
+}) {
+  useTranslation();
   const stages = React.useMemo(() => {
     const map = new Map<string, { stage: string; status: string; summary?: string; cost?: number }>();
     // PRD B5：字段经 parser 读取（不再各处 `detail as Record` 猜键）
@@ -46,11 +59,22 @@ function StageRows({ events }: { events: ReturnType<typeof useTaskStore.getState
   if (!stages.length) return null;
   return (
     <div className="border-b border-outline-variant/20 px-3 py-2" data-testid="stage-rows">
-      <p className="mb-1 text-label-sm text-on-surface-variant">阶段</p>
+      <p className="mb-1 text-label-sm text-on-surface-variant">{i18nT('feat_copilot.k_4ca39faa')}</p>
       <ul className="space-y-1">
         {stages.map((s) => (
           <li key={s.stage} className="flex items-baseline gap-2 text-caption">
-            <span className="w-20 shrink-0 text-on-surface-variant">{s.stage}</span>
+            {onOpenStage ? (
+              <button
+                type="button"
+                data-open-stage={s.stage}
+                onClick={() => onOpenStage(s.stage)}
+                className="w-20 shrink-0 text-left text-on-surface-variant hover:text-primary hover:underline cursor-pointer"
+              >
+                {s.stage}
+              </button>
+            ) : (
+              <span className="w-20 shrink-0 text-on-surface-variant">{s.stage}</span>
+            )}
             <span className="shrink-0 text-primary">{s.status}</span>
             <span className="truncate text-on-surface-variant/80">{s.summary || ''}</span>
           </li>
@@ -98,11 +122,11 @@ function _BudgetCell({ label, used, limit, fmt }: {
           {' / '}
           <span className="font-mono">{f(limit as number)}</span>
           <span className={ratio >= 0.9 ? 'ml-1 text-error' : 'ml-1 text-on-surface-variant/60'}>
-            剩余 {f(remaining)}
+            {i18nT('feat_copilot.k_f37c034a')} {f(remaining)}
           </span>
         </>
       ) : (
-        <span className="ml-1 text-on-surface-variant/50">（无上限）</span>
+        <span className="ml-1 text-on-surface-variant/50">{i18nT('feat_copilot.k_79bf58e0')}</span>
       )}
     </span>
   );
@@ -114,6 +138,7 @@ function UsageRows({ usage, limits, unknownCostCalls }: {
     budget_usd?: number | null } | null;
   unknownCostCalls: number;
 }) {
+  useTranslation();
   const hasCost = usage.cost_usd > 0;
   const hasBudget = typeof limits?.budget_usd === 'number' && (limits?.budget_usd ?? 0) > 0;
   return (
@@ -121,30 +146,29 @@ function UsageRows({ usage, limits, unknownCostCalls }: {
       className="border-b border-outline-variant/20 px-3 py-2 text-caption"
       data-testid="usage-rows"
     >
-      <p className="mb-1 text-label-sm text-on-surface-variant">用量</p>
+      <p className="mb-1 text-label-sm text-on-surface-variant">{i18nT('feat_copilot.k_cecb406c')}</p>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-on-surface-variant">
-        <_BudgetCell label="模型往返" used={usage.turns} limit={limits?.max_turns} />
-        <_BudgetCell label="工具调用" used={usage.tool_calls} limit={limits?.max_tool_calls} />
-        <_BudgetCell label="运行时长" used={usage.wall_sec} limit={limits?.max_wall_sec}
+        <_BudgetCell label={i18nT('feat_copilot.k_d78ff9f1')} used={usage.turns} limit={limits?.max_turns} />
+        <_BudgetCell label={i18nT('admin_providers.k_3d4d1075')} used={usage.tool_calls} limit={limits?.max_tool_calls} />
+        <_BudgetCell label={i18nT('feat_copilot.k_66836c8f')} used={usage.wall_sec} limit={limits?.max_wall_sec}
           fmt={_fmtSec} />
         <span data-budget="budget_usd">
-          成本 <b className="font-mono text-on-surface">{hasCost ? `$${usage.cost_usd.toFixed(4)}` : '—'}</b>
+          {i18nT('feat_copilot.k_5354b098')} <b className="font-mono text-on-surface">{hasCost ? `$${usage.cost_usd.toFixed(4)}` : '—'}</b>
           {hasBudget ? (
             <span className="ml-1 font-mono text-on-surface-variant/60">
               / ${(limits?.budget_usd as number).toFixed(2)}
             </span>
           ) : (
-            <span className="ml-1 text-on-surface-variant/60">（未设置金额上限）</span>
+            <span className="ml-1 text-on-surface-variant/60">{i18nT('feat_copilot.k_5b267eb8')}</span>
           )}
           {!hasCost && (
-            <span className="ml-1 text-on-surface-variant/50">暂无计费</span>
+            <span className="ml-1 text-on-surface-variant/50">{i18nT('feat_copilot.k_9ef99a76')}</span>
           )}
         </span>
         <span>tokens <b className="font-mono text-on-surface">{usage.tokens.toLocaleString()}</b></span>
         {unknownCostCalls > 0 && (
           <span className="text-error" data-testid="unknown-cost">
-            未知成本 {unknownCostCalls} 次（这些调用未计入金额，不能当 0）
-          </span>
+            {i18nT('feat_copilot.k_d0ddc4e8')} {unknownCostCalls} {i18nT('feat_copilot.k_ae700f92')} </span>
         )}
       </div>
     </div>
@@ -157,6 +181,7 @@ function UsageRows({ usage, limits, unknownCostCalls }: {
  * 标成「动手前」，用户能看清"它先说要做这个，然后才调工具"。
  */
 function ModelTurnRows({ events }: { events: Ev }) {
+  useTranslation();
   // 旧实现 `slice(-6)`：只留最后 6 条——长任务里"它一开始是怎么想的"直接消失。
   // 现在全量保留，只做窗口化（默认最近 40 条，可逐段往回加载）。
   const [visible, setVisible] = React.useState(40);
@@ -171,7 +196,7 @@ function ModelTurnRows({ events }: { events: Ev }) {
   const rest = turns.length - shown.length;
   return (
     <div className="border-b border-outline-variant/20 px-3 py-2" data-testid="model-turn-rows">
-      <p className="mb-1 text-label-sm text-on-surface-variant">模型轮次（{turns.length} 条）</p>
+      <p className="mb-1 text-label-sm text-on-surface-variant">{i18nT('feat_copilot.k_ff4741bc')}{turns.length} {i18nT('feat_workspace.k_372545bb')}</p>
       {rest > 0 && (
         <button
           type="button"
@@ -179,8 +204,7 @@ function ModelTurnRows({ events }: { events: Ev }) {
           className="mb-1 text-caption text-primary hover:underline"
           onClick={() => setVisible((v) => v * 2)}
         >
-          加载更早的 {Math.min(rest, visible)} 条（还有 {rest} 条）
-        </button>
+          {i18nT('feat_copilot.k_6ba58721')} {Math.min(rest, visible)} {i18nT('feat_copilot.k_3fae9b80')} {rest} {i18nT('feat_workspace.k_372545bb')} </button>
       )}
       <ul className="space-y-1">
         {shown.map(({ event: e, parsed }) => {
@@ -194,7 +218,7 @@ function ModelTurnRows({ events }: { events: Ev }) {
               data-preamble={isPreamble ? 'true' : undefined}
             >
               <span className="w-16 shrink-0 text-on-surface-variant/70">
-                {isPreamble ? '动手前' : e.type}
+                {isPreamble ? i18nT('feat_copilot.k_67b58ce5') : e.type}
               </span>
               <span className="truncate text-on-surface-variant/90">{asText(e.message)}</span>
             </li>
@@ -216,6 +240,7 @@ function ModelTurnRows({ events }: { events: Ev }) {
 export function pairToolCalls(events: Ev) {
   const callsBySeq = new Map<number, { tool: string; args?: unknown }>();
   const pendingByName = new Map<string, number[]>();
+  const matchedSeqs = new Set<number>();
   const rows: {
     seq: number;
     tool: string;
@@ -254,6 +279,7 @@ export function pairToolCalls(events: Ev) {
       if (idx >= 0) queue.splice(idx, 1);
     }
     if (callSeq === undefined) continue;
+    matchedSeqs.add(callSeq);
     rows.push({
       seq: callSeq,
       tool: (callsBySeq.get(callSeq)?.tool || tool),
@@ -263,6 +289,17 @@ export function pairToolCalls(events: Ev) {
       paired,
     });
   }
+  // WP-1.4：尚未收到 tool_result 的进行中 tool_call 立刻以 running 展示，避免黑箱等待
+  for (const [seq, info] of callsBySeq) {
+    if (matchedSeqs.has(seq)) continue;
+    rows.push({
+      seq,
+      tool: info.tool,
+      status: 'running',
+      paired: 'causation',
+    });
+  }
+  rows.sort((a, b) => a.seq - b.seq);
   return rows;
 }
 
@@ -371,8 +408,14 @@ type OriginFilter = 'all' | 'main' | 'subagent' | 'skill';
 /** 首屏行数；之后每次「加载更多」翻倍——不截断，但也不把上千行一次塞进 DOM。 */
 const CALLS_PAGE = 60;
 
-function ToolCallRows({ events }: { events: Ev }) {
-  const all = React.useMemo(() => mergeCallRows(events), [events]);
+function _isToolOk(status: string): boolean {
+  const s = (status || '').toLowerCase();
+  return s === '' || s === 'ok' || s === 'success' || s === 'dry_run' || s === 'running';
+}
+
+function ToolCallRows({ calls, onInspectSeq }: { calls: CallRow[]; onInspectSeq?: (seq: number) => void }) {
+  useTranslation();
+  const all = calls;
   const [filter, setFilter] = React.useState<OriginFilter>('all');
   const [visible, setVisible] = React.useState(CALLS_PAGE);
 
@@ -380,7 +423,7 @@ function ToolCallRows({ events }: { events: Ev }) {
     main: all.filter((r) => r.origin === 'main').length,
     subagent: all.filter((r) => r.origin === 'subagent').length,
     skill: all.filter((r) => r.origin === 'skill').length,
-    failed: all.filter((r) => r.status && r.status !== 'ok').length,
+    failed: all.filter((r) => r.status && !_isToolOk(r.status)).length,
   }), [all]);
 
   const rows = React.useMemo(
@@ -399,15 +442,14 @@ function ToolCallRows({ events }: { events: Ev }) {
     <div className="border-b border-outline-variant/20 px-3 py-2" data-testid="tool-call-rows">
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <p className="text-label-sm text-on-surface-variant">
-          工具调用（{all.length} 次
-          {counts.failed ? ` · 失败 ${counts.failed}` : ''}）
+          {i18nT('feat_copilot.k_967d6e61')}{all.length} {i18nT('feat_copilot.k_5e5b8169')}{counts.failed ? i18nT('feat_copilot.k_60238fbf', { v0: counts.failed }) : ''}）
         </p>
         <div className="flex flex-wrap gap-1" data-testid="tool-call-filters">
           {([
-            ['all', `全部 ${all.length}`],
-            ['main', `主 agent ${counts.main}`],
-            ['subagent', `子 agent ${counts.subagent}`],
-            ['skill', `技能 ${counts.skill}`],
+            ['all', i18nT('residual.filterAllCount', { v0: all.length })],
+            ['main', i18nT('residual.filterMainCount', { v0: counts.main })],
+            ['subagent', i18nT('residual.filterSubagentCount', { v0: counts.subagent })],
+            ['skill', i18nT('residual.filterSkillCount', { v0: counts.skill })],
           ] as const).map(([k, label]) => (
             <button
               key={k}
@@ -435,14 +477,18 @@ function ToolCallRows({ events }: { events: Ev }) {
           return (
           <li
             key={r.key}
-            className="flex items-baseline gap-2 text-caption"
+            className={cn(
+              'flex items-baseline gap-2 text-caption',
+              onInspectSeq && 'cursor-pointer rounded-cw-xs hover:bg-surface-container/60',
+            )}
             data-paired={r.paired}
             data-origin={r.origin}
             data-kind={r.kind || ''}
             data-source={r.source}
+            onClick={onInspectSeq ? () => onInspectSeq(r.seq) : undefined}
           >
             <span className="w-10 shrink-0 text-on-surface-variant/60" data-origin-tag={r.origin}>
-              {r.origin === 'skill' ? '技能' : r.origin === 'subagent' ? '子' : '主'}
+              {r.origin === 'skill' ? i18nT('feat_copilot.k_53da139b') : r.origin === 'subagent' ? i18nT('feat_copilot.k_219e08c9') : i18nT('feat_copilot.k_fbf71355')}
             </span>
             <span className="w-32 shrink-0 truncate font-mono text-on-surface-variant">
               {r.origin === 'skill' && <span aria-hidden className="mr-1">🧠</span>}
@@ -455,7 +501,13 @@ function ToolCallRows({ events }: { events: Ev }) {
               </span>
             )}
             <span
-              className={r.status === 'ok' ? 'shrink-0 text-primary' : 'shrink-0 text-error'}
+              className={
+                r.status === 'ok' || r.status === 'success' || r.status === 'running'
+                  ? 'shrink-0 text-primary'
+                  : r.status === 'dry_run'
+                    ? 'shrink-0 text-on-surface-variant'
+                    : 'shrink-0 text-error'
+              }
               data-tool-status={r.status}
             >
               {r.status || '—'}
@@ -465,18 +517,18 @@ function ToolCallRows({ events }: { events: Ev }) {
             )}
             {r.source === 'kernel' && (
               // 运行时补派（用户没提、模型没调）：必须说明是谁加的
-              <span className="shrink-0 text-tertiary/80">运行时补派</span>
+              <span className="shrink-0 text-tertiary/80">{i18nT('feat_copilot.k_36fb3f04')}</span>
             )}
             {r.deduped && (
-              <span className="shrink-0 text-on-surface-variant/50">复用上次结果</span>
+              <span className="shrink-0 text-on-surface-variant/50">{i18nT('feat_copilot.k_beca25b7')}</span>
             )}
             {typeof r.remaining_turns === 'number' && (
-              <span className="shrink-0 text-on-surface-variant/50">剩 {r.remaining_turns} 回合</span>
+              <span className="shrink-0 text-on-surface-variant/50">{i18nT('feat_copilot.k_5db062d8')} {r.remaining_turns} {i18nT('feat_copilot.k_52d27a21')}</span>
             )}
             {r.error && <span className="truncate text-error/80">{r.error}</span>}
             {r.paired === 'name' && (
               // 老事件没有 causation_id：按名字配的，可能是并发的同名调用
-              <span className="shrink-0 text-on-surface-variant/40">按名配对</span>
+              <span className="shrink-0 text-on-surface-variant/40">{i18nT('feat_copilot.k_0c0cea25')}</span>
             )}
           </li>
           );
@@ -489,8 +541,7 @@ function ToolCallRows({ events }: { events: Ev }) {
           className="mt-1 text-caption text-primary hover:underline"
           onClick={() => setVisible((v) => v + CALLS_PAGE * 2)}
         >
-          加载更早的 {Math.min(rest, CALLS_PAGE * 2)} 条（还有 {rest} 条）
-        </button>
+          {i18nT('feat_copilot.k_6ba58721')} {Math.min(rest, CALLS_PAGE * 2)} {i18nT('feat_copilot.k_3fae9b80')} {rest} {i18nT('feat_workspace.k_372545bb')} </button>
       )}
     </div>
   );
@@ -531,6 +582,7 @@ function _approvalOf(e: Ev[number], parsed: ReturnType<typeof parseTaskEvent>): 
 }
 
 function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
+  useTranslation();
   const [busyId, setBusyId] = React.useState('');
   const [note, setNote] = React.useState<Record<string, string>>({});
   const [dialog, setDialog] = React.useState<PendingExecApproval | null>(null);
@@ -540,15 +592,25 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
     () => events.filter((e) => e.type === 'approval_request' || e.type === 'approval_result'),
     [events],
   );
+  const resolvedIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    for (const e of rows) {
+      const parsed = parseTaskEvent(e);
+      if (parsed.kind === 'approval_result' && parsed.approval.approval_id) {
+        ids.add(parsed.approval.approval_id);
+      }
+    }
+    return ids;
+  }, [rows]);
   const autoApproval = React.useMemo(() => {
     for (const e of rows) {
       const parsed = parseTaskEvent(e);
       if (parsed.kind !== 'approval_request' || parsed.approval.status) continue;
       const approval = _approvalOf(e, parsed);
-      if (approval.id && !dismissed.has(approval.id)) return approval;
+      if (approval.id && !dismissed.has(approval.id) && !resolvedIds.has(approval.id)) return approval;
     }
     return null;
-  }, [rows, dismissed]);
+  }, [rows, dismissed, resolvedIds]);
 
   if (!rows.length) return null;
   const submit = async (approvalId: string, risk: string, approve: boolean,
@@ -563,18 +625,19 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
         await supervisorApi.approveExec(
           taskId, approvalId, first, secondConfirm || risk === 'critical',
         );
-        setNote((n) => ({ ...n, [approvalId]: '已授权' }));
+        setNote((n) => ({ ...n, [approvalId]: i18nT('feat_copilot.k_284cc0ba') }));
+        setDismissed((prev) => new Set(prev).add(approvalId));
         setDialog(null);
       } else {
         await supervisorApi.rejectExec(taskId, approvalId);
-        setNote((n) => ({ ...n, [approvalId]: '已拒绝' }));
+        setNote((n) => ({ ...n, [approvalId]: i18nT('feat_copilot.k_4c7c52c7') }));
         setDismissed((prev) => new Set(prev).add(approvalId));
         setDialog(null);
       }
     } catch (e) {
       setNote((n) => ({
         ...n,
-        [approvalId]: `提交失败：${(e as Error)?.message || '未知错误'}`,
+        [approvalId]: i18nT('residual.submitFailed', { v0: (e as Error)?.message || i18nT('export.k_5f76edc5') }),
       }));
     } finally {
       setBusyId('');
@@ -583,7 +646,7 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
 
   return (
     <div className="border-b border-outline-variant/20 px-3 py-2" data-testid="approval-rows">
-      <p className="mb-1 text-label-sm text-on-surface-variant">授权</p>
+      <p className="mb-1 text-label-sm text-on-surface-variant">{i18nT('feat_copilot.k_3a6e607f')}</p>
       <ul className="space-y-1">
         {rows.map((e) => {
           const parsed = parseTaskEvent(e);
@@ -592,11 +655,12 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
           }
           const approvalId = parsed.approval.approval_id ?? '';
           const risk = parsed.approval.risk ?? '';
-          const pending = parsed.kind === 'approval_request' && !parsed.approval.status;
+          const pending = parsed.kind === 'approval_request' && !parsed.approval.status
+            && !resolvedIds.has(approvalId) && !dismissed.has(approvalId);
           return (
             <li key={e.seq} className="flex flex-wrap items-baseline gap-2 text-caption">
               <span className="w-16 shrink-0 text-on-surface-variant/70">
-                {e.type === 'approval_request' ? '待授权' : '结果'}
+                {e.type === 'approval_request' ? i18nT('feat_copilot.k_b24b7019') : i18nT('admin_preprocess.k_0a2c91ce')}
               </span>
               <span className="truncate">{asText(e.message)}</span>
               {risk ? (
@@ -611,8 +675,7 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
                     className="rounded-cw-xs border border-outline-variant/50 px-2 py-0.5 text-on-surface-variant hover:border-primary disabled:opacity-50"
                     onClick={() => setDialog(_approvalOf(e, parsed))}
                   >
-                    详情
-                  </button>
+                    {i18nT('admin_preprocess.k_4f55ee1e')} </button>
                   <button
                     type="button"
                     data-approval-approve={approvalId}
@@ -620,8 +683,7 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
                     className="rounded-cw-xs border border-outline-variant/50 px-2 py-0.5 text-primary hover:border-primary disabled:opacity-50"
                     onClick={() => setDialog(_approvalOf(e, parsed))}
                   >
-                    授权
-                  </button>
+                    {i18nT('feat_copilot.k_3a6e607f')} </button>
                   <button
                     type="button"
                     data-approval-reject={approvalId}
@@ -629,8 +691,7 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
                     className="rounded-cw-xs border border-outline-variant/50 px-2 py-0.5 text-on-surface-variant hover:border-error hover:text-error disabled:opacity-50"
                     onClick={() => void submit(approvalId, risk, false)}
                   >
-                    拒绝
-                  </button>
+                    {i18nT('feat_copilot.k_03e210a6')} </button>
                 </span>
               )}
               {note[approvalId] && (
@@ -671,6 +732,7 @@ function ApprovalRows({ events, taskId }: { events: Ev; taskId: string }) {
  * 是否生效要看这里——两处刻意分开，避免把"保存了"当成"生效了"。
  */
 function DegradationRows({ events }: { events: Ev }) {
+  useTranslation();
   const rows = React.useMemo(
     () => events
       .map((e) => parseTaskEvent(e))
@@ -682,7 +744,7 @@ function DegradationRows({ events }: { events: Ev }) {
   return (
     <div className="border-b border-outline-variant/20 px-3 py-2" data-testid="degradation-rows">
       <p className="mb-1 text-label-sm text-warning">
-        降级与忽略（{rows.length}）
+        {i18nT('feat_copilot.k_fc69dc0d')}{rows.length}）
       </p>
       <ul className="space-y-0.5">
         {rows.map((p) => {
@@ -700,17 +762,17 @@ function DegradationRows({ events }: { events: Ev }) {
               data-receipt={receipt || undefined}>
               {receipt === 'remediated' && (
                 <span className="mr-1 rounded-cw-xs bg-primary/15 px-1 text-primary">
-                  已修复{resolved ? ` ${resolved} 项` : ''}
+                  {i18nT('feat_copilot.k_50138c31')}{resolved ? i18nT('feat_copilot.k_c476756e', { v0: resolved }) : ''}
                 </span>
               )}
               {receipt === 'accepted' && (
                 <span className="mr-1 rounded-cw-xs bg-warning/15 px-1 text-warning">
-                  已接受{resolved ? ` ${resolved} 项` : ''}
+                  {i18nT('feat_copilot.k_ca47a2dc')}{resolved ? i18nT('feat_copilot.k_c476756e', { v0: resolved }) : ''}
                 </span>
               )}
               {scope && <span className="mr-1 font-mono text-warning/80">{scope}</span>}
-              {detail}
-              {reason && <span className="ml-1 text-on-surface-variant/70">理由：{reason}</span>}
+              {asText(detail)}
+              {reason && <span className="ml-1 text-on-surface-variant/70">{i18nT('feat_copilot.k_f6d9ae0d')}{reason}</span>}
               {impact && <span className="ml-1 text-on-surface-variant/60">（{impact}）</span>}
             </li>
           );
@@ -721,6 +783,7 @@ function DegradationRows({ events }: { events: Ev }) {
 }
 
 export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
+  useTranslation();
   /**
    * 固定「轨迹」标签不绑定具体任务：优先用传入的 taskId（动态标签），
    * 没有就跟着 taskStore 的"当前任务"走（派发/开工时写入，刷新后由会话时间线的
@@ -737,6 +800,13 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
   const loadEarlierEvents = useTaskStore((s) => s.loadEarlierEvents);
   const busy = useTaskStore((s) => s.loading);
   const error = useTaskStore((s) => s.error);
+  const injectedText = useTaskStore((s) => s.injectedText);
+  const streamLink = useTaskStore((s) => s.streamLink ?? 'idle');
+  const streamRetryCount = useTaskStore((s) => s.streamRetryCount ?? 0);
+  const streamError = useTaskStore((s) => s.streamError ?? '');
+  const reconnectStream = useTaskStore((s) => s.reconnectStream);
+  const start = useTaskStore((s) => s.start);
+  const replan = useTaskStore((s) => s.replan);
   const pause = useTaskStore((s) => s.pause);
   const resume = useTaskStore((s) => s.resume);
   const cancel = useTaskStore((s) => s.cancel);
@@ -761,22 +831,45 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
    * - 事件流：分区行 + 原始事件，点任一条 → 右侧详情（旧「执行日志」的能力并入这里）；
    * - 日志：Agent 结构化日志（LogPanel 原样搬进来，撤掉独立标签后功能不能丢）。
    */
-  const [view, setView] = React.useState<'flow' | 'log'>('flow');
+  const [view, setView] = React.useState<'flow' | 'simple' | 'log'>('flow');
   const [selectedSeq, setSelectedSeq] = React.useState<number | null>(null);
+  const allCalls = React.useMemo(() => mergeCallRows(events), [events]);
   const selectedEvent = React.useMemo(
     () => events.find((e) => e.seq === selectedSeq) ?? null,
     [events, selectedSeq],
   );
   // 默认选中最后一条（跟"当前正在发生什么"对齐）；用户点了别的就不再抢焦点
   const touched = React.useRef(false);
+  React.useEffect(() => {
+    touched.current = false;
+    setSelectedSeq(null);
+  }, [effectiveTaskId]);
   const onSelect = React.useCallback((e: TaskEvent) => {
     touched.current = true;
     setSelectedSeq(e.seq);
   }, []);
+  const onInspectSeq = React.useCallback((seq: number) => {
+    const match = events.find((e) => e.seq === seq);
+    if (match) {
+      touched.current = true;
+      setSelectedSeq(match.seq);
+      setView('flow');
+    }
+  }, [events]);
+  const onOpenStage = React.useCallback((stage: string) => {
+    const projectId = useProjectStore.getState().projectId || useCopilotStore.getState().projectId || '';
+    useCopilotStore.getState().openTab({
+      id: `stage:${stage}`,
+      kind: 'stage',
+      title: stage,
+      closable: true,
+      payload: { projectId, stage },
+    });
+  }, []);
   React.useEffect(() => {
-    if (touched.current || selectedSeq !== null) return;
+    if (touched.current) return;
     const last = events[events.length - 1];
-    if (last) setSelectedSeq(last.seq);
+    if (last && last.seq !== selectedSeq) setSelectedSeq(last.seq);
   }, [events, selectedSeq]);
 
   /**
@@ -799,26 +892,34 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
   if (!effectiveTaskId) {
     return (
       <div className="p-3 text-caption text-on-surface-variant">
-        还没有运行中的任务：从「需求对话」确认简报后会派发规划书，这里显示它的轨迹。
-      </div>
+        {i18nT('feat_copilot.k_6150ddfd')} </div>
     );
   }
 
   const status = task?.status ?? 'running';
-  const terminal = ['done', 'failed', 'cancelled', 'unknown_terminal'].includes(status);
+  const terminal = ['done', 'failed', 'cancelled', 'capped', 'unknown_terminal'].includes(status);
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="task-run-tab">
+      <LiveStreamBanner
+        link={streamLink}
+        running={Boolean(effectiveTaskId) && (status === 'running' || status === 'planning')}
+        startedAt={task?.created_at}
+        retryCount={streamRetryCount}
+        error={streamError}
+        onReconnect={reconnectStream ? () => reconnectStream() : undefined}
+      />
       <div className="border-b border-outline-variant/20 px-3 py-2">
         <div className="mb-1 flex items-center justify-between text-caption text-on-surface-variant/70">
-          <span data-testid="task-trace-heading">轨迹（专业视图）</span>
+          <span data-testid="task-trace-heading">{i18nT('feat_copilot.k_d5abe735')}</span>
           <span data-testid="task-trace-stats">
-            事件 {events.length} 条 · seq {events[0]?.seq ?? 0}–{events[events.length - 1]?.seq ?? 0}
+            {i18nT('feat_copilot.k_550e3280')} {events.length} {i18nT('feat_copilot.k_27aaa7da')} {events[0]?.seq ?? 0}–{events[events.length - 1]?.seq ?? 0}
           </span>
         </div>
         <TaskToolbar
           status={status}
           busy={busy}
+          injectedText={injectedText}
           onPause={() => void pause(effectiveTaskId)}
           onResume={() => void resume(effectiveTaskId)}
           onCancel={() => void cancel(effectiveTaskId)}
@@ -854,12 +955,19 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
 
       <ThinkingDisclosure events={events} />
       {/* PRD B6：Plan 是「初始假设」，真实进展只认事件——两块在视觉上分开 */}
-      {task && <PlanPanel task={task} busy={busy} />}
+      {task && (
+        <PlanPanel
+          task={task}
+          busy={busy}
+          onStart={() => void start?.(effectiveTaskId)}
+          onReplan={() => void replan?.(effectiveTaskId)}
+        />
+      )}
 
       {/* 视图切换：事件流（可点开详情）/ 日志（旧「执行日志」的内容） */}
       <div className="flex shrink-0 items-center gap-1 border-b border-outline-variant/20 px-3 py-1"
         data-testid="trace-view-switch">
-        {([['flow', '事件流'], ['log', '日志']] as const).map(([key, label]) => (
+        {([['flow', i18nT('residual.tabEventFlow')], ['simple', i18nT('feat_copilot.tabSimple')], ['log', i18nT('residual.tabLog')]] as const).map(([key, label]) => (
           <button
             key={key}
             type="button"
@@ -877,13 +985,23 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
           </button>
         ))}
         <span className="ml-auto text-caption text-on-surface-variant/60">
-          点左侧任一条，右侧看参数 / 结果 / Schema / 计时
-        </span>
+          {i18nT('feat_copilot.k_1a4d58ee')} </span>
       </div>
 
       {view === 'log' ? (
         <div className="min-h-[420px] flex-1 overflow-auto" data-testid="trace-log-view">
           <LogPanel />
+        </div>
+      ) : view === 'simple' ? (
+        <div className="min-h-[320px] flex-1 overflow-auto" data-testid="trace-simple-view">
+          <ApprovalRows events={events} taskId={effectiveTaskId} />
+          <TaskQuestionCard taskId={effectiveTaskId} events={events} />
+          <CopilotSimpleRunView
+            events={events}
+            calls={allCalls}
+            onOpenStage={onOpenStage}
+            onInspectEvent={onInspectSeq}
+          />
         </div>
       ) : (
         <div
@@ -901,14 +1019,12 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
               className="border-b border-outline-variant/20 bg-surface-container/40 px-3 py-1 text-label-sm text-on-surface"
               data-testid="real-progress-heading"
             >
-              真实进展（来自事件）
-              <span className="ml-2 text-caption text-on-surface-variant/70">
-                上方 Plan 只是初始假设，不追踪进度
-              </span>
+              {i18nT('feat_copilot.k_f3544f8d')} <span className="ml-2 text-caption text-on-surface-variant/70">
+                {i18nT('feat_copilot.k_67df1c2f')} </span>
             </p>
-            <StageRows events={events} />
+            <StageRows events={events} onOpenStage={onOpenStage} />
             <ModelTurnRows events={events} />
-            <ToolCallRows events={events} />
+            <ToolCallRows calls={allCalls} onInspectSeq={onInspectSeq} />
             <ApprovalRows events={events} taskId={effectiveTaskId} />
             <DegradationRows events={events} />
 
@@ -921,7 +1037,7 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
             {/* PRD modern-agent-review M3：事件流只有采样，全量轨迹单独读盘上的 transcript */}
             <TaskToolTrace taskId={effectiveTaskId} active={!terminal} />
 
-            <div className="min-h-0 flex-1 overflow-auto px-1 py-1">
+            <div className="px-1 py-1">
               <EventFeed
                 events={events}
                 hasEarlierEvents={hasEarlierEvents}

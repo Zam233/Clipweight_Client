@@ -9,6 +9,7 @@
  * （契约声明的组件/动作必须 ⊆ 前端能渲染的），**不再当校验规则**。
  */
 import { asText } from '@/lib/render';
+import { t as i18nT } from '@/i18n';
 import type { DisplaySpecContract } from './contractSource';
 import {
   GENUI_ACTION_KINDS,
@@ -111,7 +112,7 @@ interface CleanContext {
 
 function clip(text: string, rules: Rules, limit?: number): string {
   const cap = limit ?? rules.maxTextChars;
-  return text.length <= cap ? text : `${text.slice(0, cap)}…（已截断）`;
+  return text.length <= cap ? text : i18nT('feat_genui.k_391ecf97', { v0: text.slice(0, cap) });
 }
 
 function stripForbidden(node: Record<string, unknown>): void {
@@ -155,7 +156,7 @@ function cleanAction(raw: unknown, rules: Rules, problems: string[]): GenUIActio
   if (!isPlainObject(raw)) return undefined;
   const kind = asText(raw.type).trim().toLowerCase();
   if (!rules.actions.has(kind)) {
-    problems.push(`动作类型不在白名单：${kind || '空'}`);
+    problems.push(i18nT('residual.genuiActionNotAllowed', { v0: kind || i18nT('feat_genui.k_82ca4a6b') }));
     return undefined;
   }
   const action: GenUIAction = { type: kind as GenUIActionKind };
@@ -168,14 +169,14 @@ function cleanAction(raw: unknown, rules: Rules, problems: string[]): GenUIActio
   if (kind === 'select') {
     const options = cleanSelectOptions(payload, rules);
     if (options.length === 0) {
-      problems.push('select 没有可用的 payload.options，动作已丢弃');
+      problems.push(i18nT('feat_genui.k_f182236a'));
       return undefined;
     }
     action.payload = { options };
   }
   try {
     if (JSON.stringify(action).length > rules.maxActionPayloadChars) {
-      problems.push('动作载荷超长，已丢弃');
+      problems.push(i18nT('feat_genui.k_8b76f33c'));
       return { type: action.type };
     }
   } catch {
@@ -186,16 +187,16 @@ function cleanAction(raw: unknown, rules: Rules, problems: string[]): GenUIActio
 
 function cleanStringList(raw: unknown, problems: string[], field: string, rules: Rules): string[] {
   if (!Array.isArray(raw)) {
-    if (raw !== undefined && raw !== null) problems.push(`${field} 不是数组，已忽略`);
+    if (raw !== undefined && raw !== null) problems.push(i18nT('feat_genui.k_238649b2', { v0: field }));
     return [];
   }
-  if (raw.length > rules.maxArrayItems) problems.push(`${field} 超过 ${rules.maxArrayItems} 项，已截断`);
+  if (raw.length > rules.maxArrayItems) problems.push(i18nT('feat_genui.k_f8ca6f90', { v0: field, v1: rules.maxArrayItems }));
   return raw.slice(0, rules.maxArrayItems).map((x) => clip(asText(x), rules)).filter(Boolean);
 }
 
 function cleanListItems(raw: unknown, problems: string[], rules: Rules): Array<string | { title: string; desc: string }> {
   if (!Array.isArray(raw)) {
-    problems.push('list.items 不是数组，已忽略');
+    problems.push(i18nT('feat_genui.k_39c5b2f9'));
     return [];
   }
   const out: Array<string | { title: string; desc: string }> = [];
@@ -208,7 +209,7 @@ function cleanListItems(raw: unknown, problems: string[], rules: Rules): Array<s
       const desc = clip(asText(item.desc || item.description), rules);
       if (title || desc) out.push({ title, desc });
     } else {
-      problems.push('list 条目既不是字符串也不是对象，已丢弃');
+      problems.push(i18nT('feat_genui.k_b0aa2be5'));
     }
   }
   return out;
@@ -217,18 +218,18 @@ function cleanListItems(raw: unknown, problems: string[], rules: Rules): Array<s
 function cleanTable(raw: Record<string, unknown>, problems: string[], rules: Rules): GenUINode {
   const columns = cleanStringList(raw.columns, problems, 'table.columns', rules).slice(0, rules.maxTableCols);
   if (Array.isArray(raw.columns) && raw.columns.length > rules.maxTableCols) {
-    problems.push(`table 列数超过 ${rules.maxTableCols}，已截断`);
+    problems.push(i18nT('feat_genui.k_cb497f30', { v0: rules.maxTableCols }));
   }
   const rows: string[][] = [];
   if (Array.isArray(raw.rows)) {
-    if (raw.rows.length > rules.maxArrayItems) problems.push(`table 行数超过 ${rules.maxArrayItems}，已截断`);
+    if (raw.rows.length > rules.maxArrayItems) problems.push(i18nT('feat_genui.k_8e9ce122', { v0: rules.maxArrayItems }));
     for (const row of raw.rows.slice(0, rules.maxArrayItems)) {
       if (!Array.isArray(row)) continue;
       const cells = row.slice(0, columns.length || rules.maxTableCols).map((c) => clip(asText(c), rules, 500));
       if (cells.length) rows.push(cells);
     }
   } else {
-    problems.push('table.rows 不是数组，已忽略');
+    problems.push(i18nT('feat_genui.k_ad8ee82e'));
   }
   return { type: 'table', columns, rows };
 }
@@ -236,7 +237,7 @@ function cleanTable(raw: Record<string, unknown>, problems: string[], rules: Rul
 function cleanSteps(raw: Record<string, unknown>, problems: string[], rules: Rules): GenUINode {
   const steps: Array<{ title: string; desc?: string }> = [];
   if (!Array.isArray(raw.steps)) {
-    problems.push('steps.steps 不是数组，已忽略');
+    problems.push(i18nT('feat_genui.k_f0eeed3a'));
   } else {
     for (const item of raw.steps.slice(0, rules.maxArrayItems)) {
       if (typeof item === 'string' && item.trim()) steps.push({ title: clip(item, rules) });
@@ -257,23 +258,23 @@ function cleanSteps(raw: Record<string, unknown>, problems: string[], rules: Rul
 function cleanNode(raw: unknown, depth: number, ctx: CleanContext): GenUINode | null {
   const { rules, problems } = ctx;
   if (depth > rules.maxDepth) {
-    problems.push(`嵌套超过 ${rules.maxDepth} 层，以下节点已丢弃`);
+    problems.push(i18nT('feat_genui.k_e0878cd1', { v0: rules.maxDepth }));
     return null;
   }
   if (!isPlainObject(raw)) {
-    problems.push('节点不是对象，已丢弃');
+    problems.push(i18nT('feat_genui.k_cb1772c6'));
     return null;
   }
   stripForbidden(raw);
   const kind = asText(raw.type).trim().toLowerCase();
   if (!rules.components.has(kind)) {
-    problems.push(`契约未声明的组件已降级为占位：${kind || '空'}`);
-    return { type: 'text', content: `（暂不支持的组件：${kind || '空'}）`, size: 'muted' };
+    problems.push(i18nT('residual.genuiUndeclaredComponent', { v0: kind || i18nT('feat_genui.k_82ca4a6b') }));
+    return { type: 'text', content: i18nT('residual.genuiUnsupportedComponent', { v0: kind || i18nT('feat_genui.k_82ca4a6b') }), size: 'muted' };
   }
   if (!IMPLEMENTED_COMPONENTS.has(kind)) {
     // 契约声明了、但前端这一版还没有渲染器（A4 的硬边界：新原语必须发前端版本）
-    problems.push(`契约声明了前端未实现的组件，已降级为占位：${kind}`);
-    return { type: 'text', content: `（前端暂不支持的组件：${kind}）`, size: 'muted' };
+    problems.push(i18nT('feat_genui.k_6148eade', { v0: kind }));
+    return { type: 'text', content: i18nT('feat_genui.k_722542a0', { v0: kind }), size: 'muted' };
   }
   ctx.counter.value += 1;
   if (ctx.counter.value > rules.maxNodes) return null;
@@ -408,25 +409,25 @@ export interface ValidateResult {
   problems: string[];
 }
 
-export const NO_CONTRACT_PROBLEM = '无可用的 display_spec 契约（插件未安装或被禁用）';
+export const NO_CONTRACT_PROBLEM = i18nT('residual.noContractProblem');
 
 /**
  * 按契约校验并清洗 spec。**没有契约就不渲染**（`spec: null`）——
  * 能力在插件里，插件不在就没有规则可依，猜一套白名单只会造成"契约漂移"。
  */
 export function validateGenUISpec(raw: unknown, contract?: DisplaySpecContract | null): ValidateResult {
-  if (!contract) return { spec: null, problems: [NO_CONTRACT_PROBLEM] };
+  if (!contract) return { spec: null, problems: [i18nT('residual.noContractProblem')] };
   const rules = rulesFromContract(contract);
   const problems: string[] = [];
   if (raw === null || raw === undefined || raw === '' || raw === false) return { spec: null, problems };
-  if (!isPlainObject(raw)) return { spec: null, problems: ['spec 顶层不是对象'] };
+  if (!isPlainObject(raw)) return { spec: null, problems: [i18nT('feat_genui.k_b6e065cb')] };
   if (!Array.isArray(raw.items) || raw.items.length === 0) {
-    return { spec: null, problems: ['spec.items 缺失或为空'] };
+    return { spec: null, problems: [i18nT('feat_genui.k_eea94ee0')] };
   }
   const versionRaw = raw.version ?? rules.version;
   const version = Number(versionRaw);
   if (!Number.isFinite(version) || version !== rules.version) {
-    return { spec: null, problems: [`不支持的 spec 版本：${String(versionRaw)}`] };
+    return { spec: null, problems: [i18nT('feat_genui.k_aee639a9', { v0: String(versionRaw) })] };
   }
 
   const ctx: CleanContext = { problems, rules, counter: { value: 0 } };
@@ -436,7 +437,7 @@ export function validateGenUISpec(raw: unknown, contract?: DisplaySpecContract |
     if (cleaned) items.push(cleaned);
   }
   if (items.length === 0) {
-    return { spec: null, problems: [...problems, '清洗后没有任何可用节点'] };
+    return { spec: null, problems: [...problems, i18nT('feat_genui.k_30a696e5')] };
   }
   // `GenUISpec.version` 是字面量 `1`（前端只认这一版）；契约版本不匹配已在上面拒绝。
   const spec: GenUISpec = { version: GENUI_VERSION, items };
@@ -447,10 +448,10 @@ export function validateGenUISpec(raw: unknown, contract?: DisplaySpecContract |
   // 体量检查放在**清洗之后**：后端丢的东西前端不该照渲（字符数近似字节，与后端同口径）
   try {
     if (JSON.stringify(spec).length > rules.maxSpecBytes) {
-      return { spec: null, problems: [...problems, `spec 超过 ${rules.maxSpecBytes} 字符，整块丢弃`] };
+      return { spec: null, problems: [...problems, i18nT('feat_genui.k_0d960da9', { v0: rules.maxSpecBytes })] };
     }
   } catch {
-    return { spec: null, problems: [...problems, 'spec 无法序列化（含非 JSON 值）'] };
+    return { spec: null, problems: [...problems, i18nT('feat_genui.k_8a1009e1')] };
   }
   return { spec, problems };
 }

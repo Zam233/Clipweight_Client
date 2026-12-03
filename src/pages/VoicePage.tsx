@@ -1,5 +1,8 @@
-import { memo, useEffect, useState, useRef, useCallback } from 'react';
+import { memo, useContext, useEffect, useState, useRef, useCallback } from 'react';
+import { t as i18nT } from '@/i18n';
 import { useNavigate } from '@tanstack/react-router';
+import { useTranslation } from 'react-i18next';
+import { InsideAppShellContext } from '@/layouts/AppShellLayout';
 import { useVoiceStore } from '@/stores/voiceStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { voiceApi } from '@/services/api';
@@ -68,7 +71,9 @@ const ACCEPTED_TYPES = ['.wav', '.mp3', '.m4a', '.flac', '.ogg'];
 const MAX_SIZE = 10 * 1024 * 1024;
 
 export function VoicePage({ embedded = false, onSelect }: { embedded?: boolean; onSelect?: (v: VoiceRecord) => void } = {}) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
+  const insideAppShell = useContext(InsideAppShellContext);
   const voices = useVoiceStore((s) => s.voices);
   const loading = useVoiceStore((s) => s.loading);
   const error = useVoiceStore((s) => s.error);
@@ -105,33 +110,32 @@ export function VoicePage({ embedded = false, onSelect }: { embedded?: boolean; 
       {embedded ? (
         <div className="flex items-center justify-between px-5 py-3 border-b border-outline-variant/25 shrink-0">
           <div>
-            <h2 className="text-title-sm font-bold text-on-surface">音色库</h2>
-            <p className="text-caption text-on-surface-variant">选择或克隆配音音色</p>
+            <h2 className="text-title-sm font-bold text-on-surface">{t('voice.title')}</h2>
+            <p className="text-caption text-on-surface-variant">{t('voice.embeddedDesc')}</p>
           </div>
           <Button size="sm" onClick={() => setCloneOpen(true)}>
-            <Plus className="w-3.5 h-3.5" /> 克隆新音色
+            <Plus className="w-3.5 h-3.5" /> {t('voice.cloneNew')}
           </Button>
         </div>
       ) : (
-        <div className="relative border-b border-outline-variant/25 overflow-hidden">
-          <div className="absolute inset-0 opacity-[0.06]" style={{
-            backgroundImage: 'radial-gradient(circle at 20% 30%, #4F8CFF 0%, transparent 50%), radial-gradient(circle at 85% 70%, #A855F7 0%, transparent 50%)',
-          }} />
-          <div className="relative max-w-[1100px] mx-auto px-8 py-8">
-            <button onClick={() => navigate({ to: '/' })}
-              className="text-label-sm text-on-surface-variant hover:text-primary transition-colors mb-4 cursor-pointer">
-              ← 返回工作台
-            </button>
+        <div className="relative border-b border-outline-variant/20 overflow-hidden">
+          <div className="relative max-w-[1160px] mx-auto px-6 lg:px-8 py-7">
+            {!insideAppShell && (
+              <button onClick={() => navigate({ to: '/' })}
+                className="text-label-sm text-on-surface-variant hover:text-primary transition-colors mb-4 cursor-pointer">
+                ← {t('common.backWorkspace')}
+              </button>
+            )}
             <div className="flex items-end justify-between flex-wrap gap-4">
               <div>
-                <p className="font-mono text-label-sm tracking-[0.3em] text-primary uppercase mb-1.5">Voice Clone</p>
-                <h1 className="font-display text-[34px] font-bold text-on-surface leading-tight">音色库</h1>
-                <p className="text-body text-on-surface-variant mt-1.5 max-w-[520px]">
-                  上传人声样本克隆专属音色，用于视频配音与语音合成。
+                <p className="font-mono text-label-sm tracking-[0.22em] text-primary uppercase mb-1">{t('voice.kicker')}</p>
+                <h1 className="font-display text-headline font-bold text-on-surface tracking-tight">{t('voice.title')}</h1>
+                <p className="text-body-sm text-on-surface-variant mt-1 max-w-[520px]">
+                  {t('voice.desc')}
                 </p>
               </div>
               <Button onClick={() => setCloneOpen(true)}>
-                <Plus className="w-4 h-4" /> 克隆新音色
+                <Plus className="w-4 h-4" /> {t('voice.cloneNew')}
               </Button>
             </div>
           </div>
@@ -166,8 +170,8 @@ export function VoicePage({ embedded = false, onSelect }: { embedded?: boolean; 
               <span className="w-12 h-12 rounded-cw-full border border-current flex items-center justify-center group-hover:scale-110 transition-transform">
                 <Mic className="w-5 h-5" />
               </span>
-              <span className="text-body-sm font-medium">克隆新音色</span>
-              <span className="text-caption opacity-70">上传 5-60 秒纯人声</span>
+              <span className="text-body-sm font-medium">{i18nT('voice.cloneNew')}</span>
+              <span className="text-caption opacity-70">{i18nT('voice.k_d42391bb')}</span>
             </button>
           </div>
         )}
@@ -179,10 +183,11 @@ export function VoicePage({ embedded = false, onSelect }: { embedded?: boolean; 
 }
 
 const VoiceCard = memo(function VoiceCard({ voice, onDelete, onSelect }: { voice: VoiceRecord; onDelete: () => void; onSelect?: (v: VoiceRecord) => void }) {
+  useTranslation();
   // 展示元数据按 provider id 查表（插件 provider 用 id 兜底）—— P4
   const presentation = PROVIDER_PRESENTATION[voice.provider] ?? FALLBACK_PRESENTATION;
   const provider = { id: voice.provider, label: presentation.label || voice.provider, color: presentation.color };
-  const [previewText, setPreviewText] = useState('你好，这是一段测试语音。');
+  const [previewText, setPreviewText] = useState(i18nT('voice.k_4f08dbde'));
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [synthesizing, setSynthesizing] = useState(false);
   const [synthError, setSynthError] = useState<string | null>(null);
@@ -199,7 +204,7 @@ const VoiceCard = memo(function VoiceCard({ voice, onDelete, onSelect }: { voice
     } catch (e: unknown) {
       const detail =
         (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
-        (e instanceof Error ? e.message : '合成失败');
+        (e instanceof Error ? e.message : i18nT('voice.k_3be03f53'));
       setSynthError(detail);
     } finally {
       setSynthesizing(false);
@@ -226,12 +231,10 @@ const VoiceCard = memo(function VoiceCard({ voice, onDelete, onSelect }: { voice
           <div className="flex items-center gap-1">
             <button onClick={onDelete}
               className="px-2 py-1 rounded-cw-xs bg-error text-on-error text-caption font-medium cursor-pointer hover:bg-error/90">
-              确认
-            </button>
+              {i18nT('common.confirm')} </button>
             <button onClick={() => setConfirmDelete(false)}
               className="px-2 py-1 rounded-cw-xs text-caption text-on-surface-variant cursor-pointer hover:text-on-surface">
-              取消
-            </button>
+              {i18nT('common.cancel')} </button>
           </div>
         ) : (
           <button onClick={() => setConfirmDelete(true)}
@@ -253,7 +256,7 @@ const VoiceCard = memo(function VoiceCard({ voice, onDelete, onSelect }: { voice
           <input
             value={previewText}
             onChange={(e) => setPreviewText(e.target.value)}
-            placeholder="输入试听文本…"
+            placeholder={i18nT('voice.k_6ec48885')}
             className="flex-1 bg-surface rounded-cw-xs px-2.5 py-1.5 text-label-sm text-on-surface
               outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/50"
           />
@@ -267,8 +270,7 @@ const VoiceCard = memo(function VoiceCard({ voice, onDelete, onSelect }: { voice
 
       {onSelect ? (
         <Button size="sm" onClick={() => onSelect(voice)} className="w-full">
-          <Check className="w-3.5 h-3.5" /> 选择此音色
-        </Button>
+          <Check className="w-3.5 h-3.5" /> {i18nT('voice.k_3df58db7')} </Button>
       ) : (
         // P1-26: 独立 /voice 页没有「选择」入口——提供设为默认音色（写入
         // projectStore 并持久化，首页「配音驱动」启动时消费）
@@ -286,14 +288,14 @@ const VoiceCard = memo(function VoiceCard({ voice, onDelete, onSelect }: { voice
           }}
           className="w-full"
         >
-          <Check className="w-3.5 h-3.5" /> 设为默认音色
-        </Button>
+          <Check className="w-3.5 h-3.5" /> {i18nT('voice.k_8cfc6a26')} </Button>
       )}
     </div>
   );
 });
 
 function CloneDialog({ onClose }: { onClose: () => void }) {
+  useTranslation();
   const cloneStep = useVoiceStore((s) => s.cloneStep);
   const error = useVoiceStore((s) => s.error);
   const cloneVoice = useVoiceStore((s) => s.cloneVoice);
@@ -324,11 +326,11 @@ function CloneDialog({ onClose }: { onClose: () => void }) {
   const validateFile = useCallback((f: File): boolean => {
     const ext = '.' + (f.name.split('.').pop()?.toLowerCase() ?? '');
     if (!ACCEPTED_TYPES.includes(ext)) {
-      setFileError(`不支持的格式，请上传 ${ACCEPTED_TYPES.join(' / ')} 文件`);
+      setFileError(i18nT('voice.k_740da11c', { v0: ACCEPTED_TYPES.join(' / ') }));
       return false;
     }
     if (f.size > MAX_SIZE) {
-      setFileError('文件过大，请上传 10MB 以内的音频');
+      setFileError(i18nT('voice.k_b78bb719'));
       return false;
     }
     setFileError(null);
@@ -351,7 +353,7 @@ function CloneDialog({ onClose }: { onClose: () => void }) {
     if (!file || !name.trim()) return;
     // PL-09：没有可用 provider 时不发请求，给可读提示（旧实现会带硬编码厂商名发出）
     if (!provider) {
-      useVoiceStore.setState({ error: '暂无可用 TTS provider，请在设置里配置后再试' });
+      useVoiceStore.setState({ error: i18nT('voice.k_8d39d788') });
       return;
     }
     const ok = await cloneVoice(file, name.trim(), provider);
@@ -368,7 +370,7 @@ function CloneDialog({ onClose }: { onClose: () => void }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-title-sm font-semibold text-on-surface">克隆新音色</h2>
+          <h2 className="text-title-sm font-semibold text-on-surface">{i18nT('voice.cloneNew')}</h2>
           <button onClick={onClose} disabled={busy}
             className="p-1 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
             <X className="w-4 h-4" />
@@ -393,31 +395,30 @@ function CloneDialog({ onClose }: { onClose: () => void }) {
           ) : (
             <>
               <Upload className="w-6 h-6 text-on-surface-variant" />
-              <span className="text-body-sm text-on-surface-variant">拖拽或点击选择音频文件</span>
-              <span className="text-caption text-on-surface-variant/60">5-60 秒纯人声，无背景音乐</span>
+              <span className="text-body-sm text-on-surface-variant">{i18nT('voice.k_b579e3ca')}</span>
+              <span className="text-caption text-on-surface-variant/60">{i18nT('voice.k_4e2bdfa4')}</span>
             </>
           )}
         </div>
         {fileError && <p className="text-caption text-error">{fileError}</p>}
 
         <div>
-          <label className="block text-label text-on-surface-variant mb-1.5">音色名称</label>
+          <label className="block text-label text-on-surface-variant mb-1.5">{i18nT('voice.k_ba037516')}</label>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="例如：我的音色"
+            placeholder={i18nT('voice.k_ed13e12a')}
             className="w-full bg-surface rounded-cw-xs px-3 py-2 text-body-sm text-on-surface
               outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/50"
           />
         </div>
 
         <div>
-          <label className="block text-label text-on-surface-variant mb-1.5">提供者</label>
+          <label className="block text-label text-on-surface-variant mb-1.5">{i18nT('voice.k_6d13e4a0')}</label>
           <div className="flex gap-2">
             {providers.length === 0 && (
               <p className="text-caption text-on-surface-variant/70">
-                未获取到可用的 TTS provider（后端离线或未配置），请先在「设置 → 模型服务」配置后再试。
-              </p>
+                {i18nT('voice.k_9ad9f5de')} </p>
             )}
             {providers.map((p) => (
               <button
@@ -439,15 +440,14 @@ function CloneDialog({ onClose }: { onClose: () => void }) {
             return (
               <p className="text-caption text-on-surface-variant mt-1.5">
                 {selected.needsUploader
-                  ? '需要公网 URL，后端自动处理上传'
-                  : '直接按文本合成，无需上传参考音频'}
+                  ? i18nT('voice.k_1a9ceff2')
+                  : i18nT('voice.k_246e07bf')}
               </p>
             );
           })()}
           {/* C2：说明与「模型提供商 → 语音 TTS」角色绑定的关系 */}
           <p className="text-caption text-on-surface-variant/70 mt-1">
-            若已在「设置 → 模型提供商 → 语音 TTS」绑定源，源的凭据（密钥/代理/超时）优先于此处选择。
-          </p>
+            {i18nT('voice.k_efb7f72f')} </p>
         </div>
 
         {error && cloneStep === 'error' && (
@@ -458,17 +458,16 @@ function CloneDialog({ onClose }: { onClose: () => void }) {
         )}
 
         <div className="flex gap-2 pt-1">
-          <Button variant="outline" onClick={onClose} className="flex-1" disabled={busy}>取消</Button>
+          <Button variant="outline" onClick={onClose} className="flex-1" disabled={busy}>{i18nT('common.cancel')}</Button>
           <Button onClick={submit} disabled={!file || !name.trim() || busy} className="flex-1">
             {busy ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                {cloneStep === 'uploading' ? '上传中…' : '克隆中…'}
+                {cloneStep === 'uploading' ? i18nT('create.uploading') : i18nT('voice.k_4699ebd9')}
               </>
             ) : (
               <>
-                <Mic className="w-4 h-4" /> 开始克隆
-              </>
+                <Mic className="w-4 h-4" /> {i18nT('voice.k_38554c05')} </>
             )}
           </Button>
         </div>

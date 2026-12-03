@@ -1,3 +1,4 @@
+import { t as i18nT } from '@/i18n';
 /**
  * 预览画布变换手柄（O-变换手柄）——纯几何/数学，便于单测。
  *
@@ -120,9 +121,8 @@ export function transformHandleLayout(frame: HandleFrameRect, tf: Transform2D): 
     { anchor: 'w', x: mid(corners[3], corners[0])[0], y: mid(corners[3], corners[0])[1] },
   ];
 
-  // 旋转手柄：从上边中点沿"元素向上方向"外移（随旋转一起动）
-  const topMid = mid(corners[0], corners[1]);
-  const [rx, ry] = rotatePoint(topMid[0], topMid[1] - ROTATE_OFFSET, rect.cx, rect.cy, rad);
+  // 旋转手柄：从“未旋转顶边中点上方 ROTATE_OFFSET”绕元素中心旋转一次（避免二次旋转漂移）
+  const [rx, ry] = rotatePoint(rect.cx, rect.top - ROTATE_OFFSET, rect.cx, rect.cy, rad);
   handles.push({ anchor: 'rotate', x: rx, y: ry });
 
   return {
@@ -144,6 +144,23 @@ export function hitTestTransform(
     if (dist <= HANDLE_HIT_RADIUS) {
       return { kind: handle.anchor === 'rotate' ? 'rotate' : 'resize', anchor: handle.anchor };
     }
+  }
+  // 基于旋转后的四角多边形做本体命中（投影到相邻两条边基向量），避免旋转后轴对齐框失准
+  const [nw, ne, , sw] = layout.corners;
+  const e1x = ne[0] - nw[0];
+  const e1y = ne[1] - nw[1];
+  const e2x = sw[0] - nw[0];
+  const e2y = sw[1] - nw[1];
+  const w = Math.hypot(e1x, e1y);
+  const h = Math.hypot(e2x, e2y);
+  if (w > 1e-6 && h > 1e-6) {
+    const dpx = px - nw[0];
+    const dpy = py - nw[1];
+    const projU = (dpx * e1x + dpy * e1y) / w;
+    const projV = (dpx * e2x + dpy * e2y) / h;
+    const inside = projU >= -HANDLE_RADIUS && projU <= w + HANDLE_RADIUS
+      && projV >= -HANDLE_RADIUS && projV <= h + HANDLE_RADIUS;
+    return inside ? { kind: 'move', anchor: null } : null;
   }
   const inside = px >= layout.rect.left - HANDLE_RADIUS && px <= layout.rect.left + layout.rect.width + HANDLE_RADIUS
     && py >= layout.rect.top - HANDLE_RADIUS && py <= layout.rect.top + layout.rect.height + HANDLE_RADIUS;
@@ -227,21 +244,27 @@ export function snapTransform(
   const xTol = threshold / frame.fw;
   const yTol = threshold / frame.fh;
   const xCandidates: Array<{ value: number; label: string; guide: number }> = [
-    { value: 0, label: '画面中心', guide: frame.fx + frame.fw / 2 },
-    { value: (scale - 1) / 2, label: '左边缘', guide: frame.fx },
-    { value: (1 - scale) / 2, label: '右边缘', guide: frame.fx + frame.fw },
+    { value: 0, label: i18nT('feat_preview.k_af7770f2'), guide: frame.fx + frame.fw / 2 },
+    { value: (scale - 1) / 2, label: i18nT('feat_preview.k_921b3440'), guide: frame.fx },
+    { value: (1 - scale) / 2, label: i18nT('feat_preview.k_8c392b5a'), guide: frame.fx + frame.fw },
   ];
   if (options.thirds !== false) {
     xCandidates.push(
-      { value: -1 / 6, label: '左三分线', guide: frame.fx + frame.fw / 3 },
-      { value: 1 / 6, label: '右三分线', guide: frame.fx + (frame.fw * 2) / 3 },
+      { value: -1 / 6, label: i18nT('feat_preview.k_fd5657b9'), guide: frame.fx + frame.fw / 3 },
+      { value: 1 / 6, label: i18nT('feat_preview.k_1895ac81'), guide: frame.fx + (frame.fw * 2) / 3 },
     );
   }
   const yCandidates: Array<{ value: number; label: string; guide: number }> = [
-    { value: 0, label: '画面中心', guide: frame.fy + frame.fh / 2 },
-    { value: (scale - 1) / 2, label: '顶边', guide: frame.fy },
-    { value: (1 - scale) / 2, label: '底边', guide: frame.fy + frame.fh },
+    { value: 0, label: i18nT('feat_preview.k_af7770f2'), guide: frame.fy + frame.fh / 2 },
+    { value: (scale - 1) / 2, label: i18nT('feat_preview.k_23cab029'), guide: frame.fy },
+    { value: (1 - scale) / 2, label: i18nT('feat_preview.k_0024f648'), guide: frame.fy + frame.fh },
   ];
+  if (options.thirds !== false) {
+    yCandidates.push(
+      { value: -1 / 6, label: i18nT('feat_preview.k_fd5657b9'), guide: frame.fy + frame.fh / 3 },
+      { value: 1 / 6, label: i18nT('feat_preview.k_1895ac81'), guide: frame.fy + (frame.fh * 2) / 3 },
+    );
+  }
 
   let bestX: { value: number; label: string; guide: number; dist: number } | null = null;
   for (const candidate of xCandidates) {

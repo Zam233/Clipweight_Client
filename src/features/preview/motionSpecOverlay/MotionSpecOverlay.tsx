@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import type { RefObject } from 'react';
 import { useTimelineStore } from '@/stores/timelineStore';
 import { usePreviewStore } from '@/stores/previewStore';
@@ -19,11 +21,13 @@ function propsOfElement(el: Record<string, unknown>, local: number): Record<stri
 }
 
 export function MotionSpecOverlay({ wrapRef }: { wrapRef: RefObject<HTMLDivElement | null> }) {
+  useTranslation();
   const timeline = useTimelineStore((s) => s.timeline);
   const projectId = useProjectStore((s) => s.projectId);
   const enabled = isMotionSpec3DEnabled(projectId);
-  const t = usePreviewStore((s) => s.currentTimeSec);
   const playing = usePreviewStore((s) => s.isPlaying);
+  // WP-2.1：播放态由 Canvas 接管，禁止订阅 60Hz currentTimeSec
+  const t = usePreviewStore((s) => (s.isPlaying ? -1 : s.currentTimeSec));
   const zoom = usePreviewStore((s) => s.zoomLevel);
   const [frame, setFrame] = useState<FrameRect | null>(null);
   const requestOverlay = useOverlayStore((s) => s.requestOverlay);
@@ -121,7 +125,7 @@ export function MotionSpecOverlay({ wrapRef }: { wrapRef: RefObject<HTMLDivEleme
         background: 'rgba(14,16,26,.72)', color: '#9fd0ff', borderRadius: 4,
         padding: '2px 6px', fontSize: 11,
       }}>
-        CSS3D · {verdictForClip(active[0], 'css3d-pause').approx.length ? `近似 (${verdictForClip(active[0], 'css3d-pause').approx.join('/')})` : '精确'}
+        CSS3D · {verdictForClip(active[0], 'css3d-pause').approx.length ? i18nT('feat_preview.k_6e7e5f84', { v0: verdictForClip(active[0], 'css3d-pause').approx.join('/') }) : i18nT('feat_preview.k_be955bcc')}
       </div>
       <div style={{ position: 'absolute', left: 0, top: 0, width: timeline.width, height: timeline.height, transformOrigin: '0 0', transform: `scale(${u})` }}>
         {active.map((clip) => {

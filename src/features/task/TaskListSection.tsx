@@ -7,6 +7,8 @@
  */
 
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ListChecks } from 'lucide-react';
 
 import { Badge } from '@/components/ui';
@@ -27,6 +29,7 @@ function variantOf(status: string) {
 }
 
 export function TaskListSection() {
+  useTranslation();
   // /task/$taskId 页已删除（PRD §19.3）：点任务改为切到固定的「轨迹」标签。
   // 动态 task-run 标签会被 normalizeTabs 丢弃，必须先把该任务装进 store。
   const openInCopilot = (taskId: string) => {
@@ -53,15 +56,13 @@ export function TaskListSection() {
   }, []);
 
   return (
-    <section className="mb-6 max-w-[900px]" aria-label="任务列表">
+    <section className="mb-6 max-w-[900px]" aria-label={i18nT('feat_task.k_cfd7488c')}>
       <h2 className="flex items-center gap-1.5 text-title-sm font-medium text-on-surface mb-2">
-        <ListChecks className="w-4 h-4 text-primary" /> 最近任务（主 Agent）
-      </h2>
+        <ListChecks className="w-4 h-4 text-primary" /> {i18nT('feat_task.k_237b382f')} </h2>
       {error && <p className="text-caption text-error">{error}</p>}
       {items.length === 0 ? (
         <p className="text-caption text-on-surface-variant">
-          还没有任务记录。首页「一句话出片」可以发起一条。
-        </p>
+          {i18nT('feat_task.k_0cae5148')} </p>
       ) : (
         <ul className="space-y-1">
           {items.map((item) => (
@@ -74,7 +75,7 @@ export function TaskListSection() {
               >
                 <Badge variant={variantOf(item.status)}>{statusLabel(item.status)}</Badge>
                 <span className="text-on-surface truncate flex-1">{item.topic}</span>
-                <span className="text-on-surface-variant">{item.steps} 步</span>
+                <span className="text-on-surface-variant">{item.steps} {i18nT('feat_task.k_5274e916')}</span>
                 <span className="text-on-surface-variant font-mono">{item.id}</span>
               </button>
             </li>

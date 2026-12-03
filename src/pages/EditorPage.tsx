@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams, useBlocker } from '@tanstack/react-router';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
+import { useParams, useBlocker, useNavigate } from '@tanstack/react-router';
 import { reportCrash } from '@/lib/reportCrash';
 
 /** 给可选增强步骤加超时：卡住就放弃，绝不拖住编辑器 */
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = window.setTimeout(
-      () => reject(new Error(`${label} 超时 ${ms}ms（已跳过，不影响编辑器）`)),
+      () => reject(new Error(i18nT('editor.k_638e4101', { v0: label, v1: ms }))),
       ms,
     );
     p.then(
@@ -20,6 +22,7 @@ import { useTimelineStore } from '@/stores/timelineStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useAgentStore, clearRequirementsDraft, loadRequirementsDraft } from '@/stores/agentStore';
 import { useTaskStore } from '@/stores/taskStore';
+import { useSessionTimelineStore } from '@/stores/sessionTimelineStore';
 import { useHistoryStore } from '@/stores/historyStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { usePreviewStore } from '@/stores/previewStore';
@@ -32,9 +35,11 @@ import { projectApi, requirementsApi, taskApi, getApiClient } from '@/services/a
 import { mediaManager } from '@/services/media/mediaManager';
 import { useGlobalKeybindings } from '@/features/keyboard/useGlobalKeybindings';
 import { usePluginShortcuts } from '@/features/plugins/usePluginShortcuts';
-import { keybindingEngine } from '@/features/keyboard/KeybindingEngine';
+import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import { ShortcutCheatSheet } from '@/features/keyboard/ShortcutCheatSheet';
 import { useRequirementsAutoStart } from '@/features/agent/useRequirementsAutoStart';
+import { cancelSessionInFlight } from '@/features/agent/useRequirementsActions';
+import { useEditorAiRuntime } from './editor/useEditorAiRuntime';
 import { tabSync } from '@/services/tabSync';
 import { uid } from '@/lib/utils';
 import { createEmptyTimeline } from '@/types/timeline';
@@ -49,19 +54,16 @@ import {
  * (strict: no IndexedDB fallback). Auto-saves to backend on timeline change.
  */
 export function EditorPage() {
+  useTranslation();
   const { projectId } = useParams({ from: '/editor/$projectId' });
-  // P2-38: 供 agentStore 草稿归属校验读取当前项目 id
-  (globalThis as { __cw_getProjectId?: () => string }).__cw_getProjectId = () => projectId;
+  const navigate = useNavigate();
+  // WP-1.3: Headless AI 运行时（常驻保活 SSE 订阅与时间线增量同步）
+  useEditorAiRuntime();
   const { cheatSheetOpen, setCheatSheetOpen } = useGlobalKeybindings();
   // D-3j：插件贡献的快捷键（挂载注册/卸载注销）
   usePluginShortcuts();
-  // P2-19: 快捷键速查表打开时视为模态——单键快捷键不触发
-  useEffect(() => {
-    keybindingEngine.setModalOpen(cheatSheetOpen);
-    return () => {
-      if (cheatSheetOpen) keybindingEngine.setModalOpen(false);
-    };
-  }, [cheatSheetOpen]);
+  // P2-19 & WP-0.2: 快捷键速查表打开时使用引用计数守卫，避免初始 false 下溢 modalDepth
+  useModalKeybindingGuard(cheatSheetOpen);
   const dirtyRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const trackCount = useTimelineStore((s) => s.timeline.tracks.length);
@@ -109,8 +111,8 @@ export function EditorPage() {
         // 12s 后还没出来 → 把留痕送到后端，排障不用再问「你卡在哪」
         reportCrash({
           source: 'stuck',
-          message: `编辑器加载卡住 ${sec}s`,
-          extra: loadTraceRef.current.join(' > ') || '(无留痕：还没走过任何一步)',
+          message: i18nT('editor.k_90079244', { v0: sec }),
+          extra: loadTraceRef.current.join(' > ') || i18nT('editor.k_76b040a2'),
         });
       }
     }, 1000);
@@ -204,10 +206,13 @@ export function EditorPage() {
         // resetProject() first — it nulls projectId, which makes
         // autosave's `if (!st.projectId) return;` guard skip any
         // in-flight writes to the old project.
+        cancelSessionInFlight();
         useProjectStore.getState().resetProject();
         useTimelineStore.getState().resetTimeline();
         useAgentStore.getState().resetPipeline();
         useAgentStore.getState().resetRequirements();
+        useTaskStore.getState().reset();
+        useSessionTimelineStore.getState().reset();
         // 仅在从 HomePage 启动（有 pendingTopic）时清除旧 draft；
         // 如果是页面刷新/直接导航，保留 24h 会话草稿让用户继续工作
         if (pendingTopic) clearRequirementsDraft();
@@ -226,10 +231,10 @@ export function EditorPage() {
           project = await projectApi.load(projectId);
         } catch (loadErr) {
           console.warn('[EditorPage] Backend load failed, using local empty project:', loadErr);
-          toast('后端加载失败 — 已打开全新的本地空项目（原项目未被修改）', 'info');
+          toast(i18nT('editor.k_0999edf3'), 'info');
           // 批B：换新 id——旧实现沿用真实 projectId，自动保存会把本地空项目
           // PUT 回后端，覆盖/复活加载失败的项目
-          project = { id: `proj_local_${Date.now().toString(36)}`, name: '未命名项目', timeline: null };
+          project = { id: `proj_local_${Date.now().toString(36)}`, name: i18nT('create.k_060f1435'), timeline: null };
         }
         if (!alive) return;
         useProjectStore.getState().setProjectId(project.id);
@@ -351,7 +356,7 @@ export function EditorPage() {
               }
               if (Array.isArray(remote?.messages) && remote.messages.length > 0) {
                 ag.addRequirementsMessage({
-                  id: uid('m'), role: 'assistant', content: '已从后端同步会话',
+                  id: uid('m'), role: 'assistant', content: i18nT('editor.k_0c1aef18'),
                   timestamp: new Date().toISOString(),
                 });
                 // 用后端消息覆盖本地草稿（保留现有 store action 语义）
@@ -367,7 +372,7 @@ export function EditorPage() {
                 if (remote?.creative_brief && !hasBrief) {
                   restored.push({
                     id: uid('m'), role: 'assistant',
-                    content: '已恢复创意简报，请审阅后确认。',
+                    content: i18nT('editor.k_8cce9a34'),
                     timestamp: new Date().toISOString(),
                     creative_brief: remote.creative_brief,
                   });
@@ -375,7 +380,7 @@ export function EditorPage() {
                 if (remote?.production_plan && !hasPlan) {
                   restored.push({
                     id: uid('m'), role: 'assistant',
-                    content: '已恢复制作规划书，请审阅后确认并启动管线。',
+                    content: i18nT('editor.k_3f672c44'),
                     timestamp: new Date().toISOString(),
                     production_plan: remote.production_plan,
                   });
@@ -409,7 +414,7 @@ export function EditorPage() {
       } catch (err) {
         console.error('[EditorPage] Failed to initialize editor:', err);
         if (alive) {
-          setLoadError('编辑器初始化失败');
+          setLoadError(i18nT('editor.k_1e058d8a'));
           setLoading(false);
         }
       }
@@ -458,41 +463,21 @@ export function EditorPage() {
     }
   }, []);
 
-  // 动画逐段落盘：任务运行期轮询项目时间线，让「完成一个动画」立刻出现在动画轴。
-  // 后端 AnimationAgent 每完成一段就 ProjectManager.save 一次；这里只在轨道/片段数
-  // 变化时覆盖 store（运行期编辑器内容来自 Agent，用户此时不可编辑）。
-  useEffect(() => {
-    if (!projectId) return;
-    let stopped = false;
-    const sigOf = (tl: { tracks?: Array<{ clips?: unknown[] }> } | null | undefined) =>
-      (tl?.tracks || []).map((t) => (t.clips || []).length).join(',');
-    const tick = async () => {
-      const status = useAgentStore.getState().requirementsStatus;
-      if (status !== 'pipeline_running' && status !== 'planning') return;
-      try {
-        const remote = await projectApi.load(projectId) as {
-          timeline?: { tracks?: Array<{ clips?: unknown[] }> } | null;
-        };
-        if (stopped || !remote?.timeline) return;
-        const nextSig = sigOf(remote.timeline);
-        const curSig = sigOf(useTimelineStore.getState().timeline);
-        if (nextSig && nextSig !== curSig) {
-          useTimelineStore.getState().setTimeline(remote.timeline as never);
-        }
-      } catch { /* 轮询失败静默：任务结束后还有最终时间线落盘 */ }
-    };
-    const timer = window.setInterval(tick, 4000);
-    void tick();
-    return () => { stopped = true; window.clearInterval(timer); };
-  }, [projectId]);
-
   // Server-side auto-save (debounced) + O5 本地草稿（立即写，不等网络）
   const serverSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const unsub = useTimelineStore.subscribe((state, prev) => {
+      if (state.isDirty !== prev.isDirty) {
+        dirtyRef.current = state.isDirty;
+        if (!state.isDirty && serverSaveTimer.current) {
+          clearTimeout(serverSaveTimer.current);
+          serverSaveTimer.current = null;
+        }
+      }
       if (state.timeline === prev.timeline) return;
-      dirtyRef.current = true;
+      dirtyRef.current = state.isDirty;
+      if (!state.isDirty) return;
       const st = useProjectStore.getState();
       // O5：先把草稿写进 IndexedDB（本地、无网络、1 秒防抖），刷新/崩溃也不再丢改动；
       // 服务端自动保存仍走下面的 5 秒防抖 + 网络。
@@ -511,7 +496,7 @@ export function EditorPage() {
           draftRef.current = record;
           void getDraftRepository().putDraft(record).then((result) => {
             if (!result.ok && result.reason === 'quota') {
-              toast('本地草稿空间不足，已清理旧缓存；建议尽快手动保存', 'info');
+              toast(i18nT('editor.k_fa340d08'), 'info');
             }
           }).catch(() => {});
         }, 1000);
@@ -520,9 +505,10 @@ export function EditorPage() {
       if (!useSettingsStore.getState().autoSave) return;
       if (!st.projectId) return;
       if (serverSaveTimer.current) clearTimeout(serverSaveTimer.current);
+      const delayMs = Math.max(5, useSettingsStore.getState().autoSaveIntervalSec || 30) * 1000;
       serverSaveTimer.current = setTimeout(() => {
         doSave();
-      }, 5000);
+      }, delayMs);
     });
     return () => {
       unsub();
@@ -541,7 +527,7 @@ export function EditorPage() {
     useHistoryStore.getState().clear();
     dirtyRef.current = true;
     setDraftPrompt(null);
-    toast('已恢复本地草稿（服务端仍是旧版本，保存后会覆盖）', 'info');
+    toast(i18nT('editor.k_7faf5227'), 'info');
   }, [draftPrompt]);
 
   // O5：丢弃草稿（服务端版本为准）
@@ -564,96 +550,6 @@ export function EditorPage() {
     });
     return () => { unsub(); };
   }, []);
-
-  // 任务完成 → 重新加载项目时间线（E2E 2026-10-29）：
-  // 主 Agent 跑完会把成片时间线回写项目（后端 services/task_project_sync.py），
-  // 但编辑器不会自己重拉——刷新前用户看到的还是 0 轨，导出页按钮恒禁用。
-  const taskStatus = useTaskStore((s) => s.task?.status);
-  const taskId = useTaskStore((s) => s.task?.id);
-  const reloadedTaskRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (taskStatus !== 'done') return;
-    const pid = useProjectStore.getState().projectId;
-    if (!pid || !taskId) return;
-    if (reloadedTaskRef.current === taskId) return;
-    reloadedTaskRef.current = taskId;
-    void (async () => {
-      try {
-        const project = await projectApi.load(pid);
-        const tl = project?.timeline;
-        if (!tl || !Array.isArray(tl.tracks) || tl.tracks.length === 0) return;
-        useTimelineStore.getState().setTimeline(tl);
-        mediaManager.registerTimeline(tl);
-        toast('制作完成，成片时间线已载入编辑器', 'info');
-      } catch {
-        /* 拉取失败静默：用户可手动刷新 */
-      }
-    })();
-  }, [taskStatus, taskId]);
-
-  // 时间轴**实时**同步（用户 2026-10-31）：任务运行期间后端每派完一个阶段就把当前
-  // 时间线增量写回项目。这里两条路：① 收到任务事件 `artifact(kind=timeline)` 立刻刷
-  // （后端每写回一次就发一条，几乎零延迟）；② 4s 轮询兜底（事件流断线/漏帧也不会停）。
-  // 只有"轨道数/片段数变化"时才更新 store —— 否则会把用户正在拖动/调整的片段位置冲掉。
-  const reqStatus = useAgentStore((s) => s.requirementsStatus);
-  const taskEvents = useTaskStore((s) => s.events);
-  const lastSyncToastRef = useRef(0);
-  const clipCountOf = (tl: { tracks?: { clips?: unknown[] }[] } | null | undefined) =>
-    (tl?.tracks || []).reduce((n, tr) => n + ((tr?.clips || []).length), 0);
-
-  const syncTimelineFromProject = useCallback(async (pid: string) => {
-    const project = await projectApi.load(pid);
-    const tl = project?.timeline;
-    if (!tl || !Array.isArray(tl.tracks) || tl.tracks.length === 0) return;
-    const cur = useTimelineStore.getState().timeline;
-    const sameTracks = (tl.tracks || []).length === (cur?.tracks || []).length;
-    if (sameTracks && clipCountOf(tl) === clipCountOf(cur)) return;
-    useTimelineStore.getState().setTimeline(tl);
-    mediaManager.registerTimeline(tl);
-    // 防刷屏：两次提示至少间隔 1.5s（阶段回写可能很密）
-    const now = Date.now();
-    if (now - lastSyncToastRef.current > 1500) {
-      lastSyncToastRef.current = now;
-      toast(`时间轴已同步：${(tl.tracks || []).length} 轨 / ${clipCountOf(tl)} 片段`, 'info');
-    }
-  }, []);
-
-  // ① 事件驱动：后端每写回一次时间线就发一条 `artifact`（detail.kind = "timeline"）
-  const lastTimelineEventRef = useRef(0);
-  useEffect(() => {
-    const last = taskEvents[taskEvents.length - 1];
-    if (!last || last.type !== 'artifact') return;
-    const detail = (last.detail || {}) as Record<string, unknown>;
-    if (String(detail.kind || '') !== 'timeline') return;
-    if (lastTimelineEventRef.current === last.seq) return;
-    lastTimelineEventRef.current = last.seq;
-    const pid = useProjectStore.getState().projectId;
-    if (!pid) return;
-    void syncTimelineFromProject(pid).catch(() => { /* 下一轮轮询兜底 */ });
-  }, [taskEvents, syncTimelineFromProject]);
-
-  // ② 轮询兜底：任务在跑（或会话报 pipeline_running）时每 4s 拉一次
-  useEffect(() => {
-    const runningTask = Boolean(taskId)
-      && ['running', 'planning', 'waiting_user', 'paused'].includes(String(taskStatus));
-    const sessionRunning = String(reqStatus) === 'pipeline_running';
-    if (!runningTask && !sessionRunning) return;
-    const pid = useProjectStore.getState().projectId;
-    if (!pid) return;
-    let alive = true;
-    const tick = async () => {
-      if (!alive) return;
-      try {
-        await syncTimelineFromProject(pid);
-      } catch {
-        /* 后端忙/网络抖动：下一轮再来，不打扰用户 */
-      }
-    };
-    void tick();
-    const h = window.setInterval(() => void tick(), 4000);
-    return () => { alive = false; window.clearInterval(h); };
-  }, [taskId, taskStatus, reqStatus, syncTimelineFromProject]);
-
 
   // Manual save trigger via saveNonce
   const saveNonce = useProjectStore((s) => s.saveNonce);
@@ -694,7 +590,7 @@ export function EditorPage() {
     void (async () => {
       await doSave();
       const failed = useProjectStore.getState().saveError || dirtyRef.current;
-      if (failed && !window.confirm('当前有未保存的改动，确认仍要离开吗？')) {
+      if (failed && !window.confirm(i18nT('editor.k_3938d8f5'))) {
         blocker.reset();
         return;
       }
@@ -731,7 +627,7 @@ export function EditorPage() {
       // 本次修复不做改动，仅保留注释。
       if (decision.kind === 'metadata') {
         // P0-01：超限时不发 timeline（宁可不保存也不能写坏），只同步项目级字段
-        toast('项目较大，本次离开仅保存项目信息，时间线未保存。请回到编辑器手动保存（Ctrl+S）', 'info');
+        toast(i18nT('editor.k_ba80de65'), 'info');
       }
       const payload = JSON.stringify(decision.payload);
       try {
@@ -767,7 +663,7 @@ export function EditorPage() {
       // 本地有未保存修改时跳过覆盖，但明确告知冲突（轮 89：旧实现静默
       // last-writer-wins，用户不知道另一标签页保存过、本地修改会覆盖远端）
       if (dirtyRef.current) {
-        toast('另一标签页已保存此项目；本页有未保存修改，保存时将覆盖远端', 'error');
+        toast(i18nT('editor.k_673bf6c6'), 'error');
         return;
       }
       try {
@@ -775,7 +671,7 @@ export function EditorPage() {
         if (!project || !project.timeline) return;
         useTimelineStore.getState().setTimeline(project.timeline as ReturnType<typeof createEmptyTimeline>);
         mediaManager.registerTimeline(project.timeline as ReturnType<typeof createEmptyTimeline>);
-        toast('其他标签页已更新此项目，已同步时间线', 'info');
+        toast(i18nT('editor.k_f34146db'), 'info');
       } catch { /* 拉取失败静默，下次保存再同步 */ }
     });
     return () => { unsub(); unsubAttach(); };
@@ -788,27 +684,23 @@ export function EditorPage() {
       <div className="flex flex-col items-center justify-center h-screen bg-surface-dim text-on-surface-variant gap-3 px-6 text-center">
         <div className="flex items-center gap-3">
           <Loader2 className="w-5 h-5 animate-spin text-primary" />
-          <span className="text-body">加载项目中…</span>
+          <span className="text-body">{i18nT('editor.k_a3dcefbe')}</span>
         </div>
         {slowLoad && (
           <div className="max-w-[420px] space-y-2" data-testid="editor-load-slow">
             <p className="text-caption text-warning">
-              已经等了 {slowLoadSec}s。后端可能没启动（或刚重启还在加载插件，通常要 20–30 秒），
-              也可能是网络不通。
-            </p>
+              {i18nT('editor.k_c51b7a36')} {slowLoadSec}{i18nT('editor.k_b97bec2e')} </p>
             <div className="flex items-center justify-center gap-2">
               <button
                 onClick={() => window.location.reload()}
                 className="px-3 py-1.5 rounded-cw-sm bg-primary text-on-primary text-caption hover:bg-primary/90 cursor-pointer"
               >
-                重试
-              </button>
+                {i18nT('common.retry')} </button>
               <button
-                onClick={() => window.location.href = '/'}
+                onClick={() => navigate({ to: '/' })}
                 className="px-3 py-1.5 rounded-cw-sm border border-outline-variant/50 text-caption text-on-surface hover:bg-surface-container cursor-pointer"
               >
-                返回首页
-              </button>
+                {i18nT('common.backHome')} </button>
             </div>
           </div>
         )}
@@ -821,11 +713,10 @@ export function EditorPage() {
       <div className="flex flex-col items-center justify-center h-screen bg-surface-dim gap-4">
         <p className="text-error text-body">{loadError}</p>
         <button
-          onClick={() => window.location.href = '/'}
+          onClick={() => navigate({ to: '/' })}
           className="px-4 py-2 rounded-cw-md bg-primary text-on-primary text-body-sm hover:bg-primary/90 cursor-pointer"
         >
-          返回首页
-        </button>
+          {i18nT('common.backHome')} </button>
       </div>
     );
   }
@@ -837,24 +728,21 @@ export function EditorPage() {
       {draftPrompt && (
         <div
           data-testid="draft-restore-banner"
-          className="fixed left-1/2 -translate-x-1/2 bottom-6 z-50 flex items-center gap-3
+          className="fixed left-1/2 -translate-x-1/2 bottom-6 z-40 flex items-center gap-3
             rounded-cw-md border border-outline-variant/50 bg-surface-container-high px-4 py-2.5 shadow-2xl shadow-black/50"
         >
           <span className="text-body-sm text-on-surface">
-            发现未保存的本地草稿（{draftAge(draftPrompt.savedAt)}），比服务端版本新
-          </span>
+            {i18nT('editor.k_0cb82049')}{draftAge(draftPrompt.savedAt)}{i18nT('editor.k_f8312bef')} </span>
           <button
             onClick={restoreDraft}
             className="px-3 py-1 rounded-cw-sm bg-primary text-on-primary text-label-sm hover:bg-primary/90 cursor-pointer"
           >
-            恢复草稿
-          </button>
+            {i18nT('editor.k_95ba0714')} </button>
           <button
             onClick={discardDraft}
             className="px-3 py-1 rounded-cw-sm text-on-surface-variant text-label-sm hover:text-on-surface cursor-pointer"
           >
-            丢弃
-          </button>
+            {i18nT('editor.k_ea489946')} </button>
         </div>
       )}
       <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />

@@ -1,4 +1,6 @@
 import { memo, useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { personaApi } from '@/services/api';
 import { Button, Badge } from '@/components/ui';
@@ -12,34 +14,34 @@ import {
 /** Demo personas (offline fallback) — rich parameter data for visualization. */
 const DEMO_PERSONAS: Persona[] = [
   {
-    persona_id: 'zamu_knowledge', persona_name: '扎姆·知识区', version: '2.3.1',
+    persona_id: 'zamu_knowledge', get persona_name() { return i18nT('settingsPanels.k_30adc647'); }, version: '2.3.1',
     parameter: {
-      identity: { persona_id: 'zamu_knowledge', persona_name: '扎姆·知识区', version: '2.3.1', tone: 'critical', positioning: '批判型知识区 UP 主', knowledge_domains: ['数字文化', '科技哲学', '媒介批评'] },
+      identity: { persona_id: 'zamu_knowledge', get persona_name() { return i18nT('settingsPanels.k_30adc647'); }, version: '2.3.1', tone: 'critical', get positioning() { return i18nT('settingsPanels.k_32b2951e'); }, knowledge_domains: ['数字文化', '科技哲学', '媒介批评'] },
       language: { max_sentence_length: 22, sentence_variance_target: 0.7, academic_density: 0.65, slang_ratio: 0.2 },
       rhythm: { cut_density_tier: 'medium', base_shot_duration_sec: 8, pause_frequency: 0.4 },
-      visual: { color_palette: { primary: '#1a1a2e', accent: '#e94560' }, animation_style: '关键词标注', transition_weights: { hard_cut: 0.7, fade: 0.3 } },
+      visual: { color_palette: { primary: '#1a1a2e', accent: '#e94560' }, get animation_style() { return i18nT('settingsPanels.k_65b15b94'); }, transition_weights: { hard_cut: 0.7, fade: 0.3 } },
       audio: { loudness_target_lufs: -16, bgm_slots: ['环境铺垫'] },
       constraints: { max_duration_sec: 900, source_citation_required: true },
     },
   },
   {
-    persona_id: 'hexue_digital', persona_name: '何同学·数码', version: '1.8.0',
+    persona_id: 'hexue_digital', get persona_name() { return i18nT('settingsPanels.k_9934f0e0'); }, version: '1.8.0',
     parameter: {
-      identity: { persona_id: 'hexue_digital', persona_name: '何同学·数码', version: '1.8.0', tone: 'creative', positioning: '创意型数码博主', knowledge_domains: ['消费电子', '摄影摄像', '极客文化'] },
+      identity: { persona_id: 'hexue_digital', get persona_name() { return i18nT('settingsPanels.k_9934f0e0'); }, version: '1.8.0', tone: 'creative', get positioning() { return i18nT('settingsPanels.k_a6519fda'); }, knowledge_domains: ['消费电子', '摄影摄像', '极客文化'] },
       language: { max_sentence_length: 18, sentence_variance_target: 0.8, academic_density: 0.3, slang_ratio: 0.35 },
       rhythm: { cut_density_tier: 'high', base_shot_duration_sec: 4, pause_frequency: 0.25 },
-      visual: { color_palette: { primary: '#0f0f1a', accent: '#00d4ff' }, animation_style: '流畅转场', transition_weights: { dissolve: 0.6, slide: 0.4 } },
+      visual: { color_palette: { primary: '#0f0f1a', accent: '#00d4ff' }, get animation_style() { return i18nT('settingsPanels.k_c06116aa'); }, transition_weights: { dissolve: 0.6, slide: 0.4 } },
       audio: { loudness_target_lufs: -14, bgm_slots: ['情绪引导'] },
       constraints: { max_duration_sec: 720 },
     },
   },
   {
-    persona_id: 'vlog_daily', persona_name: '日常 Vlog 人格', version: '1.0.2',
+    persona_id: 'vlog_daily', get persona_name() { return i18nT('settingsPanels.k_498533b1'); }, version: '1.0.2',
     parameter: {
-      identity: { persona_id: 'vlog_daily', persona_name: '日常 Vlog 人格', version: '1.0.2', tone: 'warm_storyteller', positioning: '温暖叙事型 Vlogger', knowledge_domains: ['生活方式', '旅行', '美食'] },
+      identity: { persona_id: 'vlog_daily', get persona_name() { return i18nT('settingsPanels.k_498533b1'); }, version: '1.0.2', tone: 'warm_storyteller', get positioning() { return i18nT('settingsPanels.k_b52c09b5'); }, knowledge_domains: ['生活方式', '旅行', '美食'] },
       language: { max_sentence_length: 25, sentence_variance_target: 0.6, academic_density: 0.1, slang_ratio: 0.4 },
       rhythm: { cut_density_tier: 'low', base_shot_duration_sec: 10, pause_frequency: 0.5 },
-      visual: { color_palette: { primary: '#2d2418', accent: '#f59e0b' }, animation_style: '缓入缓出', transition_weights: { fade: 0.8 } },
+      visual: { color_palette: { primary: '#2d2418', accent: '#f59e0b' }, get animation_style() { return i18nT('settingsPanels.k_aea3e77f'); }, transition_weights: { fade: 0.8 } },
       audio: { loudness_target_lufs: -18, bgm_slots: ['情绪引导'] },
       constraints: { max_duration_sec: 600 },
     },
@@ -62,6 +64,7 @@ const TONE_COLORS: Record<string, string> = {
  * 为空时点击进入人格详情页（独立页语义）。
  */
 export function PersonaGalleryPanel({ onPick }: { onPick?: (personaId: string) => void } = {}) {
+  useTranslation();
   const navigate = useNavigate();
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [loading, setLoading] = useState(true);
@@ -103,7 +106,7 @@ export function PersonaGalleryPanel({ onPick }: { onPick?: (personaId: string) =
       await loadList();
     } catch {
       setImportInput(true);
-      setImportText('⚠ 导入失败：JSON 无效或后端不可达');
+      setImportText(i18nT('settingsPanels.k_c8faff3a'));
     }
   };
 
@@ -134,27 +137,23 @@ export function PersonaGalleryPanel({ onPick }: { onPick?: (personaId: string) =
       <div className="flex items-end justify-between flex-wrap gap-4">
         <div>
           <p className="font-mono text-label-sm tracking-[0.3em] text-primary uppercase mb-1.5">Persona System</p>
-          <h1 className="font-display text-[34px] font-bold text-on-surface leading-tight">创作人格库</h1>
+          <h1 className="font-display text-[34px] font-bold text-on-surface leading-tight">{i18nT('settingsPanels.k_8a8980ee')}</h1>
           <p className="text-body text-on-surface-variant mt-1.5 max-w-[520px]">
-            人格是可训练、可迁移的创作者数字分身——从语言措辞到剪辑节奏，Agent 按它出初稿。
-          </p>
+            {i18nT('settingsPanels.k_4023112f')} </p>
         </div>
         <div className="flex items-center gap-2.5">
           <Badge variant={dataMode === 'live' ? 'success' : 'default'}>
-            {dataMode === 'live' ? '实时数据' : '演示数据'}
+            {dataMode === 'live' ? i18nT('home.liveBadge') : i18nT('home.demoBadge')}
           </Badge>
           <Button variant="outline" onClick={() => setImportInput((v) => !v)}>
-            <Upload className="w-4 h-4" /> 导入
-          </Button>
+            <Upload className="w-4 h-4" /> {i18nT('settingsPanels.k_60e2bcad')} </Button>
           <Button variant="outline" onClick={() => {
             const id = `manual_${Date.now().toString(36)}`;
             navigate({ to: '/persona/$personaId', params: { personaId: id }, search: { create: '1' } as never });
           }}>
-            <SlidersHorizontal className="w-4 h-4" /> 手动创建
-          </Button>
+            <SlidersHorizontal className="w-4 h-4" /> {i18nT('settingsPanels.k_a597476d')} </Button>
           <Button onClick={() => navigate({ to: '/persona/forge' })}>
-            <Sparkles className="w-4 h-4" /> 新建人格
-          </Button>
+            <Sparkles className="w-4 h-4" /> {i18nT('create.personaCreate')} </Button>
         </div>
       </div>
 
@@ -164,12 +163,12 @@ export function PersonaGalleryPanel({ onPick }: { onPick?: (personaId: string) =
           <input
             value={importText}
             onChange={(e) => setImportText(e.target.value)}
-            placeholder="粘贴 Persona JSON（从导出获得）…"
+            placeholder={i18nT('settingsPanels.k_aa2fa667')}
             className="flex-1 bg-surface-container rounded-cw-sm px-3 py-2 text-label-sm font-mono text-on-surface
               outline-none border border-outline-variant/30 focus:border-primary"
           />
-          <Button size="sm" onClick={handleImport}>导入</Button>
-          <Button size="sm" variant="outline" onClick={() => setImportInput(false)}>取消</Button>
+          <Button size="sm" onClick={handleImport}>{i18nT('settingsPanels.k_60e2bcad')}</Button>
+          <Button size="sm" variant="outline" onClick={() => setImportInput(false)}>{i18nT('common.cancel')}</Button>
         </div>
       )}
 
@@ -190,13 +189,11 @@ export function PersonaGalleryPanel({ onPick }: { onPick?: (personaId: string) =
           {personas.length === 0 && dataMode === 'live' && (
             <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-6 text-center">
               <Layers className="w-8 h-8 text-on-surface-variant/40 mx-auto mb-2" />
-              <p className="text-body-sm text-on-surface font-medium">还没有创建人格</p>
+              <p className="text-body-sm text-on-surface font-medium">{i18nT('settingsPanels.k_f7c53c9d')}</p>
               <p className="text-label-sm text-on-surface-variant mt-1 mb-4">
-                通过对话或参数表单，打造属于你的创作人格。
-              </p>
+                {i18nT('settingsPanels.k_59d2c988')} </p>
               <Button size="sm" onClick={() => navigate({ to: '/persona/forge' })}>
-                <Sparkles className="w-3.5 h-3.5" /> 新建人格
-              </Button>
+                <Sparkles className="w-3.5 h-3.5" /> {i18nT('create.personaCreate')} </Button>
             </div>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -219,8 +216,8 @@ export function PersonaGalleryPanel({ onPick }: { onPick?: (personaId: string) =
               <span className="w-12 h-12 rounded-cw-full border border-current flex items-center justify-center group-hover:scale-110 transition-transform">
                 <Plus className="w-5 h-5" />
               </span>
-              <span className="text-body-sm font-medium">创建新人格</span>
-              <span className="text-caption opacity-70">对话生成，或手动填写参数</span>
+              <span className="text-body-sm font-medium">{i18nT('settingsPanels.k_3d2b6d4c')}</span>
+              <span className="text-caption opacity-70">{i18nT('settingsPanels.k_9498d5f4')}</span>
             </button>
           </div>
         </>
@@ -233,6 +230,7 @@ const PersonaCard = memo(function PersonaCardImpl({ persona, onOpen, onDuplicate
   persona: Persona; onOpen: () => void;
   onDuplicate?: (p: Persona) => void; onExport?: (p: Persona) => void;
 }) {
+  useTranslation();
   // 参数层可能缺失：后端/夹具返回的人格不保证四层齐全（实测 `parameter.rhythm`
   // 为 undefined 时整个画廊会崩）。画廊是入口页，一条脏数据不应该让整页白屏——
   // 缺哪层就少显示哪块，而不是抛异常。
@@ -277,7 +275,7 @@ const PersonaCard = memo(function PersonaCardImpl({ persona, onOpen, onDuplicate
         <h3 className="text-title-sm font-semibold text-on-surface mt-2.5 group-hover:text-primary transition-colors">
           {asText(persona.persona_name)}
         </h3>
-        <p className="text-label-sm text-on-surface-variant mt-0.5">{asText(identity.positioning ?? tone) || '未设置'}</p>
+        <p className="text-label-sm text-on-surface-variant mt-0.5">{asText(identity.positioning ?? tone) || i18nT('settingsPanels.k_55a04b58')}</p>
       </div>
 
       <div className="px-4 pb-4 space-y-3">
@@ -293,7 +291,7 @@ const PersonaCard = memo(function PersonaCardImpl({ persona, onOpen, onDuplicate
         {/* rhythm fingerprint */}
         <div>
           <p className="flex items-center gap-1.5 text-caption text-on-surface-variant mb-1.5">
-            <Timer className="w-3 h-3" /> 剪辑节奏 · {asText(rhythm.cut_density_tier) || 'medium'}
+            <Timer className="w-3 h-3" /> {i18nT('settingsPanels.k_b8917183')} {asText(rhythm.cut_density_tier) || 'medium'}
           </p>
           <div className="flex items-end gap-1 h-8">
             {bars.map((b, i) => (
@@ -305,29 +303,27 @@ const PersonaCard = memo(function PersonaCardImpl({ persona, onOpen, onDuplicate
 
         {/* parameter meters */}
         <div className="space-y-1.5">
-          <Meter label="学术密度" value={language.academic_density ?? 0.5} color={accent} />
-          <Meter label="口语化" value={language.slang_ratio ?? 0.3} color={accent} />
+          <Meter label={i18nT('settingsPanels.k_5700c0f6')} value={language.academic_density ?? 0.5} color={accent} />
+          <Meter label={i18nT('settingsPanels.k_ff60cdf9')} value={language.slang_ratio ?? 0.3} color={accent} />
         </div>
 
         {/* layers */}
         <div className="flex items-center justify-between pt-2 border-t border-outline-variant/20">
           <span className="flex items-center gap-1.5 text-caption text-on-surface-variant">
-            <Layers className="w-3 h-3" /> 参数层
-            <span className="opacity-50">·</span>
-            <BookOpen className="w-3 h-3" /> 示例层
-          </span>
+            <Layers className="w-3 h-3" /> {i18nT('settingsPanels.k_ac6dd781')} <span className="opacity-50">·</span>
+            <BookOpen className="w-3 h-3" /> {i18nT('settingsPanels.k_6448c231')} </span>
           <span className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
             {onDuplicate && (
               <button onClick={() => onDuplicate(persona)}
                 className="p-1 rounded-cw-xs text-on-surface-variant/60 hover:text-primary transition-colors cursor-pointer"
-                title="复制人格">
+                title={i18nT('settingsPanels.k_1abd239b')}>
                 <Copy className="w-3.5 h-3.5" />
               </button>
             )}
             {onExport && (
               <button onClick={() => onExport(persona)}
                 className="p-1 rounded-cw-xs text-on-surface-variant/60 hover:text-primary transition-colors cursor-pointer"
-                title="导出入格">
+                title={i18nT('settingsPanels.k_96ff4e1f')}>
                 <Download className="w-3.5 h-3.5" />
               </button>
             )}
@@ -340,6 +336,7 @@ const PersonaCard = memo(function PersonaCardImpl({ persona, onOpen, onDuplicate
 });
 
 function Meter({ label, value, color }: { label: string; value: number; color: string }) {
+  useTranslation();
   return (
     <div className="flex items-center gap-2">
       <span className="text-caption text-on-surface-variant w-14 shrink-0">{label}</span>

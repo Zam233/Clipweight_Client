@@ -1,3 +1,4 @@
+import { t as i18nT } from '@/i18n';
 /**
  * 本地草稿（O5）——IndexedDB 里的「未保存改动 + 媒体快照」。
  *
@@ -94,7 +95,7 @@ export function createIndexedDbBackend(dbName = 'clipwright-drafts', version = 1
     if (dbPromise) return dbPromise;
     dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
       if (typeof indexedDB === 'undefined') {
-        reject(new Error('IndexedDB 不可用'));
+        reject(new Error(i18nT('runtime.k_54466575')));
         return;
       }
       const request = indexedDB.open(dbName, version);
@@ -105,7 +106,7 @@ export function createIndexedDbBackend(dbName = 'clipwright-drafts', version = 1
         }
       };
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error ?? new Error('IndexedDB 打开失败'));
+      request.onerror = () => reject(request.error ?? new Error(i18nT('runtime.k_41bae8e8')));
     });
     return dbPromise;
   };
@@ -120,7 +121,7 @@ export function createIndexedDbBackend(dbName = 'clipwright-drafts', version = 1
       const tx = db.transaction(storeName, mode);
       const request = fn(tx.objectStore(storeName));
       request.onsuccess = () => resolve(request.result as T);
-      request.onerror = () => reject(request.error ?? new Error('IndexedDB 请求失败'));
+      request.onerror = () => reject(request.error ?? new Error(i18nT('runtime.k_f5bc5012')));
     });
   };
 
@@ -338,13 +339,13 @@ export async function estimateStorage(): Promise<{ usage: number; quota: number 
 /** 人类可读的草稿年龄（「3 分钟前」） */
 export function draftAge(savedAt: number, now: number = Date.now()): string {
   const sec = Math.max(0, Math.floor((now - savedAt) / 1000));
-  if (sec < 10) return '刚刚';
-  if (sec < 60) return `${sec} 秒前`;
+  if (sec < 10) return i18nT('feat_history.k_9e636642');
+  if (sec < 60) return i18nT('feat_history.k_f79885c2', { v0: sec });
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min} 分钟前`;
+  if (min < 60) return i18nT('feat_history.k_7de43be8', { v0: min });
   const hour = Math.floor(min / 60);
-  if (hour < 24) return `${hour} 小时前`;
-  return `${Math.floor(hour / 24)} 天前`;
+  if (hour < 24) return i18nT('feat_history.k_8ae6f191', { v0: hour });
+  return i18nT('feat_history.k_7eb3aff4', { v0: Math.floor(hour / 24) });
 }
 
 /** 默认仓库：IndexedDB 后端；打开失败自动退化为内存后端（不阻断编辑） */

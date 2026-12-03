@@ -5,13 +5,15 @@
  */
 
 import { cn } from '@/lib/utils';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 export type SupervisorMode = 'off' | 'shadow' | 'on';
 
 const OPTIONS: { value: SupervisorMode; label: string; desc: string }[] = [
-  { value: 'off', label: '关闭', desc: '行为与改造前完全一致（默认）' },
-  { value: 'shadow', label: '影子', desc: '只记录归因与诊断书，不改执行' },
-  { value: 'on', label: '启用', desc: '按归因派工、按策略重做，并允许执行命令' },
+  { value: 'off', get label() { return i18nT('common.close'); }, get desc() { return i18nT('feat_supervisor.k_36c1bce7'); } },
+  { value: 'shadow', get label() { return i18nT('feat_supervisor.k_d530f097'); }, get desc() { return i18nT('feat_supervisor.k_39d2acc6'); } },
+  { value: 'on', get label() { return i18nT('admin_scheduler.k_d4e9ca3d'); }, get desc() { return i18nT('feat_supervisor.k_4d8933f6'); } },
 ];
 
 interface Props {
@@ -22,9 +24,10 @@ interface Props {
 }
 
 export function SupervisorModeSwitch({ mode, onChange, busy, className }: Props) {
+  useTranslation();
   return (
     <fieldset className={cn('space-y-1', className)}>
-      <legend className="text-caption text-on-surface-variant mb-1">调度中枢模式</legend>
+      <legend className="text-caption text-on-surface-variant mb-1">{i18nT('feat_supervisor.k_a2c20a3f')}</legend>
       {OPTIONS.map((opt) => (
         <label
           key={opt.value}

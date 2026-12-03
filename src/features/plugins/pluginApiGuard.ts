@@ -1,3 +1,4 @@
+import { t as i18nT } from '@/i18n';
 /**
  * PL-01/PL-02：插件声明式 API 调用的**统一授权门禁**。
  *
@@ -176,7 +177,7 @@ export function authorizePluginCall(spec: PluginCallSpec): PluginCallDecision {
     return {
       ok: false,
       reason: 'invalid_endpoint',
-      message: '插件 API 调用被拒绝：端点必须是 /api/ 开头的站内绝对路径',
+      message: i18nT('feat_plugins.k_cf31be59'),
     };
   }
 
@@ -185,7 +186,7 @@ export function authorizePluginCall(spec: PluginCallSpec): PluginCallDecision {
     return {
       ok: false,
       reason: 'invalid_method',
-      message: `插件 API 调用被拒绝：不允许方法 ${method}（仅 GET/POST）`,
+      message: i18nT('feat_plugins.k_08e16ce6', { v0: method }),
     };
   }
 
@@ -194,7 +195,7 @@ export function authorizePluginCall(spec: PluginCallSpec): PluginCallDecision {
     return {
       ok: false,
       reason: 'not_allowed',
-      message: `插件 API 调用被拒绝：端点 ${endpoint} 的 ${method} 未在宿主白名单中登记`,
+      message: i18nT('feat_plugins.k_b3b12577', { v0: endpoint, v1: method }),
     };
   }
 

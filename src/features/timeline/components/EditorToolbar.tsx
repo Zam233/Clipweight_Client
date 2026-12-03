@@ -1,16 +1,23 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { useProjectStore } from '@/stores/projectStore';
 import { usePreviewStore } from '@/stores/previewStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useHistoryStore } from '@/stores/historyStore';
 import { useTimelineStore } from '@/stores/timelineStore';
+import { useClipboardStore } from '@/stores/clipboardStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { toast } from '@/stores/toastStore';
 import { Button, Tooltip } from '@/components/ui';
-import { formatTimecode, uid } from '@/lib/utils';
+import { uid } from '@/lib/utils';
+import { FileMediaMenu } from './FileMediaMenu';
+import { AnchoredPortal } from '@/components/ui/AnchoredPortal';
+import { useEditorAiBadge } from '@/pages/editor/useEditorAiRuntime';
+import type { WorkspacePreset } from '@/stores/workspaceStore';
 import { usePluginSlots } from '@/features/plugins/usePluginSlots';
 import { usableContributions } from '@/features/plugins/slots';
 import { executePluginAction } from '@/features/plugins/executePluginAction';
@@ -24,33 +31,53 @@ import type { Clip } from '@/types/timeline';
 import type { ClipKind } from '@/types/timeline';
 import { createEmptyTimeline } from '@/types/timeline';
 import {
-  Play, Pause, SkipBack, SkipForward, StepBack, StepForward,
   Undo2, Redo2, Save, PanelLeft, PanelRight, Bot, Film,
-  FileText, ArrowLeft, Check, Loader2, Mic, Download,
-  Copy, ClipboardPaste, FileUp, Keyboard, FileJson, Upload,
-  History as HistoryIcon,
+  ArrowLeft, Check, Keyboard,
+  History as HistoryIcon, Search, Settings, LayoutGrid, RotateCcw,
 } from 'lucide-react';
+import { openCommandPalette } from '@/layouts/AppSidebar';
 
 /**
  * EditorToolbar — top transport + panel toggles + project actions.
  */
 
 /** In-memory clip clipboard (shared with keyboard shortcuts). */
-export const clipClipboard: { clips: Clip[] } = { clips: [] };
+/** WP-2.3: 兼容代理，底层已收敛为响应式 useClipboardStore。 */
+export const clipClipboard: { clips: Clip[] } = {
+  get clips() {
+    return useClipboardStore.getState().clips;
+  },
+  set clips(v: Clip[]) {
+    useClipboardStore.getState().setClips(v);
+  },
+};
 
 /** 导入类操作错误归类：400 → 格式错误，422 → 数据校验失败，其他 → 后端不可达。 */
 export function extractImportError(err: unknown, actionLabel: string): string {
   const status = (err as { response?: { status?: number } } | null)?.response?.status;
-  if (status === 400) return `${actionLabel} — 格式错误：请检查文件内容后重试`;
-  if (status === 422) return `${actionLabel} — 数据校验失败，请检查文件`;
-  return `${actionLabel} — 后端不可达`;
+  if (status === 400) return i18nT('feat_timeline.k_d6ba64b3', { v0: actionLabel });
+  if (status === 422) return i18nT('feat_timeline.k_052821b6', { v0: actionLabel });
+  return i18nT('feat_timeline.k_4abb9979', { v0: actionLabel });
 }
 
 /** D-3d：插件贡献的工具栏按钮（payload {icon,label,action}；受控代理调用，无任意 JS）。 */
 function PluginToolbarButtons() {
+  useTranslation();
   const items = usePluginSlots('editor.toolbar');
   // C4：与其他入口同一可见性集合——无 action 或 visibleWhen=false 的贡献不渲染。
-  const usable = usableContributions(items, {}, (c) => {
+  const selectedClipIds = useSelectionStore((s) => s.selectedClipIds ?? []);
+  const isPlaying = usePreviewStore((s) => s.isPlaying);
+  const tlTracks = useTimelineStore((s) => s.timeline.tracks);
+  const firstClip = selectedClipIds[0]
+    ? tlTracks.flatMap((tr) => tr.clips).find((c) => c.id === selectedClipIds[0])
+    : undefined;
+  const ctx = {
+    hasTimeline: tlTracks.length > 0,
+    hasSelection: selectedClipIds.length > 0,
+    clipKind: firstClip?.kind,
+    playing: isPlaying,
+  };
+  const usable = usableContributions(items, ctx, (c) => {
     const action = (c.payload as { action?: { endpoint?: string } } | undefined)?.action;
     return Boolean(action?.endpoint);
   });
@@ -72,7 +99,7 @@ function PluginToolbarButtons() {
                 contributionId: c.id, label: c.title,
               }).then((result) => {
                 if (!result.ok && result.reason !== 'cancelled') {
-                  toast(`插件操作失败：${c.title} — ${result.message ?? ''}`, 'error');
+                  toast(i18nT('feat_timeline.k_933e08e5', { v0: c.title, v1: result.message ?? '' }), 'error');
                 }
               });
             }}
@@ -85,35 +112,68 @@ function PluginToolbarButtons() {
   );
 }
 
-export function EditorToolbar() {
+export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {}) {
+  useTranslation();
   const navigate = useNavigate();
   const projectName = useProjectStore((s) => s.projectName);
+  const isSaving = useProjectStore((s) => s.isSaving);
   const setProjectName = useProjectStore((s) => s.setProjectName);
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState('');
-  const isPlaying = usePreviewStore((s) => s.isPlaying);
-  const togglePlay = usePreviewStore((s) => s.togglePlay);
-  const currentTimeSec = usePreviewStore((s) => s.currentTimeSec);
-  const durationSec = usePreviewStore((s) => s.durationSec);
   const fps = usePreviewStore((s) => s.fps);
-  const stepForward = usePreviewStore((s) => s.stepForward);
-  const stepBackward = usePreviewStore((s) => s.stepBackward);
-  const seekToStart = usePreviewStore((s) => s.seekToStart);
-  const seekToEnd = usePreviewStore((s) => s.seekToEnd);
+  const aiBadge = useEditorAiBadge();
+  const activePreset = useWorkspaceStore((s) => s.activePreset ?? 'dual');
+  const applyPreset = useWorkspaceStore((s) => s.applyPreset);
+  const resetLayout = useWorkspaceStore((s) => s.resetLayout);
+  const [presetOpen, setPresetOpen] = useState(false);
+  const presetBtnRef = useRef<HTMLButtonElement>(null);
 
   const panels = useWorkspaceStore((s) => s.panels);
   const togglePanel = useWorkspaceStore((s) => s.togglePanel);
-  // 轮69 响应式 3b：<lg 时面板改为折叠抽屉，开关按钮转为抽屉开合
+  const rightActiveTab = useWorkspaceStore((s) => s.rightActiveTab ?? 'agent');
+  const setRightActiveTab = useWorkspaceStore((s) => s.setRightActiveTab);
+  const openRightTab = useWorkspaceStore((s) => s.openRightTab);
+  // 响应式策略：<1024 折叠抽屉；>=1024 全桌面端统一右侧单栏双 Tab（属性 / AI 副驾驶）
   const mobilePanel = useWorkspaceStore((s) => s.mobilePanel);
   const setMobilePanel = useWorkspaceStore((s) => s.setMobilePanel);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
-  // B10：timeline 也是可切换面板（插件下栏随之显隐）
-  const panelActive = (p: 'assets' | 'properties' | 'agent' | 'timeline') =>
-    isDesktop ? panels[p] : mobilePanel === p;
+  const panelActive = (p: 'assets' | 'properties' | 'agent' | 'timeline') => {
+    if (!isDesktop && p !== 'timeline') return mobilePanel === p;
+    if (isDesktop && (p === 'properties' || p === 'agent')) {
+      const rightOpen = panels.properties || panels.agent;
+      const effectiveTab = panels.properties && panels.agent
+        ? rightActiveTab
+        : panels.properties ? 'properties' : 'agent';
+      return rightOpen && effectiveTab === p;
+    }
+    return panels[p];
+  };
   const handlePanelToggle = (p: 'assets' | 'properties' | 'agent' | 'timeline') => {
-    // 时间线没有抽屉形态：窄屏下也直接切可见性开关
-    if (isDesktop || p === 'timeline') togglePanel(p);
-    else setMobilePanel(mobilePanel === p ? null : p);
+    if (p === 'timeline') {
+      togglePanel('timeline');
+      return;
+    }
+    if (!isDesktop) {
+      setMobilePanel(mobilePanel === p ? null : p);
+      return;
+    }
+    if (p === 'properties' || p === 'agent') {
+      const rightOpen = panels.properties || panels.agent;
+      const effectiveTab = panels.properties && panels.agent
+        ? rightActiveTab
+        : panels.properties ? 'properties' : 'agent';
+      if (rightOpen && effectiveTab === p) {
+        if (panels.properties) togglePanel('properties');
+        if (panels.agent) togglePanel('agent');
+      } else if (openRightTab) {
+        openRightTab(p);
+      } else {
+        setRightActiveTab?.(p);
+        if (!panels[p]) togglePanel(p);
+      }
+      return;
+    }
+    togglePanel(p);
   };
 
   const undo = useHistoryStore((s) => s.undo);
@@ -128,6 +188,7 @@ export function EditorToolbar() {
 
   // W7/O3: 撤销历史面板（跳转到任意历史快照 + 中文动作名 + 选中片段数 + 可重做段）
   const [historyOpen, setHistoryOpen] = useState(false);
+  const historyBtnRef = useRef<HTMLDivElement>(null);
   // 字幕导入预览（解析后先看清单与告警，再确认插入）
   const [srtPreview, setSrtPreview] = useState<{
     filename: string;
@@ -141,12 +202,12 @@ export function EditorToolbar() {
     const store = useTimelineStore.getState();
     const hasClips = store.timeline.tracks.some((t) => t.clips.length > 0);
     if (!hasClips) {
-      toast('时间线为空，没有可复制的片段', 'info');
+      toast(i18nT('feat_timeline.k_7f6f54c7'), 'info');
       return;
     }
     // §7.3：空选中不再静默 return，明确提示（旧实现点了没反应）
     if (sel.length === 0) {
-      toast('请先选择要复制的片段', 'info');
+      toast(i18nT('feat_timeline.k_1c19eee8'), 'info');
       return;
     }
     const found: Clip[] = [];
@@ -183,7 +244,7 @@ export function EditorToolbar() {
         if (c.asset_id && (c.kind === 'video' || c.kind === 'image')) inputPaths.add(c.asset_id);
       }
     }
-    if (inputPaths.size === 0) { setProxyNotice('时间轴中没有视频片段，无法生成代理'); return; }
+    if (inputPaths.size === 0) { setProxyNotice(i18nT('feat_timeline.k_d1bfd031')); return; }
     setProxyBusy(true);
     setProxyNotice(null);
     try {
@@ -191,9 +252,9 @@ export function EditorToolbar() {
       const results = await Promise.allSettled([...inputPaths].map((p) => proxyApi.generate(p)));
       const ok = results.filter((r) => r.status === 'fulfilled').length;
       const failed = results.length - ok;
-      setProxyNotice(failed > 0 ? `代理生成：${ok} 成功 / ${failed} 失败` : `已为 ${ok} 个素材生成代理`);
+      setProxyNotice(failed > 0 ? i18nT('feat_timeline.k_fa9ceaf7', { v0: ok, v1: failed }) : i18nT('feat_timeline.k_fc6d1840', { v0: ok }));
     } catch {
-      setProxyNotice('代理生成失败（后端离线或文件不可达）');
+      setProxyNotice(i18nT('feat_timeline.k_a5c7058d'));
     } finally {
       setProxyBusy(false);
     }
@@ -220,8 +281,8 @@ export function EditorToolbar() {
           (m, c) => m + (before.get(c.id) !== c.asset_id ? 1 : 0), 0), 0);
       if (changed === 0) {
         setProxyNotice(next === 'proxy'
-          ? '没有可切换的代理素材（请先生成代理）'
-          : '当前已是原始素材，无需切换');
+          ? i18nT('feat_timeline.k_ee6c5d6e')
+          : i18nT('feat_timeline.k_8bc1cea1'));
         return;
       }
       useHistoryStore.getState().pushState(tl, 'proxy-switch');
@@ -232,10 +293,10 @@ export function EditorToolbar() {
       // V6: setTimeline 内部已按 URL 变化全量重注册媒体（timelineStore 旋点），
       // 切换改写的素材路径由此获得新 URL，预览不再指向旧地址
       setProxyNotice(next === 'proxy'
-        ? `已切换 ${changed} 个片段到代理素材（低分辨率）`
-        : `已切回原始素材（${changed} 个片段，全分辨率）`);
+        ? i18nT('feat_timeline.k_a0a9062d', { v0: changed })
+        : i18nT('feat_timeline.k_2503940c', { v0: changed }));
     } catch {
-      setProxyNotice('切换失败（后端离线）');
+      setProxyNotice(i18nT('feat_timeline.k_e5ca9f21'));
     } finally {
       setProxyBusy(false);
     }
@@ -278,8 +339,8 @@ export function EditorToolbar() {
       const text = await file.text();
       const parsed = parseSubtitles(text, file.name);
       if (parsed.cues.length === 0) {
-        const first = parsed.warnings[0]?.detail ?? '请检查文件是否为标准 SRT/VTT/ASS 格式';
-        toast(`未解析到字幕条目：${first}`, 'error');
+        const first = parsed.warnings[0]?.detail ?? i18nT('feat_timeline.k_e0030156');
+        toast(i18nT('feat_timeline.k_c859289b', { v0: first }), 'error');
         return;
       }
       setSrtPreview({
@@ -301,7 +362,7 @@ export function EditorToolbar() {
     // （PropertiesPanel 按 trackKind === 'caption' 判断）整层失效
     let subTrack = store.timeline.tracks.find((t) => t.kind === 'caption');
     if (!subTrack) {
-      const tid = store.addTrack('caption', '字幕');
+      const tid = store.addTrack('caption', i18nT('admin_typeMaker.k_aaa5f2e9'));
       subTrack = useTimelineStore.getState().timeline.tracks.find((t) => t.id === tid);
       if (!subTrack) return;
     }
@@ -319,10 +380,10 @@ export function EditorToolbar() {
         font_size: 28,
         font_color: '#FFFFFF',
         keyframes: [],
-        metadata: { title: `字幕 ${e.index}` },
+        metadata: { title: i18nT('feat_timeline.k_a6b7e120', { v0: e.index }) },
       });
     }
-    toast(`已导入 ${srtPreview.cues.length} 条字幕${srtPreview.warnings.length > 0 ? `（${srtPreview.warnings.length} 条告警）` : ''}`,
+    toast(i18nT('residual.importedSubtitlesCount', { v0: srtPreview.cues.length, v1: srtPreview.warnings.length > 0 ? i18nT('feat_timeline.k_9c8020d7', { v0: srtPreview.warnings.length }) : '' }),
           srtPreview.warnings.length > 0 ? 'info' : 'success');
     setSrtPreview(null);
   };
@@ -356,7 +417,7 @@ export function EditorToolbar() {
         useHistoryStore.getState().pushState(store.timeline, 'transcribe');
         let subTrack = store.timeline.tracks.find((t) => t.kind === 'caption' || t.kind === 'text');
         if (!subTrack) {
-          const tid = store.addTrack('caption', '字幕');
+          const tid = store.addTrack('caption', i18nT('admin_typeMaker.k_aaa5f2e9'));
           subTrack = useTimelineStore.getState().timeline.tracks.find((t) => t.id === tid);
           if (!subTrack) return;
         }
@@ -374,11 +435,11 @@ export function EditorToolbar() {
             font_size: 28,
             font_color: '#FFFFFF',
             keyframes: [],
-            metadata: { title: '字幕' },
+            metadata: { title: i18nT('admin_typeMaker.k_aaa5f2e9') },
           });
         }
       } catch (err) {
-        toast(extractImportError(err, '音频转录失败'), 'error');
+        toast(extractImportError(err, i18nT('feat_timeline.k_2a2cca6d')), 'error');
       }
     };
     input.click();
@@ -402,8 +463,8 @@ export function EditorToolbar() {
         if (clips.length === 0) {
           toast(
             isFcp
-              ? '未解析到片段：该文件可能是 FCP X 格式（asset-clip），当前仅支持 FCP 7 xmeml 语法的 fcpxml'
-              : '未在文件中解析到任何片段',
+              ? i18nT('feat_timeline.k_9aea7937')
+              : i18nT('feat_timeline.k_e4d2d053'),
             'error',
           );
           return;
@@ -413,9 +474,10 @@ export function EditorToolbar() {
         useHistoryStore.getState().pushState(store.timeline, `import ${isFcp ? 'fcpxml' : 'edl'}`);
         for (const c of clips) {
           const kind = (c.kind as ClipKind) || 'video';
-          let track = store.timeline.tracks.find((t) => t.kind === kind);
+          const liveStore = useTimelineStore.getState();
+          let track = liveStore.timeline.tracks.find((t) => t.kind === kind);
           if (!track) {
-            const tid = store.addTrack(kind);
+            const tid = liveStore.addTrack(kind);
             track = useTimelineStore.getState().timeline.tracks.find((t) => t.id === tid);
           }
           if (!track) continue;
@@ -434,7 +496,7 @@ export function EditorToolbar() {
           });
         }
       } catch (err) {
-        toast(extractImportError(err, 'EDL 导入失败'), 'error');
+        toast(extractImportError(err, i18nT('feat_timeline.k_372e24e1')), 'error');
       }
     };
     input.click();
@@ -456,7 +518,7 @@ export function EditorToolbar() {
       })),
     );
     if (clips.length === 0) {
-      toast('时间线为空，没有可导出的片段', 'info'); // 待验证项修复：静默→提示
+      toast(i18nT('feat_timeline.k_0dd2f3ae'), 'info'); // 待验证项修复：静默→提示
       return;
     }
     try {
@@ -470,7 +532,7 @@ export function EditorToolbar() {
       a.click();
       URL.revokeObjectURL(url);
     } catch {
-      toast('EDL 导出失败 — 后端不可达', 'error');
+      toast(i18nT('feat_timeline.k_c0246b7f'), 'error');
     }
   };
 
@@ -499,7 +561,7 @@ export function EditorToolbar() {
         // P2-43: 校验必需字段并确认后替换——旧实现静默整体替换（坏文件
         // 也能覆盖当前时间线，且无任何提示）
         if (!data || typeof data !== 'object' || !Array.isArray(data.tracks)) {
-          toast('JSON 导入失败 — 缺少 tracks 数组（不是 ClipWright 时间线文件？）', 'error');
+          toast(i18nT('feat_timeline.k_c97cbd7b'), 'error');
           return;
         }
         // P2-43: 逐级校验必需的轨道/片段字段——旧实现只判断 tracks 是数组，
@@ -508,7 +570,7 @@ export function EditorToolbar() {
           (t: { id?: unknown; clips?: unknown }) => !t || typeof t !== 'object'
             || typeof t.id !== 'string' || !Array.isArray(t.clips));
         if (badTrack !== undefined) {
-          toast('JSON 导入失败 — 轨道缺少 id/clips 字段或类型不符', 'error');
+          toast(i18nT('feat_timeline.k_4e306f2c'), 'error');
           return;
         }
         const badClip = data.tracks
@@ -517,18 +579,18 @@ export function EditorToolbar() {
             !c || typeof c !== 'object' || typeof c.id !== 'string' || typeof c.kind !== 'string'
             || !Number.isFinite(c.start_sec) || !Number.isFinite(c.duration_sec));
         if (badClip !== undefined) {
-          toast('JSON 导入失败 — 片段缺少 id/kind/start_sec/duration_sec', 'error');
+          toast(i18nT('feat_timeline.k_5d128a32'), 'error');
           return;
         }
         const clipCount = data.tracks.reduce(
           (n: number, t: { clips?: unknown[] }) => n + (Array.isArray(t?.clips) ? t.clips.length : 0), 0);
-        if (!window.confirm(`将用导入文件替换当前时间线（${data.tracks.length} 轨 / ${clipCount} 片段）？此操作可撤销。`)) return;
+        if (!window.confirm(i18nT('feat_timeline.k_90601bce', { v0: data.tracks.length, v1: clipCount }))) return;
         const store = useTimelineStore.getState();
         useHistoryStore.getState().pushState(store.timeline, 'import-json');
         // W07/TL-03：JSON 导入是前端本地替换时间线，显式标 local → isDirty=true（未落盘）
         store.setTimeline(data, { source: 'local' });
       } catch {
-        toast('JSON 导入失败 — 文件格式无效', 'error');
+        toast(i18nT('feat_timeline.k_c34505c1'), 'error');
       }
     };
     input.click();
@@ -544,7 +606,7 @@ export function EditorToolbar() {
 
     // 待验证项证实并修复：空字幕导出静默无反应——给出明确提示
     if (captions.length === 0) {
-      toast('没有可导出的字幕（字幕轨为空）', 'info');
+      toast(i18nT('feat_timeline.k_e8728a2d'), 'info');
       return;
     }
 
@@ -577,10 +639,30 @@ export function EditorToolbar() {
       )}
       {/* Back + Logo + project name */}
       <div className="flex items-center gap-2 mr-2">
-        <Tooltip side="bottom" content="返回首页">
+        <Tooltip side="bottom" content={i18nT('common.backHome')}>
           <button onClick={() => navigate({ to: '/' })}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
             <ArrowLeft className="w-4 h-4" />
+          </button>
+        </Tooltip>
+        <Tooltip side="bottom" content={i18nT('feat_timeline.k_561054ed')}>
+          <button
+            type="button"
+            onClick={openCommandPalette}
+            aria-label={i18nT('feat_timeline.k_8eb0b64b')}
+            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
+          >
+            <Search className="w-3.5 h-3.5" />
+          </button>
+        </Tooltip>
+        <Tooltip side="bottom" content={i18nT('nav.settingsTitle')}>
+          <button
+            type="button"
+            onClick={() => navigate({ to: '/settings' })}
+            aria-label={i18nT('nav.settingsTitle')}
+            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
+          >
+            <Settings className="w-3.5 h-3.5" />
           </button>
         </Tooltip>
         <div className="w-7 h-7 rounded-cw-sm bg-primary-container flex items-center justify-center">
@@ -611,7 +693,7 @@ export function EditorToolbar() {
         ) : (
           <div className="flex flex-col cursor-pointer" onClick={() => { setDraftName(projectName); setEditingName(true); }}>
             <span className="text-title-sm font-medium text-on-surface leading-tight hover:text-primary transition-colors">{projectName}</span>
-            <span className="text-caption text-on-surface-variant leading-tight">点击重命名</span>
+            <span className="text-caption text-on-surface-variant leading-tight">{i18nT('feat_timeline.k_bf71ddbe')}</span>
           </div>
         )}
       </div>
@@ -619,212 +701,171 @@ export function EditorToolbar() {
       <div className="w-px h-6 bg-outline-variant/40" />
 
       {/* Undo / Redo */}
-      <Tooltip side="bottom" content="撤销 (Ctrl+Z)">
-        <button onClick={handleUndo} disabled={!canUndo}
+      <Tooltip side="bottom" content={i18nT('feat_timeline.k_a9ad21c6')}>
+        <button onClick={handleUndo} disabled={readOnly || !canUndo}
           className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer">
           <Undo2 className="w-4 h-4" />
         </button>
       </Tooltip>
-      <Tooltip side="bottom" content="重做 (Ctrl+Shift+Z)">
-        <button onClick={handleRedo} disabled={!canRedo}
+      <Tooltip side="bottom" content={i18nT('feat_timeline.k_61123d46')}>
+        <button onClick={handleRedo} disabled={readOnly || !canRedo}
           className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer">
           <Redo2 className="w-4 h-4" />
         </button>
       </Tooltip>
       {/* W7/O3: 历史面板 */}
-      <div className="relative">
-        <Tooltip side="bottom" content="历史记录">
-          <button onClick={() => setHistoryOpen(!historyOpen)} disabled={!canUndo && !canRedo}
+      <div className="relative" ref={historyBtnRef}>
+        <Tooltip side="bottom" content={i18nT('feat_history.k_19e0e3f3')}>
+          <button onClick={() => setHistoryOpen(!historyOpen)} disabled={readOnly || (!canUndo && !canRedo)}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer">
             <HistoryIcon className="w-4 h-4" />
           </button>
         </Tooltip>
-        {historyOpen && <HistoryPanel open onClose={() => setHistoryOpen(false)} />}
+        {historyOpen && <HistoryPanel open anchorRef={historyBtnRef} onClose={() => setHistoryOpen(false)} />}
       </div>
-      <Tooltip side="bottom" content="复制 (Ctrl+C)">
-        <button onClick={handleCopy}
-          className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-          <Copy className="w-3.5 h-3.5" />
-        </button>
-      </Tooltip>
-      <Tooltip side="bottom" content="粘贴 (Ctrl+V)">
-        <button onClick={handlePaste} disabled={clipClipboard.clips.length === 0}
-          className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors cursor-pointer">
-          <ClipboardPaste className="w-3.5 h-3.5" />
-        </button>
-      </Tooltip>
+      {/* File & Media unified dropdown (WP-3.1) */}
+      <FileMediaMenu
+        disabled={readOnly}
+        proxyMode={proxyMode}
+        proxyBusy={proxyBusy}
+        proxyNotice={proxyNotice}
+        onSrtImport={handleSrtImport}
+        onSrtExport={handleSrtExport}
+        onAudioTranscribe={handleAudioTranscribe}
+        onEdlImport={handleEdlImport}
+        onEdlExport={handleEdlExport}
+        onJsonImport={handleJsonImport}
+        onJsonExport={handleJsonExport}
+        onGenerateProxy={handleGenerateProxy}
+        onToggleProxy={handleToggleProxy}
+      />
 
-      <div className="w-px h-6 bg-outline-variant/40" />
-
-      {/* Transport controls (centered) */}
-      <div className="flex-1 flex items-center justify-center gap-1">
-        <Tooltip side="bottom" content="跳到开头 (Home)">
-          <button onClick={seekToStart}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <SkipBack className="w-4 h-4" />
+      {/* Center spacer + Workspace Presets (D1: Transport moved to PreviewControls) */}
+      <div className="flex-1 flex items-center justify-center">
+        <div className="relative">
+          <button
+            ref={presetBtnRef}
+            type="button"
+            data-testid="workspace-preset-trigger"
+            onClick={() => setPresetOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-cw-xs border border-outline-variant/30 bg-surface-container px-2.5 py-1 text-caption text-on-surface-variant hover:text-on-surface hover:border-primary/40 transition-colors cursor-pointer"
+          >
+            <LayoutGrid className="w-3.5 h-3.5 text-primary" />
+            <span>{i18nT(`feat_timeline.preset_${activePreset}`)}</span>
           </button>
-        </Tooltip>
-        <Tooltip side="bottom" content="上一帧 (←)">
-          <button onClick={stepBackward}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <StepBack className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <button
-          onClick={togglePlay}
-          className="w-10 h-10 rounded-cw-full bg-primary text-on-primary flex items-center justify-center
-            hover:scale-105 active:scale-95 transition-transform duration-short3 shadow-lg shadow-primary/25 cursor-pointer"
-        >
-          {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
-        </button>
-        <Tooltip side="bottom" content="下一帧 (→)">
-          <button onClick={stepForward}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <StepForward className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content="跳到结尾 (End)">
-          <button onClick={seekToEnd}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <SkipForward className="w-4 h-4" />
-          </button>
-        </Tooltip>
-
-        {/* Timecode */}
-        <div className="ml-3 font-mono text-body-sm text-on-surface bg-surface-container px-3 py-1 rounded-cw-xs border border-outline-variant/30">
-          <span className="text-primary">{formatTimecode(currentTimeSec, fps)}</span>
-          <span className="text-on-surface-variant"> / {formatTimecode(durationSec, fps)}</span>
+          <AnchoredPortal
+            open={presetOpen}
+            onClose={() => setPresetOpen(false)}
+            anchorRef={presetBtnRef}
+            align="left"
+            width={200}
+            estimatedHeight={220}
+            testId="workspace-preset-menu"
+            ariaLabel={i18nT('feat_timeline.workspacePresets')}
+          >
+            <div className="p-1.5 space-y-0.5 text-label-sm">
+              {(['edit', 'dual', 'ai', 'focus'] as WorkspacePreset[]).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  data-preset={p}
+                  onClick={() => {
+                    applyPreset?.(p);
+                    setPresetOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-cw-xs px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                    activePreset === p ? 'bg-primary/15 text-primary font-medium' : 'text-on-surface hover:bg-surface-container-high'
+                  }`}
+                >
+                  <span>{i18nT(`feat_timeline.preset_${p}`)}</span>
+                  {activePreset === p && <Check className="w-3.5 h-3.5" />}
+                </button>
+              ))}
+              <div className="my-1 border-t border-outline-variant/25" />
+              <button
+                type="button"
+                onClick={() => {
+                  resetLayout?.();
+                  setPresetOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-cw-xs px-2.5 py-1.5 text-left text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{i18nT('feat_timeline.resetLayout')}</span>
+              </button>
+            </div>
+          </AnchoredPortal>
         </div>
       </div>
 
-      {/* Panel toggles */}
+      {/* Right: Panel toggles + AI Badge + Plugins + Actions */}
       <div className="flex items-center gap-1">
-        <Tooltip side="bottom" content="导入字幕 (SRT)">
-          <button onClick={handleSrtImport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <FileText className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content="导出字幕 (SRT)">
-          <button onClick={handleSrtExport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <Download className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content="音频转字幕">
-          <button onClick={handleAudioTranscribe}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <Mic className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content="导入 EDL/FCPXML">
-          <button onClick={handleEdlImport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <FileUp className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content="导出 EDL">
-          <button onClick={handleEdlExport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <Download className="w-3.5 h-3.5" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content="导出 Timeline JSON">
-          <button onClick={handleJsonExport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <FileJson className="w-3.5 h-3.5" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content="导入 Timeline JSON">
-          <button onClick={handleJsonImport}
-            className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-            <Upload className="w-3.5 h-3.5" />
-          </button>
-        </Tooltip>
-
-        {/* C7: 代理工作流 */}
-        <div className="flex items-center gap-0.5 px-1.5 py-1 rounded-cw-sm bg-surface-container border border-outline-variant/30 ml-1">
-          <Tooltip side="bottom" content="生成代理（首个视频片段）">
-            <button onClick={handleGenerateProxy} disabled={proxyBusy}
-              className="p-1 rounded-cw-xs text-on-surface-variant hover:text-primary disabled:opacity-30 transition-colors cursor-pointer"
-              aria-label="生成代理">
-              {proxyBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Film className="w-3.5 h-3.5" />}
-            </button>
-          </Tooltip>
-          <Tooltip side="bottom" content={proxyMode === 'full' ? '切换到代理素材' : '切回原始素材'}>
-            <button onClick={handleToggleProxy} disabled={proxyBusy}
-              className={`p-1 rounded-cw-xs transition-colors cursor-pointer disabled:opacity-30 ${
-                proxyMode === 'proxy' ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-primary'
-              }`}
-              aria-label="切换代理/原片">
-              {proxyBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : (
-                <span className="text-caption font-mono px-0.5">{proxyMode === 'full' ? '原片' : '代理'}</span>
-              )}
-            </button>
-          </Tooltip>
-          {proxyNotice && (
-            <span className="max-w-[160px] truncate text-caption text-on-surface-variant/80 px-1" title={proxyNotice}>
-              {proxyNotice}
-            </span>
-          )}
-        </div>
-        <Tooltip side="bottom" content="素材面板">
+        <Tooltip side="bottom" content={i18nT('feat_timeline.k_ddfcd3fb')}>
           <button onClick={() => handlePanelToggle('assets')}
             className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${panelActive('assets') ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
             <PanelLeft className="w-4 h-4" />
           </button>
         </Tooltip>
-        <Tooltip side="bottom" content="Agent 副驾驶">
-          <button onClick={() => handlePanelToggle('agent')}
-            className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${panelActive('agent') ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
-            <Bot className="w-4 h-4" />
-          </button>
-        </Tooltip>
-        <Tooltip side="bottom" content="时间线 / 插件下栏">
+        <Tooltip side="bottom" content={i18nT('feat_timeline.k_c24b6d76')}>
           <button onClick={() => handlePanelToggle('timeline')}
             className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${panelActive('timeline') ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
             <Film className="w-4 h-4" />
           </button>
         </Tooltip>
-        <Tooltip side="bottom" content="属性面板">
+        <Tooltip side="bottom" content={i18nT('feat_timeline.k_82eb9700')}>
           <button onClick={() => handlePanelToggle('properties')}
             className={`p-1.5 rounded-cw-xs transition-colors cursor-pointer ${panelActive('properties') ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}>
             <PanelRight className="w-4 h-4" />
           </button>
         </Tooltip>
+        <Tooltip side="bottom" content={i18nT('feat_timeline.k_c7babf6b')}>
+          <button
+            onClick={() => handlePanelToggle('agent')}
+            data-testid="header-ai-toggle"
+            className={`relative p-1.5 rounded-cw-xs transition-colors cursor-pointer ${panelActive('agent') ? 'text-primary bg-primary/10' : 'text-on-surface-variant hover:text-on-surface'}`}
+          >
+            <Bot className="w-4 h-4" />
+            {aiBadge.pendingApprovals + aiBadge.pendingQuestions > 0 ? (
+              <span data-testid="header-ai-attention" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-error" />
+            ) : aiBadge.streamLink === 'down' ? (
+              <span data-testid="header-ai-stream-down" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-error" />
+            ) : aiBadge.streamLink === 'retry' || aiBadge.streamLink === 'stalled' ? (
+              <span data-testid="header-ai-stream-warn" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-warning animate-pulse" />
+            ) : aiBadge.diffReady ? (
+              <span data-testid="header-ai-diff" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-track-audio" />
+            ) : aiBadge.running ? (
+              <span data-testid="header-ai-running" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-primary animate-pulse" />
+            ) : null}
+          </button>
+        </Tooltip>
 
-        <div className="w-px h-6 bg-outline-variant/40 mx-1" />
+        <div className="w-px h-5 bg-outline-variant/40 mx-0.5" />
 
-        <Tooltip side="bottom" content="快捷键速查 (Ctrl+/)">
+        <Tooltip side="bottom" content={i18nT('feat_timeline.k_c65a0e5e')}>
           <button onClick={() => useSettingsStore.getState().setCheatSheetOpen(true)}
             className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
             <Keyboard className="w-4 h-4" />
           </button>
         </Tooltip>
 
-        {/* D-3d：插件工具栏按钮（位于内核按钮之前） */}
+        {/* D-3d：插件工具栏按钮（带真实 SlotVisibilityContext） */}
         <PluginToolbarButtons />
 
-        {/* Save status indicator */}
-        <SaveStatusIndicator />
-
         <Button size="sm" variant="outline" onClick={() => useProjectStore.getState().requestSave()}
-          disabled={useProjectStore.getState().isSaving}>
+          disabled={readOnly || isSaving}>
           <Save className="w-3.5 h-3.5" />
-          保存
-        </Button>
-        <Button size="sm" variant="default" onClick={() => {
+          {i18nT('common.save')} </Button>
+        <Button size="sm" variant="default" disabled={readOnly} onClick={() => {
           const pid = useProjectStore.getState().projectId;
           // §7.3：空时间线仍可点「导出」——先拦下并说明，避免到导出页才发现没有内容
           const hasClips = useTimelineStore.getState().timeline.tracks.some((t) => t.clips.length > 0);
           if (!hasClips) {
-            toast('时间线为空，请先添加片段再导出', 'info');
+            toast(i18nT('feat_timeline.k_bb7a1a3b'), 'info');
             return;
           }
           if (pid) navigate({ to: '/export/$projectId', params: { projectId: pid } });
         }}>
-          导出
-        </Button>
+          {i18nT('admin_videoEditor.k_18889679')} </Button>
       </div>
     </div>
   );
@@ -844,12 +885,13 @@ function SrtImportPreview({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  useTranslation();
   const preview = data.cues.slice(0, 12);
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50" data-testid="srt-preview">
       <div className="w-[520px] max-h-[70vh] flex flex-col rounded-cw-md border border-outline-variant/50 bg-surface-container-high shadow-2xl">
         <div className="px-4 py-3 border-b border-outline-variant/30">
-          <p className="text-body-sm font-medium text-on-surface">导入字幕预览</p>
+          <p className="text-body-sm font-medium text-on-surface">{i18nT('feat_timeline.k_bf317a04')}</p>
           <p className="text-caption text-on-surface-variant">{data.filename} · {data.summary}</p>
         </div>
         <div className="flex-1 overflow-y-auto px-4 py-2 space-y-1">
@@ -863,7 +905,7 @@ function SrtImportPreview({
             </div>
           ))}
           {data.cues.length > preview.length && (
-            <p className="text-caption text-on-surface-variant/60">…… 其余 {data.cues.length - preview.length} 条</p>
+            <p className="text-caption text-on-surface-variant/60">{i18nT('feat_timeline.k_e48d3a1a')} {data.cues.length - preview.length} {i18nT('admin_typeForge.k_bce2ef61')}</p>
           )}
           {data.warnings.length > 0 && (
             <div className="mt-2 pt-2 border-t border-outline-variant/30 space-y-0.5" data-testid="srt-warnings">
@@ -873,42 +915,21 @@ function SrtImportPreview({
                 </p>
               ))}
               {data.warnings.length > 8 && (
-                <p className="text-caption text-on-surface-variant/60">…… 另有 {data.warnings.length - 8} 条告警</p>
+                <p className="text-caption text-on-surface-variant/60">{i18nT('feat_timeline.k_fba86562')} {data.warnings.length - 8} {i18nT('feat_timeline.k_06154fcc')}</p>
               )}
             </div>
           )}
         </div>
         <div className="flex justify-end gap-2 px-4 py-3 border-t border-outline-variant/30">
-          <Button size="sm" variant="outline" onClick={onCancel}>取消</Button>
-          <Button size="sm" onClick={onConfirm}>导入 {data.cues.length} 条</Button>
+          <Button size="sm" variant="outline" onClick={onCancel}>{i18nT('common.cancel')}</Button>
+          <Button size="sm" onClick={onConfirm}>{i18nT('settingsPanels.k_60e2bcad')} {data.cues.length} {i18nT('admin_typeForge.k_bce2ef61')}</Button>
         </div>
       </div>
     </div>
   );
 }
 
-function SaveStatusIndicator() {
-  const isSaving = useProjectStore((s) => s.isSaving);
-  const lastSavedAt = useProjectStore((s) => s.lastSavedAt);
-  const saveError = useProjectStore((s) => s.saveError);
-
-  if (isSaving) {
-    return (
-      <span className="flex items-center gap-1 text-caption text-on-surface-variant">
-        <Loader2 className="w-3 h-3 animate-spin" />
-        保存中…
-      </span>
-    );
-  }
-  if (saveError) {
-    return <span className="text-caption text-error">保存失败</span>;
-  }
-  if (lastSavedAt) {
-    const time = new Date(lastSavedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-    return <span className="text-caption text-on-surface-variant">已保存 {time}</span>;
-  }
-  return null;
-}
+/* SaveStatusIndicator removed from Header in WP-3.1 — StatusBar is single source of truth. */
 
 function formatSrtTime(sec: number): string {
   // P2-44: 先整体取整毫秒再拆分——旧实现分秒各自舍入，.9999 会产出 ",1000"

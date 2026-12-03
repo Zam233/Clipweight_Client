@@ -1,48 +1,48 @@
-import { useNavigate } from '@tanstack/react-router';
-import { StandardLayout } from '@/layouts/StandardLayout';
+import { useMemo } from 'react';
+import { useLocation } from '@tanstack/react-router';
+import { useTranslation } from 'react-i18next';
 import { PreferencesPanel } from '@/features/settings/PreferencesPanel';
-import { ConsoleEntriesPanel } from '@/features/settings/ConsoleEntriesPanel';
-import { Button } from '@/components/ui';
+import { Slot } from '@/features/plugins/Slot';
+import type { PrefSectionId } from '@/features/settings/SettingsSearchIndex';
+
+const VALID_SECTIONS: readonly PrefSectionId[] = ['connection', 'appearance', 'editor', 'keybindings', 'usage'];
 
 /**
- * SettingsPage — `/settings`：本机偏好 + 系统控制台入口。
+ * SettingsPage — `/settings`：统一设置中心的本机偏好主页（M3）。
  *
- * 结构（针对"点进去太乱"重排）：
- *  1. **本机偏好**（外观/时间轴/保存/演示模式/后端连接/用量/素材源/快捷键）
- *     —— 高频、就地生效，所以放最前面；
- *  2. **系统控制台入口** —— 顺序严格跟随控制台左栏（`CONSOLE_NAV`）；
- *  3. **插件 Hook 进设置页的分区** —— 固定排在最后。
- *
- * 控件本身来自 `PreferencesPanel`（首页「设置」tab 渲染同一份），
- * 这里不再重复实现任何一项偏好设置。
+ * - 外壳与全部系统控制台入口由持久 `SettingsLayout` 左侧分组导航承担（不再重复渲染 17 张大卡片）；
+ * - 支持 `?section=...&highlight=...` 锚点定位与设置项高亮；
+ * - 插件贡献的 `settings.section` 分区固定排在最后，无贡献零占位。
  */
 export function SettingsPage() {
-  const navigate = useNavigate();
+  const { t } = useTranslation();
+  const location = useLocation();
+
+  const { focusSection, highlightKey } = useMemo(() => {
+    const params = new URLSearchParams(location.searchStr || '');
+    const rawSec = params.get('section');
+    const sec = VALID_SECTIONS.includes(rawSec as PrefSectionId) ? (rawSec as PrefSectionId) : null;
+    const hl = params.get('highlight');
+    return { focusSection: sec, highlightKey: hl };
+  }, [location.searchStr]);
 
   return (
-    <StandardLayout title="全局设置">
-      <div className="max-w-4xl mx-auto space-y-8">
-        <section>
-          <div className="flex items-baseline justify-between gap-3 mb-3">
-            <div>
-              <h2 className="text-title-sm font-medium text-on-surface">本机偏好</h2>
-              <p className="text-caption text-on-surface-variant">改动即时生效，保存在本机</p>
-            </div>
-          </div>
-          <PreferencesPanel />
-        </section>
+    <div className="max-w-3xl space-y-6 pb-10">
+      <header className="pb-4 border-b border-outline-variant/20">
+        <h1 className="text-headline font-bold text-on-surface tracking-tight">
+          {t('settings.pageTitle')}
+        </h1>
+        <p className="text-body-sm text-on-surface-variant mt-1">
+          {t('settings.pageDesc')}
+        </p>
+      </header>
 
-        <ConsoleEntriesPanel />
+      <PreferencesPanel focusSection={focusSection} highlightKey={highlightKey} />
 
-        <section className="flex flex-wrap items-center gap-3 pt-2 border-t border-outline-variant/25">
-          <Button size="sm" variant="outline" onClick={() => navigate({ to: '/help' })}>
-            帮助与文档
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => navigate({ to: '/' })}>
-            返回工作台
-          </Button>
-        </section>
-      </div>
-    </StandardLayout>
+      {/* 插件 Hook 进设置页的分区——固定排在最后，无贡献不占位 */}
+      <section>
+        <Slot name="settings.section" />
+      </section>
+    </div>
   );
 }

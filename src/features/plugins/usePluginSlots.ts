@@ -166,6 +166,8 @@ export function usePluginContributions(kind: string): SlotContribution[] {
   useEffect(() => {
     let alive = true;
     const gen = generation;
+    // P19：kind 切换时先对齐当前缓存，避免残留上一个 kind 的列表
+    setItems(cache.get(key)?.items ?? []);
     void fetchContributions({ kind }, (c) => c.kind === kind, key).then((list) => {
       // C4：失效后的旧响应即便 promise 已 resolve 也不回写组件。
       if (alive && gen === generation) setItems(list);
@@ -175,23 +177,36 @@ export function usePluginContributions(kind: string): SlotContribution[] {
   return items;
 }
 
-/** React 钩子：返回指定 slot 的贡献列表（挂载即拉取，卸载不取消缓存）。 */
-export function usePluginSlots(slot: SlotName): SlotContribution[] {
-  // PL-12（审计 PRD §5D P3）：写入侧的缓存键是 `slot:${slot}`（见
-  // fetchSlotContributions），旧实现在这里用裸 `slot` 读缓存 → 永远不命中，
-  // 每次挂载都多发一次请求。两处必须用同一个键。
+/**
+ * React 钩子（带 loading 状态）：返回指定 slot 的贡献列表及加载态。
+ * 供直达独立插件页（PluginPage）等需要区分「加载中」与「真 404」的消费方使用（P19）。
+ */
+export function usePluginSlotsState(slot: SlotName): { items: SlotContribution[]; loading: boolean } {
   const cacheKey = `slot:${slot}`;
   const [items, setItems] = useState<SlotContribution[]>(() => cache.get(cacheKey)?.items ?? []);
-  useResyncOnInvalidate(cacheKey, setItems);
+  const [loading, setLoading] = useState<boolean>(() => !cache.has(cacheKey));
+  useResyncOnInvalidate(cacheKey, setItems, undefined, setLoading);
   useEffect(() => {
     let alive = true;
     const gen = generation;
+    const hit = cache.get(cacheKey);
+    const fresh = Boolean(hit && Date.now() - hit.at < TTL_MS);
+    setItems(hit?.items ?? []);
+    setLoading(!fresh);
     void fetchSlotContributions(slot).then((list) => {
-      if (alive && gen === generation) setItems(list);
+      if (alive && gen === generation) {
+        setItems(list);
+        setLoading(false);
+      }
     });
     return () => { alive = false; };
   }, [slot, cacheKey]);
-  return items;
+  return { items, loading };
+}
+
+/** React 钩子：返回指定 slot 的贡献列表（挂载即拉取，卸载不取消缓存）。 */
+export function usePluginSlots(slot: SlotName): SlotContribution[] {
+  return usePluginSlotsState(slot).items;
 }
 
 /**
@@ -205,6 +220,7 @@ function useResyncOnInvalidate(
   cacheKey: string,
   setItems: (items: SlotContribution[]) => void,
   kind?: string,
+  setLoading?: (loading: boolean) => void,
 ): void {
   useEffect(() => {
     let alive = true;
@@ -213,13 +229,17 @@ function useResyncOnInvalidate(
       // C4：失效先隐藏旧贡献，再重取——插件被禁用后不应继续显示它的按钮，
       // 即使下次请求很慢或失败（旧实现只在响应回来后才 setItems）。
       setItems([]);
+      setLoading?.(true);
       const refresh = kind !== undefined
         ? fetchContributions({ kind }, (c) => c.kind === kind, cacheKey)
         : fetchSlotContributions(cacheKey.replace(/^slot:/, '') as SlotName);
       void refresh.then((list) => {
-        if (alive && gen === generation) setItems(list);
+        if (alive && gen === generation) {
+          setItems(list);
+          setLoading?.(false);
+        }
       });
     });
     return () => { alive = false; off(); };
-  }, [cacheKey, setItems, kind]);
+  }, [cacheKey, setItems, kind, setLoading]);
 }

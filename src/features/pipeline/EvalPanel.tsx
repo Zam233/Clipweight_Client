@@ -8,6 +8,8 @@
  * 不在这里"算成功"——成功率的口径在后端，前端不重复解释。
  */
 import { useCallback, useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Activity, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { evalApi, type EvalReportPayload, type EvalReportSummary } from '@/services/api';
 import { cn } from '@/lib/utils';
@@ -23,15 +25,16 @@ function num(v?: number | null, digits = 2): string {
 }
 
 const METRIC_LABELS: Record<string, string> = {
-  success_rate: '成功率',
-  avg_turns: '平均回合',
-  avg_tool_calls: '平均工具调用',
-  cost_avg_usd: '平均成本(USD)',
-  avg_duration_ms: '平均耗时(ms)',
-  replan_rate: '重规划率',
+  get success_rate() { return i18nT('admin_pipelineAdmin.k_df9dc72f'); },
+  get avg_turns() { return i18nT('feat_pipeline.k_0ff3e7b3'); },
+  get avg_tool_calls() { return i18nT('feat_pipeline.k_5340fcf1'); },
+  get cost_avg_usd() { return i18nT('feat_pipeline.k_f5d5ff0a'); },
+  get avg_duration_ms() { return i18nT('feat_pipeline.k_e091a01f'); },
+  get replan_rate() { return i18nT('feat_pipeline.k_e1a6b74b'); },
 };
 
 export function EvalPanel() {
+  useTranslation();
   const [items, setItems] = useState<EvalReportSummary[]>([]);
   const [selected, setSelected] = useState<string>('');
   const [payload, setPayload] = useState<EvalReportPayload | null>(null);
@@ -97,15 +100,13 @@ export function EvalPanel() {
       {cappedCount > 0 && (
         <p className="mb-2 rounded-cw-sm border border-warning/40 bg-warning/10 px-2 py-1 text-caption text-warning"
           data-testid="eval-capped-banner">
-          {cappedCount} 次运行撞到上限但已收口交付（capped），已从成功率统计中排除
-          {typeof eligibleRuns === 'number' ? `；有效样本 ${eligibleRuns} 次` : ''}。
+          {cappedCount} {i18nT('feat_pipeline.k_37bf9dbe')} {typeof eligibleRuns === 'number' ? i18nT('feat_pipeline.k_bac65405', { v0: eligibleRuns }) : ''}。
         </p>
       )}
       <div className="mb-2 flex items-center justify-between">
         <p className="text-label-sm text-on-surface-variant flex items-center gap-2">
           <Activity className="h-3.5 w-3.5" />
-          golden 评估（真跑）：均值 / 离散度 / 每次结果
-        </p>
+          {i18nT('feat_pipeline.k_34cef79b')} </p>
         <button
           type="button"
           onClick={() => void loadList()}
@@ -113,8 +114,7 @@ export function EvalPanel() {
           className="inline-flex items-center gap-1 rounded-cw-sm border border-outline-variant/40 px-2 py-1 text-label-sm text-on-surface-variant hover:border-outline/60 hover:text-on-surface disabled:opacity-50 cursor-pointer"
         >
           {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-          刷新
-        </button>
+          {i18nT('common.refresh')} </button>
       </div>
 
       {error && (
@@ -129,11 +129,10 @@ export function EvalPanel() {
           data-testid="eval-empty"
         >
           <p className="text-body-sm text-on-surface-variant">
-            {latestEmpty ? '还没有跑过评估（最近一份报告不存在）' : '还没有评估报告'}
+            {latestEmpty ? i18nT('feat_pipeline.k_999b30bd') : i18nT('feat_pipeline.k_bd87ef6d')}
           </p>
           <p className="mt-1 text-caption text-on-surface-variant/60">
-            这是正常空态，不是接口故障。生成一份报告：
-          </p>
+            {i18nT('feat_pipeline.k_1d2cbbb7')} </p>
           <p className="mt-1 font-mono text-caption text-on-surface-variant/60">
             python -m clipwright.services.golden_eval --topic g04_meme_burst --runs 3
           </p>
@@ -155,7 +154,7 @@ export function EvalPanel() {
                 >
                   <span className="block truncate">{it.topic || it.name}</span>
                   <span className="block text-on-surface-variant/60">
-                    {it.runs ?? 0} 次 · 成功 {pct(it.success_rate_mean)} · 波动{' '}
+                    {it.runs ?? 0} {i18nT('feat_pipeline.k_fcdfff9f')} {pct(it.success_rate_mean)} {i18nT('feat_pipeline.k_c72e350b')}{' '}
                     {num(it.success_rate_spread, 2)}
                     {it.capped_count ? ` · capped ${it.capped_count}` : ''}
                   </span>
@@ -178,7 +177,7 @@ export function EvalPanel() {
                           {key === 'success_rate' ? pct(m.mean) : num(m.mean, key === 'avg_duration_ms' ? 0 : 2)}
                         </p>
                         <p className="text-caption text-on-surface-variant/50">
-                          {m.min} ~ {m.max}（离散 {m.spread}）
+                          {m.min} ~ {m.max}{i18nT('feat_pipeline.k_17017355')} {m.spread}）
                         </p>
                       </div>
                     );
@@ -198,12 +197,12 @@ export function EvalPanel() {
                   <thead>
                     <tr className="text-on-surface-variant/70">
                       <th className="text-left font-normal">#</th>
-                      <th className="text-left font-normal">状态</th>
-                      <th className="text-left font-normal">收尾原因</th>
-                      <th className="text-right font-normal">回合</th>
-                      <th className="text-right font-normal">工具</th>
-                      <th className="text-right font-normal">成本</th>
-                      <th className="text-right font-normal">耗时</th>
+                      <th className="text-left font-normal">{i18nT('feat_workspace.k_62e951a6')}</th>
+                      <th className="text-left font-normal">{i18nT('feat_pipeline.k_6042b0f1')}</th>
+                      <th className="text-right font-normal">{i18nT('feat_copilot.k_52d27a21')}</th>
+                      <th className="text-right font-normal">{i18nT('feat_keyboard.k_a72ef18d')}</th>
+                      <th className="text-right font-normal">{i18nT('feat_copilot.k_5354b098')}</th>
+                      <th className="text-right font-normal">{i18nT('feat_copilot.k_a9704e19')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -224,7 +223,7 @@ export function EvalPanel() {
                 </table>
               </>
             ) : (
-              <p className="text-caption text-on-surface-variant/60">选一份报告查看详情</p>
+              <p className="text-caption text-on-surface-variant/60">{i18nT('feat_pipeline.k_1d006358')}</p>
             )}
           </div>
         </div>

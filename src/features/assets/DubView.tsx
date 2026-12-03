@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useProjectStore } from '@/stores/projectStore';
 import { useTimelineStore } from '@/stores/timelineStore';
 import { useHistoryStore } from '@/stores/historyStore';
@@ -10,9 +12,14 @@ import { uid } from '@/lib/utils';
 import { asText } from '@/lib/render';
 import { VoicePage } from '@/pages/VoicePage';
 import type { VoiceRecord, VoiceDubSegment } from '@/types/voice';
-import { Mic, Plus, Loader2, Check, X } from 'lucide-react';
+import { Mic, Plus, Loader2, Check, X, Volume2 } from 'lucide-react';
+
+function voiceRecordId(v: VoiceRecord): string {
+  return String((v as VoiceRecord & { voice_id?: string }).voice_id || v.id || '');
+}
 
 export function DubView() {
+  useTranslation();
   const voiceId = useProjectStore((s) => s.voiceId);
   const scriptText = useProjectStore((s) => s.scriptText);
   const setVoiceId = useProjectStore((s) => s.setVoiceId);
@@ -24,43 +31,45 @@ export function DubView() {
   const [dubError, setDubError] = useState<string | null>(null);
   const [dubSegments, setDubSegments] = useState<VoiceDubSegment[]>([]);
   const [dubAudioUrl, setDubAudioUrl] = useState<string | null>(null);
+  const [activeSegIdx, setActiveSegIdx] = useState(0);
   const [dubTotal, setDubTotal] = useState(0);
   const [added, setAdded] = useState(false);
 
-  // M-08（PRD §5B P2）：音色列表加载失败此前 `.catch(() => {})` 静默吞掉，
-  // 用户只看到空下拉。现在记一个可重试的状态，并给「重试」入口。
   const [voicesError, setVoicesError] = useState<string | null>(null);
   const refreshVoices = () => {
     setVoicesError(null);
     voiceApi.list()
       .then((list) => { setVoices(list); setVoicesError(null); })
       .catch((e: unknown) => {
-        setVoicesError(e instanceof Error ? e.message : '音色列表加载失败');
+        setVoicesError(e instanceof Error ? e.message : i18nT('feat_assets.k_14250002'));
       });
   };
   useEffect(() => {
     voiceApi.list().then(setVoices).catch((e: unknown) => {
-      setVoicesError(e instanceof Error ? e.message : '音色列表加载失败');
+      setVoicesError(e instanceof Error ? e.message : i18nT('feat_assets.k_14250002'));
     });
   }, []);
 
   const handleConfirm = async () => {
-    if (!voiceId) { setDubError('请先选择音色'); return; }
-    if (!scriptText.trim()) { setDubError('请输入配音文案'); return; }
+    if (!voiceId) { setDubError(i18nT('feat_assets.k_d0e88e60')); return; }
+    if (!scriptText.trim()) { setDubError(i18nT('feat_assets.k_94098a96')); return; }
     setDubbing(true);
     setDubError(null);
     setDubSegments([]);
     setDubAudioUrl(null);
+    setActiveSegIdx(0);
     setAdded(false);
     try {
       const res = await voiceApi.dub({ voice_id: voiceId, text: scriptText });
       setDubSegments(res.segments);
       setDubTotal(res.total_duration_sec);
-      const first = res.segments.find((s) => s.audio_url);
-      if (first?.audio_url) setDubAudioUrl(voiceApi.getAudioUrl(first.audio_url));
-      else setDubError('配音未返回音频');
-      // B21: 配音段写入 projectStore（供需求/管线 dub_segments 对齐场景时间）。
-      // 后端返回的段无 start/end，按累计时长计算时间轴区间。
+      const firstIdx = res.segments.findIndex((s) => s.audio_url);
+      if (firstIdx >= 0 && res.segments[firstIdx].audio_url) {
+        setActiveSegIdx(firstIdx);
+        setDubAudioUrl(voiceApi.getAudioUrl(res.segments[firstIdx].audio_url!));
+      } else {
+        setDubError(i18nT('feat_assets.k_16ed0468'));
+      }
       let cursor = 0;
       const mapped = res.segments.map((s) => {
         const dur = s.duration_sec && s.duration_sec > 0 ? s.duration_sec : 3;
@@ -72,7 +81,7 @@ export function DubView() {
     } catch (e: unknown) {
       const detail =
         (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
-        (e instanceof Error ? e.message : '配音失败');
+        (e instanceof Error ? e.message : i18nT('feat_assets.k_a25491b0'));
       setDubError(detail);
     } finally {
       setDubbing(false);
@@ -80,27 +89,20 @@ export function DubView() {
   };
 
   const handleAddToTimeline = () => {
-    // M-07（PRD §5B P2）：无可加段时提前返回——旧实现仍会 push 历史并建一条空音轨，
-    // 用户点了没反馈，时间线上多出一条永远没内容的轨道。
     const segs = dubSegments.filter((s) => s.audio_url);
     if (segs.length === 0) {
-      setDubError('没有可加入时间轴的配音段（请先完成一次配音）');
+      setDubError(i18nT('feat_assets.k_76994765'));
       return;
     }
     const store = useTimelineStore.getState();
-    // 先快照历史（addTrack 之前），避免撤销后残留空轨道
     useHistoryStore.getState().pushState(store.timeline, 'add-dub');
-    let track = store.timeline.tracks.find((t) => t.kind === 'audio');
+    let track = store.timeline.tracks.find((t) => t.kind === 'audio' && !t.locked);
     if (!track) {
       const tid = store.addTrack('audio');
-      // addTrack 后必须重读 store 状态（旧快照不含新轨道）
       track = useTimelineStore.getState().timeline.tracks.find((t) => t.id === tid);
     }
     if (!track) return;
     let atSec = track.clips.reduce((m, c) => Math.max(m, c.start_sec + c.duration_sec), 0);
-    // M-07：时长口径与 projectStore.dubSegments 同源——那里缺省按段 3s 估算
-    // （见 handleConfirm 的 `s.duration_sec > 0 ? ... : 3`）。旧实现这里用
-    // `dubTotal / segs.length`，与写进 projectStore 的区间错位/重叠。
     const fallbackDur = 3;
     for (const seg of segs) {
       const assetId = uid('dub');
@@ -112,19 +114,21 @@ export function DubView() {
         asset_id: assetId,
         duration_sec: dur,
         start_sec: atSec,
-        metadata: { title: seg.text?.slice(0, 20) || '配音片段' },
+        // WP-3.2: 写入持久化 metadata.url 防刷新断链
+        metadata: { title: seg.text?.slice(0, 20) || i18nT('feat_assets.k_af6e978d'), url },
       });
       atSec += dur;
     }
     setAdded(true);
   };
 
+  const playableSegs = dubSegments.filter((s) => s.audio_url);
+
   return (
     <div className="p-3 space-y-4">
       <div>
         <label className="flex items-center gap-1.5 text-label font-medium text-on-surface-variant mb-2">
-          <Mic className="w-3.5 h-3.5 text-track-audio" /> 音色
-          <span className="text-error">*</span>
+          <Mic className="w-3.5 h-3.5 text-track-audio" /> {i18nT('components.k_c4301894')} <span className="text-error">*</span>
         </label>
         <div className="flex gap-1.5">
           <select
@@ -133,14 +137,17 @@ export function DubView() {
             className="flex-1 bg-surface-container rounded-cw-xs px-2.5 py-1.5 text-body-sm text-on-surface
               outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
           >
-            <option value="">（请选择音色）</option>
-            {voices.map((v) => (
-              <option key={v.id} value={v.id}>{asText(v.voice_name)} ({asText(v.provider)})</option>
-            ))}
+            <option value="">{i18nT('feat_assets.k_d7094e36')}</option>
+            {voices.map((v) => {
+              const vid = voiceRecordId(v);
+              return (
+                <option key={vid} value={vid}>{asText(v.voice_name)} ({asText(v.provider)})</option>
+              );
+            })}
           </select>
           <button
             onClick={() => setPickerOpen(true)}
-            title="克隆 / 管理音色"
+            title={i18nT('feat_assets.k_acd5bc0a')}
             className="shrink-0 w-9 flex items-center justify-center bg-surface-container rounded-cw-xs
               border border-outline-variant/30 text-on-surface-variant hover:text-primary hover:border-primary
               transition-colors cursor-pointer"
@@ -150,22 +157,22 @@ export function DubView() {
         </div>
         {voicesError && (
           <p className="mt-1 text-caption text-error" data-testid="dub-voices-error">
-            音色列表加载失败：{voicesError}
+            {i18nT('feat_assets.k_292cebb7')}{voicesError}
             <button type="button" onClick={refreshVoices}
               className="ml-1.5 underline text-primary hover:no-underline cursor-pointer">
-              重试
+              {i18nT('common.retry')}
             </button>
           </p>
         )}
       </div>
 
       <div>
-        <label className="text-label font-medium text-on-surface-variant block mb-1.5">配音文案</label>
+        <label className="text-label font-medium text-on-surface-variant block mb-1.5">{i18nT('feat_assets.k_a564acb4')}</label>
         <textarea
           value={scriptText}
           onChange={(e) => setScriptText(e.target.value)}
           rows={5}
-          placeholder="输入要配音的文案…"
+          placeholder={i18nT('feat_assets.k_ff0b6a52')}
           className="w-full bg-surface-container rounded-cw-xs px-2.5 py-1.5 text-label-sm text-on-surface
             outline-none border border-outline-variant/30 focus:border-primary resize-none placeholder:text-on-surface-variant/50"
         />
@@ -173,16 +180,15 @@ export function DubView() {
 
       <Button onClick={handleConfirm} disabled={dubbing || !voiceId} className="w-full">
         {dubbing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-        {dubbing ? '配音中…' : '确认配音'}
+        {dubbing ? i18nT('feat_assets.k_e6338f67') : i18nT('feat_assets.k_9395f44b')}
       </Button>
 
       {dubError && (
         <div className="space-y-1" data-testid="dub-error">
           <p className="text-caption text-error">{dubError}</p>
-          {/* M-08：配音失败给可点重试（旧实现只有一行错误，用户得自己再点一次主按钮） */}
           <button type="button" onClick={handleConfirm} disabled={dubbing || !voiceId}
             className="text-caption text-primary underline hover:no-underline disabled:opacity-50 cursor-pointer">
-            重试配音
+            {i18nT('feat_assets.k_346f6903')}
           </button>
         </div>
       )}
@@ -190,31 +196,57 @@ export function DubView() {
       {dubAudioUrl && (
         <div className="space-y-2 border-t border-outline-variant/20 pt-3">
           <p className="text-caption text-on-surface-variant">
-            共 {dubSegments.filter((s) => s.audio_url).length} 段 · 总时长 {dubTotal.toFixed(0)}s
+            {i18nT('feat_assets.k_3b6ef811')} {playableSegs.length} {i18nT('feat_assets.k_f3162664')} {dubTotal.toFixed(0)}s
           </p>
           <AudioPlayer src={dubAudioUrl} />
+          {/* WP-3.2: 多段配音逐段试听列表 */}
+          {playableSegs.length > 1 && (
+            <ul className="max-h-36 overflow-y-auto space-y-1">
+              {dubSegments.map((seg, idx) => {
+                if (!seg.audio_url) return null;
+                const active = idx === activeSegIdx;
+                return (
+                  <li key={idx}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveSegIdx(idx);
+                        setDubAudioUrl(voiceApi.getAudioUrl(seg.audio_url!));
+                      }}
+                      className={`flex w-full items-center gap-1.5 rounded-cw-xs px-2 py-1 text-left text-caption transition-colors cursor-pointer ${
+                        active ? 'bg-primary/15 text-primary' : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      <Volume2 className="h-3 w-3 shrink-0" />
+                      <span className="flex-1 truncate">{asText(seg.text)}</span>
+                      <span className="shrink-0 font-mono text-[10px]">
+                        {(seg.duration_sec ?? 3).toFixed(1)}s
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           <Button size="sm" variant="outline" onClick={handleAddToTimeline} disabled={added} className="w-full">
-            {added ? '已加入时间轴' : '加入时间轴'}
+            {added ? i18nT('feat_assets.k_1bb55450') : i18nT('feat_assets.k_cdb1bd1c')}
           </Button>
         </div>
       )}
 
       {pickerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={() => setPickerOpen(false)}>
-          <div
-            className="relative w-full max-w-3xl h-[80vh] bg-surface rounded-cw-lg border border-outline-variant/40 shadow-xl overflow-hidden flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              onClick={() => setPickerOpen(false)}
-              className="absolute top-3 right-3 z-10 p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <VoicePage
-              embedded
-              onSelect={(v) => { setVoiceId(v.id); setPickerOpen(false); refreshVoices(); }}
-            />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setPickerOpen(false)}>
+          <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-surface rounded-cw-lg border border-outline-variant/40 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/30">
+              <span className="text-body-sm font-medium text-on-surface">{i18nT('feat_assets.k_acd5bc0a')}</span>
+              <button onClick={() => setPickerOpen(false)} className="p-1 rounded-cw-xs text-on-surface-variant hover:text-on-surface cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4">
+              <VoicePage />
+            </div>
           </div>
         </div>
       )}

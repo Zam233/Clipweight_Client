@@ -5,7 +5,9 @@
  * declarative JSON layouts; this engine handles state management, input
  * binding, API calls, and conditional rendering.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui';
 import { Loader2, AlertCircle, CheckCircle2, Info, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -74,14 +76,53 @@ function safeSeverity(raw: unknown): 'error' | 'info' | 'success' {
   return raw === 'error' || raw === 'success' ? raw : 'info';
 }
 
-/** C4：响应合并 state 时过滤原型污染键与未声明的目标键。 */
-function safeStateKey(key: string): boolean {
-  return key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
+/** C4：响应合并 state 时过滤原型污染键与空键。 */
+function safeStateKey(key: string | undefined): key is string {
+  return Boolean(key) && key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
 }
 
 export interface PluginOptionSource {
   value: string;
   label: string;
+}
+
+/**
+ * P10：递归收集控件声明的 `defaultValue`（以及 `select` 首项），
+ * 写入初始 state——否则未编辑的字段在按钮插值 `${key}` 时会丢失默认值变成空串。
+ */
+export function collectInitialState(
+  widgets: UIWidget[],
+  optionSources?: Record<string, PluginOptionSource[]>,
+): UIRenderState {
+  const seed: UIRenderState = {};
+  const walk = (list: UIWidget[]) => {
+    for (const w of list) {
+      if (!w || typeof w !== 'object') continue;
+      if (w.type === 'row' || w.type === 'column' || w.type === 'group') {
+        if (Array.isArray(w.children)) walk(w.children);
+        continue;
+      }
+      const key = (w as { key?: string }).key;
+      if (!safeStateKey(key)) continue;
+      if (w.type === 'textarea' || w.type === 'input' || w.type === 'string') {
+        if (w.defaultValue !== undefined) seed[key] = w.defaultValue;
+      } else if (w.type === 'checkbox') {
+        if (w.defaultValue !== undefined) seed[key] = w.defaultValue;
+      } else if (w.type === 'slider') {
+        seed[key] = w.defaultValue ?? w.min ?? 0;
+      } else if (w.type === 'select') {
+        const dynamic = w.optionsFrom ? (optionSources?.[w.optionsFrom] ?? []) : null;
+        const firstOpt = dynamic ? dynamic[0]?.value : w.options?.[0];
+        if (w.defaultValue !== undefined && w.defaultValue !== '') {
+          seed[key] = w.defaultValue;
+        } else if (firstOpt !== undefined) {
+          seed[key] = firstOpt;
+        }
+      }
+    }
+  };
+  walk(widgets);
+  return seed;
 }
 
 export function PluginLayoutRenderer({
@@ -108,31 +149,56 @@ export function PluginLayoutRenderer({
    * 缺省不发送（旧客户端语义）——不要回落到 stateKey，那会把合成键当 id 发。
    */
   contributionId?: string;
-  /** C4：管理页 UI 预览只读——button/file 禁用，image 不渲染外链。 */
+  /** C4：管理页 UI 预览只读——禁用全部输入控件、button/file，image 不渲染外链。 */
   readOnly?: boolean;
 }) {
-  // C4：状态按贡献身份隔离——身份变化时清空残留（渲染期条件重置，React 官方模式），
-  // 配合调用方传入的 React key 可保证不同 owner/id 的渲染器互不串用。
+  useTranslation();
+  const uidPrefix = useId();
   const identity = stateKey ?? owner ?? '';
-  const [state, setState] = useState<UIRenderState>({});
   // PL-03：先归一化整棵布局树，后续所有渲染点拿到的都是安全字符串。
   const safeLayout = useMemo(() => sanitizeLayout(layout), [layout]);
+  const optionSourcesRef = useRef(optionSources);
+  optionSourcesRef.current = optionSources;
+
+  // P10：初始化时将各控件 defaultValue 与 select 首项种入初始 state
+  const [state, setState] = useState<UIRenderState>(() =>
+    collectInitialState(safeLayout.widgets, optionSources),
+  );
   const updatingRef = useRef(false);
-  // P2-17 + C4：布局（schema）或贡献身份变化时重置渲染状态——旧实现跨插件/
-  // 跨版本复用 state，残留旧 key 会污染新布局取值，两个同 id 不同 owner 也会串用。
-  const layoutSig = JSON.stringify(safeLayout);
+
+  // P17：useMemo 缓存布局签名，并将跨身份/跨布局的 state 重置移出渲染期（useEffect）
+  const layoutSig = useMemo(() => JSON.stringify(safeLayout), [safeLayout]);
   const sig = `${identity}::${layoutSig}`;
   const prevSigRef = useRef(sig);
-  if (prevSigRef.current !== sig) {
-    // React 官方支持的「渲染期条件重置」模式
-    prevSigRef.current = sig;
-    setState({});
-  }
+  useEffect(() => {
+    if (prevSigRef.current !== sig) {
+      prevSigRef.current = sig;
+      setState(collectInitialState(safeLayout.widgets, optionSourcesRef.current));
+    }
+  }, [sig, safeLayout]);
+
+  // 异步到达的 optionSources 若为未设值的 select 补充首项默认值，不覆盖用户已选值
+  useEffect(() => {
+    if (!optionSources) return;
+    const seeded = collectInitialState(safeLayout.widgets, optionSources);
+    setState((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [k, v] of Object.entries(seeded)) {
+        if (next[k] === undefined && v !== undefined) {
+          next[k] = v;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [optionSources, safeLayout]);
+
   // 动作序号：丢弃过期响应，避免快速连点导致旧响应覆盖新状态
   const actionSeqRef = useRef(0);
 
   const setUIState = useCallback((key: string, value: unknown) => {
-    if (updatingRef.current) return;
+    if (updatingRef.current || !safeStateKey(key)) return;
     setState((s) => ({ ...s, [key]: value }));
   }, []);
 
@@ -184,7 +250,6 @@ export function PluginLayoutRenderer({
 
       const body = action.body ? resolveBody(action.body) : undefined;
       // C4：兼容旧版 ui.json 的 body.tool → body.name（仅 /api/tool/execute 且无 name）。
-      // toPluginProxyRequest 里也有兜底映射，这里补一次并显式告警一次，保证升级用户可用。
       let specBody = body;
       if (action.endpoint === '/api/tool/execute' && body) {
         const rec = body as Record<string, unknown>;
@@ -196,10 +261,14 @@ export function PluginLayoutRenderer({
       }
 
       const seq = ++actionSeqRef.current;
-      // Set loading state
-      if (action.loadingKey) {
+      // P10：不再写入 `[action.errorKey || '']: null` 空键污染 state
+      if (safeStateKey(action.loadingKey)) {
         updatingRef.current = true;
-        setState((s) => ({ ...s, [action.loadingKey!]: true, [action.errorKey || '']: null }));
+        setState((s) => {
+          const next: UIRenderState = { ...s, [action.loadingKey!]: true };
+          if (safeStateKey(action.errorKey)) next[action.errorKey] = null;
+          return next;
+        });
         updatingRef.current = false;
       }
 
@@ -212,28 +281,27 @@ export function PluginLayoutRenderer({
       if (seq !== actionSeqRef.current) return; // 过期响应，丢弃
 
       const updates: Record<string, unknown> = {};
-      if (action.loadingKey && safeStateKey(action.loadingKey)) {
+      if (safeStateKey(action.loadingKey)) {
         updates[action.loadingKey] = false;
       }
       if (!result.ok) {
         // 取消（用户主动）不写 errorKey，避免预览里出现误报错。
-        if (result.reason !== 'cancelled' && action.errorKey && safeStateKey(action.errorKey)) {
-          updates[action.errorKey] = result.message ?? '插件动作执行失败';
+        if (result.reason !== 'cancelled' && safeStateKey(action.errorKey)) {
+          updates[action.errorKey] = result.message ?? i18nT('feat_plugins.k_7387a625');
         }
       } else {
-        if (action.successKey && safeStateKey(action.successKey)) updates[action.successKey] = true;
-        if (action.errorKey && safeStateKey(action.errorKey)) updates[action.errorKey] = null;
-        // C4：响应合并 state 只允许 resultMap 显式声明的 key（无 resultMap 时
-        // 不再 Object.assign(updates, data) 全量合并），并过滤原型键。
+        if (safeStateKey(action.successKey)) updates[action.successKey] = true;
+        if (safeStateKey(action.errorKey)) updates[action.errorKey] = null;
+        // C4：响应合并 state 只允许 resultMap 显式声明的 key，并过滤原型键。
         if (action.resultMap) {
           const data = result.data;
-          for (const [stateKey, dataPath] of Object.entries(action.resultMap)) {
-            if (!safeStateKey(stateKey)) continue;
+          for (const [targetKey, dataPath] of Object.entries(action.resultMap)) {
+            if (!safeStateKey(targetKey)) continue;
             const val = String(dataPath).split('.').reduce((obj: unknown, k: string) => {
               if (obj && typeof obj === 'object') return (obj as Record<string, unknown>)[k];
               return undefined;
             }, data);
-            if (val !== undefined) updates[stateKey] = val;
+            if (val !== undefined) updates[targetKey] = val;
           }
         }
       }
@@ -241,33 +309,35 @@ export function PluginLayoutRenderer({
       setState((s) => ({ ...s, ...updates }));
       updatingRef.current = false;
     },
-    [state, owner, identity, contributionId, readOnly],
+    [state, owner, contributionId, readOnly],
   );
 
   const renderWidget = useMemo(
     () =>
-      (widget: UIWidget, idx: number): React.ReactNode => {
+      (widget: UIWidget, idx: number, path = ''): React.ReactNode => {
         const vis = widget.visibleWhen ? getValue(widget.visibleWhen) : true;
         if (!vis) return null;
+        const nodePath = path ? `${path}.${idx}` : String(idx);
 
         switch (widget.type) {
           case 'textarea': {
             const val = (getValue(widget.key) as string) ?? widget.defaultValue ?? '';
-            const inputId = `plui-${widget.key}-textarea`;
+            const inputId = `${uidPrefix}-${widget.key}-textarea-${nodePath}`;
             return (
-              <div key={widget.key}>
+              <div key={`textarea-${widget.key}-${nodePath}`}>
                 {widget.label && (
                   <label htmlFor={inputId} className="block text-label text-on-surface-variant mb-1">{widget.label}</label>
                 )}
                 <textarea
                   id={inputId}
                   value={val}
+                  disabled={readOnly}
                   onChange={(e) => setUIState(widget.key, e.target.value)}
                   placeholder={widget.placeholder}
                   rows={widget.rows ?? 3}
                   className="w-full bg-surface-container rounded-cw-sm px-3 py-2 text-body-sm text-on-surface
                     outline-none border border-outline-variant/30 focus:border-primary resize-none
-                    placeholder:text-on-surface-variant/40"
+                    placeholder:text-on-surface-variant/40 disabled:opacity-60"
                 />
               </div>
             );
@@ -277,9 +347,9 @@ export function PluginLayoutRenderer({
           case 'string':
           case 'input': {
             const val = (getValue(widget.key) as string) ?? widget.defaultValue ?? '';
-            const inputId = `plui-${widget.key}-input`;
+            const inputId = `${uidPrefix}-${widget.key}-input-${nodePath}`;
             return (
-              <div key={widget.key}>
+              <div key={`input-${widget.key}-${nodePath}`}>
                 {widget.label && (
                   <label htmlFor={inputId} className="block text-label text-on-surface-variant mb-1">{widget.label}</label>
                 )}
@@ -287,44 +357,44 @@ export function PluginLayoutRenderer({
                   id={inputId}
                   type="text"
                   value={val}
+                  disabled={readOnly}
                   onChange={(e) => setUIState(widget.key, e.target.value)}
                   placeholder={widget.placeholder}
                   className="w-full bg-surface-container rounded-cw-sm px-3 py-2 text-body-sm text-on-surface
                     outline-none border border-outline-variant/30 focus:border-primary
-                    placeholder:text-on-surface-variant/40"
+                    placeholder:text-on-surface-variant/40 disabled:opacity-60"
                 />
               </div>
             );
           }
 
           case 'select': {
-            // 选项来源两种：静态 `options` 或宿主白名单数据源 `optionsFrom`
-            // （例如 `voices` = 音色列表，由宿主管线提供；插件本身拿不到任意数据）。
             const dynamic = widget.optionsFrom ? (optionSources?.[widget.optionsFrom] ?? []) : null;
             const opts: Array<{ value: string; label: string }> = dynamic
               ? dynamic
               : (widget.options ?? []).map((o) => ({ value: o, label: o }));
             const val = (getValue(widget.key) as string) ?? widget.defaultValue ?? opts[0]?.value ?? '';
-            const inputId = `plui-${widget.key}-select`;
+            const inputId = `${uidPrefix}-${widget.key}-select-${nodePath}`;
             if (opts.length === 0) {
               return (
-                <div key={widget.key} className="text-caption text-on-surface-variant">
-                  {widget.label || widget.key}：暂无可用选项
-                  {widget.optionsFrom ? `（数据源 ${widget.optionsFrom} 为空）` : ''}
+                <div key={`select-${widget.key}-${nodePath}`} className="text-caption text-on-surface-variant">
+                  {widget.label || widget.key}{i18nT('residual.noOptionsAvailableSuffix')}
+                  {widget.optionsFrom ? i18nT('feat_plugins.emptyOptionSource', { v0: widget.optionsFrom }) : ''}
                 </div>
               );
             }
             return (
-              <div key={widget.key}>
+              <div key={`select-${widget.key}-${nodePath}`}>
                 {widget.label && (
                   <label htmlFor={inputId} className="block text-label text-on-surface-variant mb-1">{widget.label}</label>
                 )}
                 <select
                   id={inputId}
                   value={val}
+                  disabled={readOnly}
                   onChange={(e) => setUIState(widget.key, e.target.value)}
                   className="w-full bg-surface-container rounded-cw-sm px-3 py-2 text-body-sm text-on-surface
-                    outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
+                    outline-none border border-outline-variant/30 focus:border-primary cursor-pointer disabled:opacity-60"
                 >
                   {opts.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -337,12 +407,13 @@ export function PluginLayoutRenderer({
           case 'checkbox': {
             const val = (getValue(widget.key) as boolean) ?? widget.defaultValue ?? false;
             return (
-              <label key={widget.key} className="flex items-center gap-2 cursor-pointer select-none">
+              <label key={`checkbox-${widget.key}-${nodePath}`} className="flex items-center gap-2 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={val}
+                  disabled={readOnly}
                   onChange={(e) => setUIState(widget.key, e.target.checked)}
-                  className="w-4 h-4 accent-primary cursor-pointer"
+                  className="w-4 h-4 accent-primary cursor-pointer disabled:opacity-60"
                 />
                 {widget.label && <span className="text-label text-on-surface-variant">{widget.label}</span>}
               </label>
@@ -354,9 +425,9 @@ export function PluginLayoutRenderer({
             const max = widget.max ?? 100;
             const step = widget.step ?? 1;
             const val = (getValue(widget.key) as number) ?? widget.defaultValue ?? min;
-            const inputId = `plui-${widget.key}-slider`;
+            const inputId = `${uidPrefix}-${widget.key}-slider-${nodePath}`;
             return (
-              <div key={widget.key}>
+              <div key={`slider-${widget.key}-${nodePath}`}>
                 {widget.label && (
                   <label htmlFor={inputId} className="flex items-center justify-between text-label text-on-surface-variant mb-1">
                     <span>{widget.label}</span>
@@ -370,8 +441,9 @@ export function PluginLayoutRenderer({
                   max={max}
                   step={step}
                   value={val}
+                  disabled={readOnly}
                   onChange={(e) => setUIState(widget.key, Number(e.target.value))}
-                  className="w-full accent-primary cursor-pointer"
+                  className="w-full accent-primary cursor-pointer disabled:opacity-60"
                 />
               </div>
             );
@@ -381,7 +453,7 @@ export function PluginLayoutRenderer({
             const disabled = readOnly || (widget.disabledWhen ? !!getValue(widget.disabledWhen) : false);
             return (
               <Button
-                key={widget.label}
+                key={`button-${widget.label}-${nodePath}`}
                 size="sm"
                 onClick={() => handleAction(widget)}
                 disabled={disabled}
@@ -393,11 +465,10 @@ export function PluginLayoutRenderer({
           }
 
           case 'image': {
-            // C4：只读预览不渲染任何外链 http(s) src；其余场景也只允许 data:/blob:/同源相对路径。
             const src = safeImageSrc(getValue(widget.sourceField));
             if (!src) return null;
             return (
-              <div key={widget.sourceField} className="rounded-cw-sm overflow-hidden border border-outline-variant/20">
+              <div key={`image-${widget.sourceField}-${nodePath}`} className="rounded-cw-sm overflow-hidden border border-outline-variant/20">
                 <img src={src} alt={widget.alt ?? ''} className="w-full" />
               </div>
             );
@@ -405,7 +476,7 @@ export function PluginLayoutRenderer({
 
           case 'spinner': {
             return (
-              <div key="spinner" className="flex items-center justify-center gap-2 py-2">
+              <div key={`spinner-${nodePath}`} className="flex items-center justify-center gap-2 py-2">
                 <Loader2 className="w-4 h-4 animate-spin text-primary" />
                 {widget.label && <span className="text-caption text-on-surface-variant">{widget.label}</span>}
               </div>
@@ -421,12 +492,11 @@ export function PluginLayoutRenderer({
               success: 'border-track-video/20 bg-track-video/5 text-track-video',
             };
             const icons = { error: AlertCircle, info: Info, success: CheckCircle2 };
-            // C4：非法 severity 安全回退 info（不索引 undefined 导致白屏）。
             const severity = safeSeverity(widget.severity);
             const Icon = icons[severity];
             return (
               <div
-                key={widget.textField}
+                key={`alert-${widget.textField}-${nodePath}`}
                 className={cn('flex items-start gap-2 px-3 py-2 rounded-cw-sm border text-caption', colors[severity])}
               >
                 <Icon className="w-3.5 h-3.5 mt-0.5 shrink-0" />
@@ -439,7 +509,7 @@ export function PluginLayoutRenderer({
             const content = widget.contentField ? ((getValue(widget.contentField) as string) ?? widget.content) : widget.content;
             return (
               <p
-                key={widget.content}
+                key={`text-${nodePath}`}
                 className={cn(
                   'text-on-surface-variant',
                   widget.size === 'caption' ? 'text-caption' : 'text-body-sm',
@@ -453,11 +523,11 @@ export function PluginLayoutRenderer({
           case 'row': {
             return (
               <div
-                key={`row-${idx}`}
+                key={`row-${nodePath}`}
                 className="flex items-center gap-2"
                 style={{ gap: widget.gap != null ? `${widget.gap * 4}px` : undefined }}
               >
-                {(Array.isArray(widget.children) ? widget.children : []).map((w, i) => renderWidget(w, i))}
+                {(Array.isArray(widget.children) ? widget.children : []).map((w, i) => renderWidget(w, i, nodePath))}
               </div>
             );
           }
@@ -465,36 +535,31 @@ export function PluginLayoutRenderer({
           case 'column': {
             return (
               <div
-                key={`col-${idx}`}
+                key={`col-${nodePath}`}
                 className="flex flex-col"
                 style={{ gap: widget.gap != null ? `${widget.gap * 4}px` : '12px' }}
               >
-                {(Array.isArray(widget.children) ? widget.children : []).map((w, i) => renderWidget(w, i))}
+                {(Array.isArray(widget.children) ? widget.children : []).map((w, i) => renderWidget(w, i, nodePath))}
               </div>
             );
           }
 
           case 'group': {
             return (
-              <div key={`group-${idx}`} className="rounded-cw-sm border border-outline-variant/20 p-3 space-y-3">
+              <div key={`group-${nodePath}`} className="rounded-cw-sm border border-outline-variant/20 p-3 space-y-3">
                 {widget.title && <h4 className="text-label font-medium text-on-surface-variant">{widget.title}</h4>}
-                {(Array.isArray(widget.children) ? widget.children : []).map((w, i) => renderWidget(w, i))}
+                {(Array.isArray(widget.children) ? widget.children : []).map((w, i) => renderWidget(w, i, nodePath))}
               </div>
             );
           }
 
-          // 文件选择（2026-11-02 补）：值 = `File` 对象，经 onChange 交给宿主上传。
-          // 控件本身不发起网络请求（UIAction 只支持 JSON body，上传是多部分表单），
-          // 插件也就拿不到上传 API / 工作区路径 / 凭据 —— 这与「判断交给模型、
-          // 能力交给插件、执行归宿主」同一条边界。
           case 'file': {
             const raw = getValue(widget.key);
             const picked = typeof File !== 'undefined' && raw instanceof File ? raw : null;
-            // 宿主回填的字符串（上传后的路径/文件名）也要显示，否则上传完成控件看起来是空的
             const uploaded = typeof raw === 'string' ? raw : '';
             const fileName = picked?.name ?? (uploaded ? uploaded.split(/[\\/]/).pop() || uploaded : '');
             return (
-              <div key={widget.key}>
+              <div key={`file-${widget.key}-${nodePath}`}>
                 {widget.label && (
                   <div className="block text-label text-on-surface-variant mb-1">{widget.label}</div>
                 )}
@@ -502,6 +567,7 @@ export function PluginLayoutRenderer({
                   className={cn(
                     'w-full flex items-center justify-center gap-2 rounded-cw-sm py-2.5 px-3 text-label-sm cursor-pointer',
                     'border-2 border-dashed border-outline-variant/40 hover:border-primary/60 transition-colors',
+                    readOnly && 'opacity-60 cursor-not-allowed',
                     fileName ? 'text-on-surface' : 'text-on-surface-variant',
                   )}
                 >
@@ -512,21 +578,19 @@ export function PluginLayoutRenderer({
                     className="sr-only"
                     onChange={(e) => {
                       const f = e.target.files?.[0] ?? null;
-                      // 同一个文件再次选择必须能触发 onChange，所以清空原生 input 的值
                       e.target.value = '';
                       setUIState(widget.key, f);
                     }}
                   />
                   <Upload className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{fileName || widget.placeholder || '选择文件'}</span>
+                  <span className="truncate">{fileName || widget.placeholder || i18nT('feat_plugins.chooseFile')}</span>
                   {fileName && (
                     <button
                       type="button"
-                      title="清除已选文件"
-                      // label 包裹的按钮默认会继续触发文件选择，必须阻止
+                      title={i18nT('feat_plugins.clearSelectedFile')}
                       onClick={(e) => { e.preventDefault(); if (!readOnly) setUIState(widget.key, null); }}
                       disabled={readOnly}
-                      className="p-0.5 rounded-cw-xs text-on-surface-variant hover:text-error cursor-pointer shrink-0"
+                      className="p-0.5 rounded-cw-xs text-on-surface-variant hover:text-error cursor-pointer shrink-0 disabled:opacity-40"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -537,23 +601,19 @@ export function PluginLayoutRenderer({
           }
 
           default:
-            // P2-17: 未知控件不再静默丢弃——给可见占位提示（插件 UI 规范
-            // 演进/前端未实现该控件时用户与开发者都能立刻发现）
             return (
               <div
-                key={`unknown-${idx}`}
+                key={`unknown-${nodePath}`}
                 className="px-3 py-2 rounded-cw-sm border border-dashed border-outline-variant/50 text-caption text-on-surface-variant"
-                title={`未知控件类型: ${String((widget as { type?: unknown })?.type ?? '?')}`}
+                title={i18nT('feat_plugins.k_d9f0e767', { v0: String((widget as { type?: unknown })?.type ?? '?') })}
               >
-                此控件类型暂不支持（本版本前端未实现），已在插件 UI 中占位。
+                {i18nT('feat_plugins.k_e9134bb3')}
               </div>
             );
         }
       },
-    [getValue, handleAction, setUIState, readOnly, optionSources],
+    [getValue, handleAction, setUIState, readOnly, optionSources, uidPrefix],
   );
 
   return <div className="space-y-3">{safeLayout.widgets.map((w, i) => renderWidget(w, i))}</div>;
 }
-
-

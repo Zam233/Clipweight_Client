@@ -11,7 +11,9 @@
  *   行内可展开看详情；`doc_write` / `report` 直接给出产物路径（可复制）。
  */
 
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -65,14 +67,14 @@ const _PATH_KEYS = ['path', 'report_path', 'artifact_path', 'script_path', 'tool
  */
 function _semanticTags(detail: Record<string, unknown>): string[] {
   const tags: string[] = [];
-  if (detail.deduped === true) tags.push('结果已复用（去重）');
+  if (detail.deduped === true) tags.push(i18nT('feat_task.k_f7e64ec3'));
   const source = String(detail.source ?? '');
-  if (source === 'kernel') tags.push('由内核触发');
-  else if (source === 'internal') tags.push('后端内部动作');
+  if (source === 'kernel') tags.push(i18nT('feat_task.k_b061ad83'));
+  else if (source === 'internal') tags.push(i18nT('feat_task.k_ef77032f'));
   if (typeof detail.remaining_turns === 'number') {
-    tags.push(`剩余回合 ${detail.remaining_turns}`);
+    tags.push(i18nT('feat_task.k_72897ddf', { v0: detail.remaining_turns }));
   }
-  if (String(detail.kind ?? '') === 'skill') tags.push('技能');
+  if (String(detail.kind ?? '') === 'skill') tags.push(i18nT('feat_copilot.k_53da139b'));
   const kind = String(detail.kind ?? '');
   if (kind && kind !== 'skill' && kind !== 'preamble' && NARRATION_KIND_CN[kind]) {
     tags.push(NARRATION_KIND_CN[kind]);
@@ -80,7 +82,7 @@ function _semanticTags(detail: Record<string, unknown>): string[] {
   const mode = String(detail.mode ?? '');
   if (mode && RECEIPT_MODE_CN[mode]) tags.push(RECEIPT_MODE_CN[mode]);
   if (typeof detail.resolved === 'number' && detail.resolved > 0) {
-    tags.push(`处置 ${detail.resolved} 项`);
+    tags.push(i18nT('feat_task.k_21e63671', { v0: detail.resolved }));
   }
   const trigger = String(detail.trigger ?? '');
   if (trigger) tags.push(trigger);
@@ -103,6 +105,7 @@ function EventRow({ event, selected, onSelect }: {
   selected?: boolean;
   onSelect?: (event: TaskEvent) => void;
 }) {
+  useTranslation();
   const [open, setOpen] = useState(false);
   const detail = (event.detail || {}) as Record<string, unknown>;
   // checkpoint 即使 detail 为空也要能展开（否则默认折叠后内容永远看不到）
@@ -153,7 +156,7 @@ function EventRow({ event, selected, onSelect }: {
         {path && (
           <button
             type="button"
-            title="点击在应用内打开；Ctrl/⌘+点击用系统默认程序打开"
+            title={i18nT('feat_task.k_01fd7141')}
             data-event-path={path}
             className="ml-1 font-mono text-caption text-on-surface-variant/70 underline decoration-dotted hover:text-on-surface"
             onClick={(e) => { void handleArtifactClick(e, path); }}
@@ -171,8 +174,7 @@ function EventRow({ event, selected, onSelect }: {
               onClick={() => setOpen((v) => !v)}
             >
               {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-              详情
-            </button>
+              {i18nT('admin_preprocess.k_4f55ee1e')} </button>
             {open && (
               <pre
                 data-event-detail={event.seq}
@@ -188,23 +190,146 @@ function EventRow({ event, selected, onSelect }: {
   );
 }
 
+function _isFailedEvent(ev: TaskEvent): boolean {
+  if (ev.type === 'degradation' || ev.type === 'gate_hit') return true;
+  const d = (ev.detail || {}) as Record<string, unknown>;
+  const st = String(d.status ?? '').toLowerCase();
+  if (st === 'error' || st === 'failed' || Boolean(d.error)) return true;
+  if (ev.type === 'task_end' && String(d.reason ?? '').startsWith('gate:')) return true;
+  return false;
+}
+
+/** WP-3.1：本地渲染窗口（默认 250 条，既满足 200 条单页不截断契约，又避免 4000 条 DOM 卡顿） */
+const DEFAULT_EVENT_WINDOW = 250;
+
 export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, seqGap, onSelect, selectedSeq }: Props) {
-  // PRD B5：不再过滤任何事件类型（checkpoint 改为折叠展示）；store 已按上限有界
-  const visible = events;
-  if (visible.length === 0) {
+  useTranslation();
+  const [query, setQuery] = useState('');
+  const [onlyFailed, setOnlyFailed] = useState(false);
+  const [renderLimit, setRenderLimit] = useState(DEFAULT_EVENT_WINDOW);
+  const [showJumpLatest, setShowJumpLatest] = useState(false);
+  const feedRootRef = useRef<HTMLDivElement | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const stickBottomRef = useRef(true);
+
+  useEffect(() => {
+    setRenderLimit(DEFAULT_EVENT_WINDOW);
+  }, [query, onlyFailed]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return events.filter((ev) => {
+      if (onlyFailed && !_isFailedEvent(ev)) return false;
+      if (!q) return true;
+      const msg = asText(ev.message).toLowerCase();
+      const tool = asText((ev.detail as Record<string, unknown> | undefined)?.tool).toLowerCase();
+      return ev.type.toLowerCase().includes(q) || msg.includes(q) || tool.includes(q) || String(ev.seq).includes(q);
+    });
+  }, [events, query, onlyFailed]);
+
+  const rendered = useMemo(
+    () => (visible.length > renderLimit ? visible.slice(visible.length - renderLimit) : visible),
+    [visible, renderLimit],
+  );
+  const hiddenLocalCount = visible.length - rendered.length;
+
+  const findScrollParent = (): HTMLElement | null => {
+    let cur: HTMLElement | null = feedRootRef.current?.parentElement ?? null;
+    while (cur) {
+      const style = typeof window !== 'undefined' ? window.getComputedStyle(cur) : null;
+      const oy = style?.overflowY ?? '';
+      if (oy === 'auto' || oy === 'scroll' || cur.scrollHeight > cur.clientHeight + 4) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  };
+
+  useEffect(() => {
+    const parent = findScrollParent();
+    if (!parent) return undefined;
+    const onScroll = () => {
+      const dist = parent.scrollHeight - parent.scrollTop - parent.clientHeight;
+      const atBottom = dist <= 48;
+      stickBottomRef.current = atBottom;
+      setShowJumpLatest(!atBottom && parent.scrollHeight > parent.clientHeight + 80);
+    };
+    parent.addEventListener('scroll', onScroll, { passive: true });
+    return () => parent.removeEventListener('scroll', onScroll);
+  }, [events.length > 0]);
+
+  const lastSeq = visible.length ? visible[visible.length - 1].seq : 0;
+  useEffect(() => {
+    if (!stickBottomRef.current || visible.length === 0) return;
+    const parent = findScrollParent();
+    if (parent) {
+      parent.scrollTop = parent.scrollHeight;
+    }
+  }, [visible.length, lastSeq]);
+
+  const jumpToLatest = () => {
+    stickBottomRef.current = true;
+    setShowJumpLatest(false);
+    const parent = findScrollParent();
+    if (parent) parent.scrollTop = parent.scrollHeight;
+    endRef.current?.scrollIntoView?.({ block: 'end' });
+  };
+
+  if (events.length === 0) {
     return (
       <p className="text-caption text-on-surface-variant py-3">
-        还没有执行记录。任务开跑后这里会逐条出现「调用了什么、结果如何」。
-      </p>
+        {i18nT('feat_task.k_94f14044')} </p>
     );
   }
   const capped = events.length >= MAX_TASK_EVENTS;
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify(events, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `task_events_${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <>
+    <div ref={feedRootRef} className="relative">
+      <div className="mb-1 flex flex-wrap items-center gap-1.5 px-2" data-testid="event-feed-controls">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={i18nT('feat_task.searchEventsPlaceholder')}
+          data-testid="event-feed-search"
+          className="min-w-[120px] flex-1 rounded-cw-xs border border-outline-variant/30 bg-surface-container px-2 py-0.5 text-caption text-on-surface outline-none focus:border-primary"
+        />
+        <button
+          type="button"
+          data-testid="event-feed-only-failed"
+          aria-pressed={onlyFailed}
+          onClick={() => setOnlyFailed((v) => !v)}
+          className={cn(
+            'rounded-cw-xs border px-1.5 py-0.5 text-caption cursor-pointer',
+            onlyFailed
+              ? 'border-error/60 bg-error/10 text-error'
+              : 'border-outline-variant/40 text-on-surface-variant hover:text-on-surface',
+          )}
+        >
+          {i18nT('feat_task.filterOnlyFailed')}
+        </button>
+        <button
+          type="button"
+          data-testid="event-feed-export"
+          onClick={exportJson}
+          className="rounded-cw-xs border border-outline-variant/40 px-1.5 py-0.5 text-caption text-on-surface-variant hover:text-on-surface cursor-pointer"
+        >
+          {i18nT('feat_task.exportEventsJson')}
+        </button>
+      </div>
       {capped && (
         <p className="px-2 pb-1 text-caption text-on-surface-variant/60" data-testid="event-feed-cap">
-          只保留最近 {MAX_TASK_EVENTS} 条事件（更早的已从内存丢弃，完整记录见任务事件接口）。
-        </p>
+          {i18nT('feat_task.k_e7a8384b')} {MAX_TASK_EVENTS} {i18nT('feat_task.k_7760f8c6')} </p>
       )}
       {seqGap && (
         <p
@@ -212,9 +337,7 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
           data-testid="event-feed-gap"
           role="status"
         >
-          事件序号 {seqGap.from}–{seqGap.to} 这段服务端读不到（可能是溢出文件缺失）；
-          下方显示的是能读到的部分。
-        </p>
+          {i18nT('feat_task.k_d580bee3')} {seqGap.from}–{seqGap.to} {i18nT('feat_task.k_65acc312')} </p>
       )}
       {hasEarlierEvents && onLoadEarlier && (
         <button
@@ -223,11 +346,23 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
           className="mb-1 ml-2 rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-caption text-primary hover:border-primary"
           onClick={onLoadEarlier}
         >
-          加载更早的事件
+          {i18nT('feat_task.k_30a73b8d')} </button>
+      )}
+      {hiddenLocalCount > 0 && (
+        <button
+          type="button"
+          data-testid="event-feed-show-more"
+          className="mb-1 ml-2 rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-caption text-primary hover:border-primary cursor-pointer"
+          onClick={() => setRenderLimit((v) => v + DEFAULT_EVENT_WINDOW)}
+        >
+          {i18nT('feat_task.showEarlierLocalEvents', {
+            v0: Math.min(hiddenLocalCount, DEFAULT_EVENT_WINDOW),
+            v1: hiddenLocalCount,
+          })}
         </button>
       )}
-      <ol className={cn('space-y-1', className)} aria-label="调用记录">
-        {visible.map((event) => (
+      <ol className={cn('space-y-1', className)} aria-label={i18nT('feat_task.k_16e7d128')}>
+        {rendered.map((event) => (
           <EventRow
             key={event.seq}
             event={event}
@@ -236,7 +371,20 @@ export function EventFeed({ events, className, hasEarlierEvents, onLoadEarlier, 
           />
         ))}
       </ol>
-    </>
+      <div ref={endRef} />
+      {showJumpLatest && (
+        <div className="sticky bottom-2 flex justify-end pr-2 pointer-events-none">
+          <button
+            type="button"
+            data-testid="event-feed-jump-latest"
+            onClick={jumpToLatest}
+            className="pointer-events-auto rounded-full border border-primary/40 bg-surface-container-high/95 px-2.5 py-1 text-caption text-primary shadow-md hover:bg-primary hover:text-on-primary cursor-pointer"
+          >
+            {i18nT('feat_task.jumpToLatest')}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

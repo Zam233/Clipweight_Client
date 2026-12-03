@@ -5,27 +5,34 @@
  * 声明式描述内容，本壳按路由参数 `pageId` 匹配贡献并渲染。路由无需为
  * 插件动态注册（26 条内核路由保持不变），统一走 `/plugin/$pageId`。
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useParams, useNavigate } from '@tanstack/react-router';
+import { useTranslation } from 'react-i18next';
 import { StandardLayout } from '@/layouts/StandardLayout';
 import { Button } from '@/components/ui';
-import { Puzzle, ShieldAlert } from 'lucide-react';
+import { Loader2, Puzzle, ShieldAlert } from 'lucide-react';
 import { PluginLayoutRenderer } from '@/features/plugins/PluginLayoutRenderer';
-import { usePluginSlots } from '@/features/plugins/usePluginSlots';
-import { usableContributions } from '@/features/plugins/slots';
+import { usePluginSlotsState } from '@/features/plugins/usePluginSlots';
+import { usableContributions, type SlotContribution } from '@/features/plugins/slots';
+import { asText } from '@/lib/render';
+
+function resolvePageLayout(c: SlotContribution): unknown {
+  return c.layout ?? (c.payload as { layout?: unknown } | undefined)?.layout;
+}
 
 export function PluginPage() {
-  const { pageId } = useParams({ from: '/plugin/$pageId' });
+  const { t } = useTranslation();
+  const { pageId = '' } = useParams({ strict: false }) as { pageId?: string };
   const navigate = useNavigate();
-  const rawPages = usePluginSlots('page');
+  const { items: rawPages, loading } = usePluginSlotsState('page');
 
   // 账号系统已剥离：本地/单用户模式下一律视为管理员（admin_only 贡献照常可见）。
   const [isAdmin] = useState(true);
 
-  // C4：与其它入口同一可见性集合——无页面内容或 visibleWhen=false 的贡献不可达。
+  // P7：过滤与渲染统一读取 `page.layout ?? page.payload?.layout`，避免两套位置分裂。
   const pages = usableContributions(rawPages, {}, (c) => {
-    const payload = c.payload as { layout?: unknown; path?: unknown } | undefined;
-    return Boolean(payload?.layout) || Boolean(payload?.path);
+    const payload = c.payload as { path?: unknown } | undefined;
+    return Boolean(resolvePageLayout(c)) || Boolean(payload?.path);
   });
 
   // 匹配规则：贡献 id 或 payload.path 与路由参数一致
@@ -35,19 +42,29 @@ export function PluginPage() {
     return c.id === pageId || normalized === pageId;
   });
 
+  // P19：直达插件页首屏请求尚未完成时显示加载态，避免闪现 404。
+  if (!page && loading) {
+    return (
+      <StandardLayout title={t('pluginPage.title')}>
+        <div className="max-w-2xl mx-auto py-16 flex items-center justify-center gap-2 text-body-sm text-on-surface-variant">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>{t('common.loading')}</span>
+        </div>
+      </StandardLayout>
+    );
+  }
+
   const declaredAdminOnly =
     (page?.payload as { admin_only?: unknown } | undefined)?.admin_only === true;
   if (page && declaredAdminOnly && !isAdmin) {
     return (
-      <StandardLayout title="插件页面">
+      <StandardLayout title={t('pluginPage.title')}>
         <div className="max-w-2xl mx-auto py-16 text-center space-y-3">
           <ShieldAlert className="w-8 h-8 mx-auto text-on-surface-variant/60" />
-          <p className="text-body text-on-surface">该插件页面仅管理员可访问。</p>
-          <p className="text-label-sm text-on-surface-variant">
-            插件作者将该页面声明为 admin_only。如需访问，请联系管理员调整角色。
-          </p>
+          <p className="text-body text-on-surface">{t('pluginPage.adminOnly')}</p>
+          <p className="text-label-sm text-on-surface-variant">{t('pluginPage.adminOnlyDesc')}</p>
           <Button size="sm" variant="outline" onClick={() => navigate({ to: '/' })}>
-            返回首页
+            {t('common.backHome')}
           </Button>
         </div>
       </StandardLayout>
@@ -56,34 +73,34 @@ export function PluginPage() {
 
   if (!page) {
     return (
-      <StandardLayout title="插件页面">
+      <StandardLayout title={t('pluginPage.title')}>
         <div className="max-w-2xl mx-auto py-16 text-center space-y-3">
           <Puzzle className="w-8 h-8 mx-auto text-on-surface-variant/60" />
-          <p className="text-body text-on-surface">插件页面不存在或已被禁用。</p>
-          <p className="text-label-sm text-on-surface-variant">
-            若插件刚被启用/禁用，请稍候数秒后重试（贡献列表有 30 秒缓存）。
-          </p>
+          <p className="text-body text-on-surface">{t('pluginPage.notFound')}</p>
+          <p className="text-label-sm text-on-surface-variant">{t('pluginPage.notFoundDesc')}</p>
           <Button size="sm" variant="outline" onClick={() => navigate({ to: '/' })}>
-            返回首页
+            {t('common.backHome')}
           </Button>
         </div>
       </StandardLayout>
     );
   }
 
+  const pageLayout = resolvePageLayout(page);
+
   return (
-    <StandardLayout title={page.title}>
+    <StandardLayout title={asText(page.title)}>
       <div className="max-w-3xl mx-auto space-y-4">
-        {page.layout ? (
+        {pageLayout ? (
           <PluginLayoutRenderer
             key={`${page.owner ?? ''}:${page.id}`}
-            layout={page.layout as never}
+            layout={pageLayout as never}
             owner={page.owner}
             stateKey={`${page.owner ?? ''}:${page.id}`}
             contributionId={page.id}
           />
         ) : (
-          <p className="text-body-sm text-on-surface-variant">该插件页面未提供布局内容。</p>
+          <p className="text-body-sm text-on-surface-variant">{t('pluginPage.noLayout')}</p>
         )}
       </div>
     </StandardLayout>

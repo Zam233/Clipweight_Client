@@ -1,8 +1,10 @@
 import { Component } from 'react';
+import { t as i18nT } from '@/i18n';
 import type { ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RotateCcw, Home, Copy, Check } from 'lucide-react';
 import { reportCrash } from '@/lib/reportCrash';
 import { asText } from '@/lib/render';
+import { t } from '@/i18n';
 
 interface Props {
   children: ReactNode;
@@ -29,7 +31,7 @@ function componentStackHead(stack: string, limit = 8): string {
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
-  return lines.slice(0, limit).join('\n') || '(空)';
+  return lines.slice(0, limit).join('\n') || i18nT('components.k_9e1138c9');
 }
 
 /**
@@ -83,7 +85,7 @@ export class ErrorBoundary extends Component<Props, State> {
       `route: ${window.location.pathname}${window.location.search}`,
       error.stack ?? '',
       '--- component stack ---',
-      componentStack || '(空)',
+      componentStack || i18nT('components.k_9e1138c9'),
     ].join('\n');
     try {
       await navigator.clipboard.writeText(text);
@@ -102,10 +104,10 @@ export class ErrorBoundary extends Component<Props, State> {
           data-region={this.props.region}>
           <div className="mb-1 flex items-center gap-1.5 text-warning">
             <AlertTriangle className="h-3.5 w-3.5" />
-            <span className="font-medium">「{this.props.region}」这块没渲染出来</span>
+            <span className="font-medium">{t('errors.regionFailed', { region: this.props.region })}</span>
           </div>
           <p className="mb-1.5 text-on-surface-variant">
-            其余面板不受影响（点别的标签即可继续）。这条崩溃已自动上报后端。
+            {t('errors.regionFailedDesc')}
           </p>
           <pre className="mb-1.5 max-h-24 overflow-auto whitespace-pre-wrap rounded-cw-xs bg-surface-container p-1.5 font-mono text-caption text-error/90">
             {asText(error?.message)}
@@ -113,12 +115,12 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="flex gap-2">
             <button type="button" onClick={this.copyDetails}
               className="rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-on-surface-variant hover:border-primary">
-              {copied ? '已复制' : '复制详情'}
+              {copied ? t('errors.copied') : t('errors.copyDetails')}
             </button>
             <button type="button"
               onClick={() => this.setState({ hasError: false, error: null, componentStack: '' })}
               className="rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-on-surface-variant hover:border-primary">
-              重试
+              {t('common.retry')}
             </button>
           </div>
         </div>
@@ -144,12 +146,12 @@ export class ErrorBoundary extends Component<Props, State> {
             </span>
             <div>
               <p className="font-mono text-label-sm tracking-[0.3em] text-error uppercase">Render Interrupted</p>
-              <h1 className="text-title font-bold text-on-surface">界面渲染中断</h1>
+              <h1 className="text-title font-bold text-on-surface">{t('errors.renderInterrupted')}</h1>
             </div>
           </div>
 
           <p className="text-body text-on-surface-variant leading-relaxed mb-5">
-            编辑器遇到了一个未预期的错误。时间线保存在后端项目中——请先保存（Ctrl+S）再刷新；未保存的改动可能丢失。
+            {t('errors.renderInterruptedDesc')}
           </p>
 
           {/* error detail */}
@@ -162,7 +164,7 @@ export class ErrorBoundary extends Component<Props, State> {
                   className="flex items-center gap-1 text-caption text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
                 >
                   {copied ? <Check className="w-3 h-3 text-track-audio" /> : <Copy className="w-3 h-3" />}
-                  {copied ? '已复制' : '复制详情'}
+                  {copied ? t('errors.copied') : t('errors.copyDetails')}
                 </button>
               </div>
               <pre className="px-3 py-2.5 font-mono text-caption text-error/90 whitespace-pre-wrap leading-relaxed max-h-32 overflow-y-auto">
@@ -171,7 +173,7 @@ export class ErrorBoundary extends Component<Props, State> {
               {this.state.componentStack && (
                 <details className="border-t border-outline-variant/20" data-testid="render-error-stack">
                   <summary className="cursor-pointer px-3 py-1.5 font-mono text-caption text-on-surface-variant hover:text-primary">
-                    崩溃位置（组件栈）
+                    {t('errors.componentStack')}
                   </summary>
                   <pre className="px-3 pb-2.5 font-mono text-caption text-on-surface-variant/80 whitespace-pre-wrap leading-relaxed max-h-40 overflow-y-auto">
                     {componentStackHead(this.state.componentStack)}
@@ -188,14 +190,14 @@ export class ErrorBoundary extends Component<Props, State> {
               className="flex-1 flex items-center justify-center gap-2 h-11 rounded-cw-sm bg-primary text-on-primary
                 font-medium text-body-sm hover:bg-primary/90 active:scale-[0.98] transition-all cursor-pointer shadow-lg shadow-primary/20"
             >
-              <RotateCcw className="w-4 h-4" /> 重新加载
+              <RotateCcw className="w-4 h-4" /> {t('errors.reloadPage')}
             </button>
             <button
               onClick={this.goHome}
               className="flex-1 flex items-center justify-center gap-2 h-11 rounded-cw-sm border border-outline-variant/50
                 text-on-surface font-medium text-body-sm hover:bg-surface-container active:scale-[0.98] transition-all cursor-pointer"
             >
-              <Home className="w-4 h-4" /> 返回工作台
+              <Home className="w-4 h-4" /> {t('common.backWorkspace')}
             </button>
           </div>
         </div>

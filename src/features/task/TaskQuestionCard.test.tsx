@@ -145,4 +145,49 @@ describe('TaskQuestionCard', () => {
     expect(await screen.findByTestId('task-question-prompt')).toBeTruthy();
     expect(screen.getByTestId('task-question-prompt').textContent).toContain('重启后仍在等的问题');
   });
+
+  it('在自由文本输入框内按数字键 1-9 不劫持提交选项，按 Enter 提交自由文本', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(
+      <TaskQuestionCard
+        onSubmit={onSubmit}
+        questions={[{
+          question_id: 'q_key',
+          question: '请输入预算秒数',
+          options: [{ id: 'opt1', label: '选项一' }],
+          allow_free_text: true,
+        }]}
+      />,
+    );
+    const input = document.querySelector('[data-question-free-text="q_key"]') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    fireEvent.keyDown(input, { key: '1' });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '120秒' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
+      questionId: 'q_key',
+      optionId: null,
+      text: '120秒',
+    }));
+  });
+
+  it('SSE answer 事件覆盖初始 remote 待答问题，已答问题不再复活', async () => {
+    render(
+      <TaskQuestionCard
+        questions={[{
+          question_id: 'q_ans',
+          question: '旧问题',
+          options: [{ id: 'a', label: 'A' }],
+          allow_free_text: false,
+        }]}
+        events={[
+          { seq: 1, type: 'question', ts: '', message: '旧问题', detail: { question_id: 'q_ans', question: '旧问题' } },
+          { seq: 2, type: 'answer', ts: '', message: 'A', detail: { question_id: 'q_ans', option_id: 'a' } },
+        ]}
+      />,
+    );
+    expect(screen.queryByTestId('task-question-card')).toBeNull();
+  });
 });

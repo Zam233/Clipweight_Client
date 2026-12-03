@@ -16,9 +16,9 @@ function Slider({ value, onChange, min = 0, max = 100, step = 1, label, classNam
   // 值超出 [min,max]（如后端返回的越界数据）时：滑块钳位，标签显示真实值
   const clamped = Math.min(Math.max(value, min), max);
   return (
-    <div className={cn('flex items-center gap-2', className)}>
+    <div className={cn('flex items-center gap-1.5 min-w-0', className)}>
       {label && (
-        <span className="text-label text-on-surface-variant whitespace-nowrap min-w-[60px]">
+        <span className="text-label text-on-surface-variant whitespace-nowrap shrink-0 min-w-[46px]">
           {label}
         </span>
       )}
@@ -29,7 +29,7 @@ function Slider({ value, onChange, min = 0, max = 100, step = 1, label, classNam
         step={step}
         value={clamped}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="flex-1 h-1.5 rounded-cw-full appearance-none cursor-pointer
+        className="flex-1 min-w-0 w-full h-1.5 rounded-cw-full appearance-none cursor-pointer
           bg-outline-variant accent-primary
           [&::-webkit-slider-thumb]:appearance-none
           [&::-webkit-slider-thumb]:w-3.5
@@ -41,7 +41,7 @@ function Slider({ value, onChange, min = 0, max = 100, step = 1, label, classNam
           [&::-webkit-slider-thumb]:duration-short3
           [&::-webkit-slider-thumb]:hover:scale-110"
       />
-      <span className="text-label-sm text-on-surface-variant font-mono min-w-[36px] text-right">
+      <span className="text-label-sm text-on-surface-variant font-mono shrink-0 min-w-[28px] text-right">
         {value}
       </span>
     </div>

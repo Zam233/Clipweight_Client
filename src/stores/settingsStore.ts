@@ -1,10 +1,14 @@
 import { create } from 'zustand';
 import { loadPref, savePref } from '@/services/storage/localPrefs';
+import { DEFAULT_LOCALE, isSupportedLocale, loadAndSwitchLanguage, type LocaleCode } from '@/i18n';
+
+export type ThemePreference = 'system' | 'dark' | 'light';
 
 interface SettingsState {
   apiBaseUrl: string;
-  theme: 'dark' | 'light';
-  language: 'zh' | 'en';
+  theme: ThemePreference;
+  language: LocaleCode;
+  languageLoading: boolean;
   authToken: string | null;
   autoSave: boolean;
   autoSaveIntervalSec: number;
@@ -29,13 +33,16 @@ interface SettingsState {
   defaultResolution: { width: number; height: number };
   /** 轮 89：后端离线时是否回退演示假数据（生产默认关；仅本地体验可开） */
   allowDemoFallback: boolean;
+  /** 侧栏折叠偏好（持久化） */
+  sidebarCollapsed: boolean;
 
   // Actions
   setApiBaseUrl: (url: string) => void;
-  setTheme: (theme: 'dark' | 'light') => void;
-  setLanguage: (lang: 'zh' | 'en') => void;
+  setTheme: (theme: ThemePreference) => void;
+  setLanguage: (lang: LocaleCode) => Promise<boolean>;
   setAuthToken: (token: string | null) => void;
   setAutoSave: (enabled: boolean) => void;
+  setAutoSaveIntervalSec: (sec: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
   setSnapThreshold: (px: number) => void;
   setSnapToGrid: (enabled: boolean) => void;
@@ -47,6 +54,25 @@ interface SettingsState {
   setDefaultFps: (fps: number) => void;
   setDefaultResolution: (res: { width: number; height: number }) => void;
   setAllowDemoFallback: (v: boolean) => void;
+  setSidebarCollapsed: (v: boolean) => void;
+  /** 恢复默认本机偏好（保留 API 连接地址与内存态令牌） */
+  resetEditorPrefs: () => void;
+}
+
+export function resolveEffectiveTheme(pref: ThemePreference): 'dark' | 'light' {
+  if (pref === 'light' || pref === 'dark') return pref;
+  const prefersLight =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: light)').matches
+      : false;
+  return prefersLight ? 'light' : 'dark';
+}
+
+function applyThemeToDom(pref: ThemePreference) {
+  if (typeof document === 'undefined') return;
+  const effective = resolveEffectiveTheme(pref);
+  document.documentElement.classList.toggle('dark', effective === 'dark');
+  document.documentElement.classList.toggle('light', effective === 'light');
 }
 
 /** Load persisted editor preferences. */
@@ -54,11 +80,11 @@ function loadEditorPrefs() {
   const raw = loadPref<Record<string, unknown>>('editorPrefs', {});
   const num = (v: unknown, def: number, lo: number, hi: number) =>
     typeof v === 'number' && isFinite(v) ? Math.min(Math.max(v, lo), hi) : def;
-  // E7: 未存偏好时跟随系统深浅色（prefers-color-scheme）
-  const systemPrefersLight =
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(prefers-color-scheme: light)').matches
-      : false;
+  const theme: ThemePreference =
+    raw.theme === 'light' ? 'light'
+    : raw.theme === 'dark' ? 'dark'
+    : raw.theme === 'system' ? 'system'
+    : 'system';
   return {
     snapEnabled: typeof raw.snapEnabled === 'boolean' ? raw.snapEnabled : true,
     snapThresholdPx: num(raw.snapThresholdPx, 8, 0, 100),
@@ -66,12 +92,8 @@ function loadEditorPrefs() {
     snapGridSec: num(raw.snapGridSec, 1, 0.05, 60),
     showFramesInRuler: typeof raw.showFramesInRuler === 'boolean' ? raw.showFramesInRuler : false,
     showPerfPanel: typeof raw.showPerfPanel === 'boolean' ? raw.showPerfPanel : false,
-    /**
-     * E-07：三项「死设置」以前不在这个返回值里，读取端从返回值取恒为 undefined，
-     * 于是刷新后 autoSave 永远 true、默认帧率/分辨率永远回落硬编码。现在统一校验后返回。
-     */
     autoSave: typeof raw.autoSave === 'boolean' ? raw.autoSave : true,
-    // E-07：非法值不应被"钳到边界"当成有效偏好——损坏数据直接回落默认。
+    autoSaveIntervalSec: num(raw.autoSaveIntervalSec, 30, 10, 300),
     defaultFps: typeof raw.defaultFps === 'number'
       && isFinite(raw.defaultFps) && raw.defaultFps >= 1 && raw.defaultFps <= 240
       ? Math.round(raw.defaultFps) : 30,
@@ -83,22 +105,13 @@ function loadEditorPrefs() {
       if (!valid(r.width) || !valid(r.height)) return { width: 1920, height: 1080 };
       return { width: Math.round(r.width as number), height: Math.round(r.height as number) };
     })(),
-    /**
-     * 连续播放（devplan M1 · PRD W1.1/W1.2）。
-     *
-     * 默认值 = `true`（新路径：连续解码 + 解码池）。**只改变"从没存过这个偏好"的行为**：
-     * 用户显式存过 `false` 就尊重他——覆盖显式偏好会让升级后资源占用突变，
-     * 而他当初关掉它一定是有原因的（老机器/远程桌面）。
-     * 验收期仍保留设置项做 A/B，达标后再另开变更移除开关。
-     */
     previewContinuousPlayback: typeof raw.previewContinuousPlayback === 'boolean'
       ? raw.previewContinuousPlayback
       : true,
-    theme:
-      raw.theme === 'light' ? ('light' as const)
-      : raw.theme === 'dark' ? ('dark' as const)
-      : systemPrefersLight ? ('light' as const)
-      : ('dark' as const),
+    theme,
+    language: isSupportedLocale(raw.language) ? raw.language : DEFAULT_LOCALE,
+    allowDemoFallback: typeof raw.allowDemoFallback === 'boolean' ? raw.allowDemoFallback : false,
+    sidebarCollapsed: typeof raw.sidebarCollapsed === 'boolean' ? raw.sidebarCollapsed : false,
   };
 }
 
@@ -108,12 +121,10 @@ function loadEditorPrefs() {
 function loadConnectionPrefs() {
   const raw = loadPref<Record<string, unknown>>('connectionPrefs', {});
   if (raw.authToken !== undefined) {
-    // 迁移：清除历史遗留的明文 token
     savePref('connectionPrefs', {
       apiBaseUrl: typeof raw.apiBaseUrl === 'string' && raw.apiBaseUrl !== '' ? raw.apiBaseUrl : '',
     });
   }
-  // P2-09: 显式空串 = 用户清空（不回落环境变量）；键缺失 = 未设置（回落）
   if (typeof raw.apiBaseUrl === 'string') {
     return { apiBaseUrl: raw.apiBaseUrl };
   }
@@ -121,20 +132,16 @@ function loadConnectionPrefs() {
 }
 
 const prefs = loadEditorPrefs();
-// E-07：三项设置现在由 loadEditorPrefs 统一校验并返回，不再从返回值里读不存在的键。
 const connPrefs = loadConnectionPrefs();
-// 轮 89：演示回退开关持久化在 editorPrefs
-const rawAllowDemoFallback = loadPref<Record<string, unknown>>('editorPrefs', {}).allowDemoFallback;
 
-export const useSettingsStore = create<SettingsState>((set) => ({
-  // P0-11: 默认空串（同源）；持久化的旧 localStorage 值仍会被 loadConnectionPrefs 采用——
-  // 仅当用户显式在设置中清空 API 地址时回落到空串。WS 已移除（W9）。
+export const useSettingsStore = create<SettingsState>((set, get) => ({
   apiBaseUrl: connPrefs.apiBaseUrl ?? import.meta.env.VITE_API_BASE_URL ?? '',
   theme: prefs.theme,
-  language: 'zh',
+  language: prefs.language,
+  languageLoading: false,
   authToken: null,
   autoSave: prefs.autoSave,
-  autoSaveIntervalSec: 30,
+  autoSaveIntervalSec: prefs.autoSaveIntervalSec,
   maxUndoHistory: 200,
   snapEnabled: prefs.snapEnabled,
   snapThresholdPx: prefs.snapThresholdPx,
@@ -142,27 +149,41 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   snapGridSec: prefs.snapGridSec,
   cheatSheetOpen: false,
   showFramesInRuler: prefs.showFramesInRuler,
-  // O6: 性能诊断默认关（面向排障，不是日常 UI）
   showPerfPanel: prefs.showPerfPanel,
   previewContinuousPlayback: prefs.previewContinuousPlayback,
   defaultFps: prefs.defaultFps,
   defaultResolution: prefs.defaultResolution,
-  // 轮 89：演示回退默认关闭——生产环境后端不可达时应显示错误而非假数据
-  allowDemoFallback: typeof rawAllowDemoFallback === 'boolean' ? rawAllowDemoFallback : false,
+  allowDemoFallback: prefs.allowDemoFallback,
+  sidebarCollapsed: prefs.sidebarCollapsed,
 
   setApiBaseUrl: (url) => { set({ apiBaseUrl: url }); persistConnectionPrefs(); },
   setTheme: (theme) => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.classList.toggle('dark', theme === 'dark');
-      document.documentElement.classList.toggle('light', theme === 'light');
-    }
+    applyThemeToDom(theme);
     set({ theme });
     persistEditorPrefs();
   },
-  setLanguage: (lang) => set({ language: lang }),
+  setLanguage: async (lang) => {
+    if (!isSupportedLocale(lang)) return false;
+    set({ languageLoading: true });
+    try {
+      await loadAndSwitchLanguage(lang);
+      set({ language: lang, languageLoading: false });
+      persistEditorPrefs();
+      return true;
+    } catch (err) {
+      console.warn('[settingsStore] 语言切换失败:', err);
+      set({ languageLoading: false });
+      return false;
+    }
+  },
   // token 仅驻留内存，不持久化（审计 P0 修复）
   setAuthToken: (token) => { set({ authToken: token }); },
   setAutoSave: (enabled) => { set({ autoSave: enabled }); persistEditorPrefs(); },
+  setAutoSaveIntervalSec: (sec) => {
+    const clamped = Math.min(Math.max(Math.round(sec), 10), 300);
+    set({ autoSaveIntervalSec: clamped });
+    persistEditorPrefs();
+  },
   setSnapEnabled: (enabled) => { set({ snapEnabled: enabled }); persistEditorPrefs(); },
   setSnapThreshold: (px) => { set({ snapThresholdPx: px }); persistEditorPrefs(); },
   setSnapToGrid: (enabled) => { set({ snapToGrid: enabled }); persistEditorPrefs(); },
@@ -174,6 +195,30 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setDefaultFps: (fps) => { set({ defaultFps: fps }); persistEditorPrefs(); },
   setDefaultResolution: (res) => { set({ defaultResolution: res }); persistEditorPrefs(); },
   setAllowDemoFallback: (v) => { set({ allowDemoFallback: v }); persistEditorPrefs(); },
+  setSidebarCollapsed: (v) => { set({ sidebarCollapsed: v }); persistEditorPrefs(); },
+  resetEditorPrefs: () => {
+    const prevLang = get().language;
+    const defaults = {
+      theme: 'system' as ThemePreference,
+      autoSave: true,
+      autoSaveIntervalSec: 30,
+      snapEnabled: true,
+      snapThresholdPx: 8,
+      snapToGrid: false,
+      snapGridSec: 1,
+      showFramesInRuler: false,
+      showPerfPanel: false,
+      previewContinuousPlayback: true,
+      defaultFps: 30,
+      defaultResolution: { width: 1920, height: 1080 },
+      allowDemoFallback: false,
+      sidebarCollapsed: false,
+      language: prevLang,
+    };
+    applyThemeToDom(defaults.theme);
+    set(defaults);
+    persistEditorPrefs();
+  },
 }));
 
 function persistEditorPrefs() {
@@ -185,14 +230,15 @@ function persistEditorPrefs() {
     snapGridSec: s.snapGridSec,
     showFramesInRuler: s.showFramesInRuler,
     showPerfPanel: s.showPerfPanel,
-    // devplan M1：连续播放开关（默认关；人工验收后由用户开启）
     previewContinuousPlayback: s.previewContinuousPlayback,
     theme: s.theme,
+    language: s.language,
     allowDemoFallback: s.allowDemoFallback,
-    // P2-02: 默认帧率/分辨率/自动保存持久化（原死设置）
     defaultFps: s.defaultFps,
     defaultResolution: s.defaultResolution,
     autoSave: s.autoSave,
+    autoSaveIntervalSec: s.autoSaveIntervalSec,
+    sidebarCollapsed: s.sidebarCollapsed,
   });
 }
 
@@ -204,11 +250,15 @@ function persistConnectionPrefs() {
   });
 }
 
-// Apply stored theme on module load
-// 注意：Store 可能被非 DOM 环境（node 单测 / SSR）导入，模块级 DOM 访问必须守卫
+// Apply stored theme on module load + follow system theme when preference === 'system'
 if (typeof document !== 'undefined') {
-  document.documentElement.classList.toggle('dark', prefs.theme === 'dark');
-  document.documentElement.classList.toggle('light', prefs.theme === 'light');
+  applyThemeToDom(prefs.theme);
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    mq.addEventListener?.('change', () => {
+      if (useSettingsStore.getState().theme === 'system') {
+        applyThemeToDom('system');
+      }
+    });
+  }
 }
-
-

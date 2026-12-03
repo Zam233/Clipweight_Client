@@ -6,6 +6,8 @@
  */
 
 import { useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import { Badge } from '@/components/ui';
@@ -24,6 +26,7 @@ function _isNotable(entry: LedgerEntry): boolean {
 }
 
 export function DecisionTimeline({ entries, className }: Props) {
+  useTranslation();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const toggle = (id: string) =>
@@ -37,8 +40,7 @@ export function DecisionTimeline({ entries, className }: Props) {
   if (entries.length === 0) {
     return (
       <p className="text-caption text-on-surface-variant py-4">
-        本次运行还没有记录到任何环节（可能仍在进行）。
-      </p>
+        {i18nT('feat_supervisor.k_16e02fa4')} </p>
     );
   }
 
@@ -49,7 +51,7 @@ export function DecisionTimeline({ entries, className }: Props) {
     <div className={cn('space-y-2', className)}>
       {quiet.length > 0 && (
         <p className="text-caption text-on-surface-variant">
-          {quiet.length} 个环节正常完成：{quiet.map((e) => stageLabel(e.stage)).join('、')}
+          {quiet.length} {i18nT('feat_supervisor.k_8284c281')}{quiet.map((e) => stageLabel(e.stage)).join('、')}
         </p>
       )}
 
@@ -82,12 +84,12 @@ export function DecisionTimeline({ entries, className }: Props) {
                   <span className="w-3.5 shrink-0" />
                 )}
                 <span className="text-body-sm text-on-surface">{stageLabel(entry.stage)}</span>
-                <span className="text-caption text-on-surface-variant">第 {entry.attempt} 次</span>
+                <span className="text-caption text-on-surface-variant">{i18nT('feat_supervisor.k_dae828fe')} {entry.attempt} {i18nT('feat_copilot.k_5e5b8169')}</span>
                 <Badge variant={entry.decision === 'pass' ? 'success' : 'error'}>
                   {decisionLabel(entry.decision)}
                 </Badge>
                 {(entry.degradations?.length ?? 0) > 0 && (
-                  <Badge variant="warning">降级 {entry.degradations.length} 处</Badge>
+                  <Badge variant="warning">{i18nT('feat_sessionTimeline.k_d8518883')} {entry.degradations.length} {i18nT('feat_supervisor.k_59e25af6')}</Badge>
                 )}
                 <span className="ml-auto text-caption text-on-surface-variant">
                   {entry.duration_ms ? `${(entry.duration_ms / 1000).toFixed(1)}s` : ''}
@@ -98,7 +100,7 @@ export function DecisionTimeline({ entries, className }: Props) {
                 <div className="px-3 pb-2.5 space-y-1.5">
                   {entry.failure && (
                     <div className="text-caption text-error">
-                      失败原因：{entry.failure.blocking_point || entry.failure.category}
+                      {i18nT('feat_supervisor.k_6e6d7f07')}{entry.failure.blocking_point || entry.failure.category}
                       {(() => {
                         // B21c 起后端缺项在 AgentResult.needs（`entry.needs`）；
                         // 旧 supervisor 账本仍在 failure.needs 里镜像，两处都读。
@@ -106,9 +108,7 @@ export function DecisionTimeline({ entries, className }: Props) {
                           ? entry.needs
                           : (entry.failure?.needs ?? []);
                         return needs.length
-                          ? `（需要 ${needs
-                              .map((n) => `${stageLabel(n.from_stage || '')}补齐 ${n.field}`)
-                              .join('、')}）`
+                          ? i18nT('residual.needsPrefix', { v0: needs.map((n) => i18nT('feat_supervisor.k_07870f0d', { v0: stageLabel(n.from_stage || ''), v1: n.field })).join('、') })
                           : '';
                       })()}
                     </div>
@@ -117,17 +117,17 @@ export function DecisionTimeline({ entries, className }: Props) {
                     <div key={`${d.kind}-${i}`} className="text-caption text-on-surface-variant">
                       · {d.detail || d.kind}
                       {d.scope ? `（${d.scope}）` : ''}
-                      {d.impact ? ` — 影响：${d.impact}` : ''}
+                      {d.impact ? i18nT('feat_supervisor.k_0bc886e2', { v0: d.impact }) : ''}
                     </div>
                   ))}
                   {entry.warnings?.map((w, i) => (
                     <div key={`w-${i}`} className="text-caption text-on-surface-variant">
-                      · 警告：{w}
+                      {i18nT('feat_supervisor.k_6b077b8c')}{w}
                     </div>
                   ))}
                   {entry.model && (
                     <div className="text-caption text-on-surface-variant/70">
-                      使用模型：{entry.model}
+                      {i18nT('feat_supervisor.k_5a8088d1')}{entry.model}
                     </div>
                   )}
                 </div>

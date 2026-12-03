@@ -68,6 +68,10 @@ interface MediaEntry {
   isObjectUrl?: boolean;
   /** true when the media element fired an error event (404 / network) — keeps url for retry */
   error?: boolean;
+  /** WP-2.2：每素材串行缩略图抓取队列，防止并发 seek 串帧 */
+  thumbQueue?: Promise<unknown>;
+  /** WP-2.2：requestVideoFrameCallback 句柄，unregister 时必须取消 */
+  rvfcId?: number;
 }
 
 /** W16: 单素材缩略图缓存上限（数据 URL 可能很大，防内存无界增长）。
@@ -79,8 +83,12 @@ class MediaManager {
   private entries = new Map<string, MediaEntry>();
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
-  private analyserSource: MediaElementAudioSourceNode | null = null;
+  private analyserL: AnalyserNode | null = null;
+  private analyserR: AnalyserNode | null = null;
+  private splitter: ChannelSplitterNode | null = null;
+  private masterBus: GainNode | null = null;
   private sourceNodes = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
+  private gainNodes = new WeakMap<HTMLMediaElement, GainNode>();
 
   // ── 播放解码池（devplan T1.2）──────────────────────────────────────────────
   // 为什么要有它：`registerTimeline()` 会给时间线里**每一个** video clip 建一个
@@ -178,22 +186,25 @@ class MediaManager {
     this.presentedFrames.clear();
   }
 
-  /** 给一个 video 元素挂上 rVFC 计数（不支持时静默跳过）。 */
-  private hookFrameCounter(assetId: string, v: HTMLVideoElement): void {
+  /** 给一个 video 元素挂上 rVFC 计数（WP-2.2：记录句柄以便 unregister 取消）。 */
+  private hookFrameCounter(assetId: string, v: HTMLVideoElement, entry?: MediaEntry): void {
     type VideoWithRvfc = HTMLVideoElement & {
       requestVideoFrameCallback?: (cb: (now: number, meta: unknown) => void) => number;
     };
     const el = v as VideoWithRvfc;
     if (typeof el.requestVideoFrameCallback !== 'function') return;
     const step = () => {
+      const cur = this.entries.get(assetId);
+      if (!cur || cur.videoEl !== v) return;
       if (!this.presentedFrames.has(assetId)) this.presentedFrames.set(assetId, 0);
       this.presentedFrames.set(assetId, (this.presentedFrames.get(assetId) || 0) + 1);
       try {
-        el.requestVideoFrameCallback?.(step);
+        cur.rvfcId = el.requestVideoFrameCallback?.(step);
       } catch { /* 元素被移除 */ }
     };
     try {
-      el.requestVideoFrameCallback(step);
+      const id = el.requestVideoFrameCallback(step);
+      if (entry) entry.rvfcId = id;
     } catch { /* ignore */ }
   }
 
@@ -227,7 +238,7 @@ class MediaManager {
         this.notify(assetId);
       });
       entry.videoEl = v;
-      this.hookFrameCounter(assetId, v);
+      this.hookFrameCounter(assetId, v, entry);
     } else if (kind === 'audio') {
       const a = new Audio();
       a.src = url;
@@ -273,7 +284,7 @@ class MediaManager {
         this.notify(assetId);
       });
       entry.videoEl = v;
-      this.hookFrameCounter(assetId, v);
+      this.hookFrameCounter(assetId, v, entry);
     } else if (kind === 'audio') {
       const a = new Audio();
       a.src = url;
@@ -403,6 +414,13 @@ class MediaManager {
     const e = this.entries.get(assetId);
     if (!e) return;
     if (e.videoEl) {
+      if (e.rvfcId !== undefined) {
+        const cancelRvfc = (e.videoEl as HTMLVideoElement & { cancelVideoFrameCallback?: (id: number) => void }).cancelVideoFrameCallback;
+        if (typeof cancelRvfc === 'function') {
+          try { cancelRvfc.call(e.videoEl, e.rvfcId); } catch { /* ignore */ }
+        }
+        e.rvfcId = undefined;
+      }
       e.videoEl.pause();
       e.videoEl.removeAttribute('src');
       e.videoEl.load();
@@ -416,8 +434,10 @@ class MediaManager {
     e.thumbnails.clear();
     if (e.isObjectUrl) URL.revokeObjectURL(e.url);
     this.entries.delete(assetId);
-    // M-09：sourceNodes 是 WeakMap（以元素为键），元素随 entry 释放后可被 GC，
-    // 无需手动删除；AudioContext 的关闭统一放在 clear()。
+    // WP-2.2：回收诊断计数与解码池缓存状态
+    this.presentedFrames.delete(assetId);
+    this.frozenIds.delete(assetId);
+    this.activeKey = '';
     this.notify(assetId);
   }
 
@@ -431,7 +451,14 @@ class MediaManager {
       try { void this.audioCtx.close(); } catch { /* already closed */ }
       this.audioCtx = null;
       this.analyser = null;
+      this.analyserL = null;
+      this.analyserR = null;
+      this.splitter = null;
+      this.masterBus = null;
     }
+    this.presentedFrames.clear();
+    this.frozenIds.clear();
+    this.activeKey = '';
   }
 
   /** Pause all playing media elements without releasing them. */
@@ -561,38 +588,74 @@ class MediaManager {
       return cached;
     }
 
-    // V7: 缩略图改用独立隐藏 video 元素——原实现直接 seek 预览共享的
-    // videoEl，播放中抓帧导致预览跳帧闪烁
+    // V7 + WP-2.2：缩略图使用独立隐藏 video 元素 + 每素材串行队列（防止并发 seek 串帧），并监听 error 及时收尾
     if (e.kind === 'video' && e.url) {
-      const tv = this.ensureThumbVideo(e);
-      if (!tv) return null;
-      return new Promise((resolve) => {
-        const grab = () => {
-          try {
-            const c = document.createElement('canvas');
-            const scale = width / (tv.videoWidth || width);
-            c.width = width;
-            c.height = Math.round((tv.videoHeight || 90) * scale);
-            const ctx = c.getContext('2d')!;
-            ctx.drawImage(tv, 0, 0, c.width, c.height);
-            const dataUrl = c.toDataURL('image/jpeg', 0.7);
-            e.thumbnails.set(bucket, dataUrl);
-            this.touchThumb(e, bucket);
-            resolve(dataUrl);
-          } catch {
-            resolve(null);
-          }
-        };
-        if (tv.readyState >= 2) {
-          tv.currentTime = Math.min(bucket, (e.durationSec || bucket) - 0.05);
-          tv.addEventListener('seeked', grab, { once: true });
-        } else {
-          tv.addEventListener('loadeddata', () => {
-            tv.currentTime = Math.min(bucket, (e.durationSec || bucket) - 0.05);
-            tv.addEventListener('seeked', grab, { once: true });
-          }, { once: true });
+      if (!this.ensureThumbVideo(e)) return null;
+      const run = async (): Promise<string | null> => {
+        const cur = this.entries.get(assetId);
+        if (!cur || cur !== e) return null;
+        const again = cur.thumbnails.get(bucket);
+        if (again) {
+          this.touchThumb(cur, bucket);
+          return again;
         }
+        const tv = this.ensureThumbVideo(cur);
+        if (!tv) return null;
+        return new Promise((resolve) => {
+          let settled = false;
+          const finish = (val: string | null) => {
+            if (settled) return;
+            settled = true;
+            tv.removeEventListener('seeked', grab);
+            tv.removeEventListener('loadeddata', onLoaded);
+            tv.removeEventListener('error', onErr);
+            resolve(val);
+          };
+          const onErr = () => {
+            cur.thumbnails.delete(bucket);
+            finish(null);
+          };
+          const grab = () => {
+            try {
+              const c = document.createElement('canvas');
+              const scale = width / (tv.videoWidth || width);
+              c.width = width;
+              c.height = Math.round((tv.videoHeight || 90) * scale);
+              const ctx = c.getContext('2d')!;
+              ctx.drawImage(tv, 0, 0, c.width, c.height);
+              const dataUrl = c.toDataURL('image/jpeg', 0.7);
+              cur.thumbnails.set(bucket, dataUrl);
+              this.touchThumb(cur, bucket);
+              finish(dataUrl);
+            } catch {
+              cur.thumbnails.delete(bucket);
+              finish(null);
+            }
+          };
+          const target = Math.max(0, Math.min(bucket, (cur.durationSec || bucket) - 0.05));
+          const onLoaded = () => {
+            try {
+              tv.addEventListener('seeked', grab, { once: true });
+              tv.currentTime = target;
+            } catch {
+              onErr();
+            }
+          };
+          tv.addEventListener('error', onErr, { once: true });
+          if (tv.readyState >= 2) {
+            onLoaded();
+          } else {
+            tv.addEventListener('loadeddata', onLoaded, { once: true });
+          }
+        });
+      };
+      const start = (): Promise<string | null> => run();
+      const next = e.thumbQueue ? e.thumbQueue.then(start, start) : start();
+      const queued = next.then(() => undefined, () => undefined).finally(() => {
+        if (e.thumbQueue === queued) e.thumbQueue = undefined;
       });
+      e.thumbQueue = queued;
+      return next;
     }
     return null;
   }
@@ -757,49 +820,99 @@ class MediaManager {
     return this.audioCtx;
   }
 
-  /** Attach analyser to an audio-capable media entry for level metering. */
+  /** Attach WebAudio GainNode (0-200%) + true stereo ChannelSplitterNode(2) analysers. */
   attachAnalyser(assetId: string): AnalyserNode | null {
     const e = this.entries.get(assetId);
     if (!e || (e.kind !== 'audio' && e.kind !== 'video')) return null;
     const el = e.audioEl ?? e.videoEl;
     if (!el) return null;
-    const ctx = this.ensureAudioCtx();
-    // 浏览器可能以 suspended 状态创建 AudioContext（非用户手势路径），静默无声；
-    // 播放已由用户点击触发，此时尝试恢复
+    let ctx: AudioContext;
+    try {
+      ctx = this.ensureAudioCtx();
+    } catch {
+      return null;
+    }
     if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    if (!this.masterBus) {
+      this.masterBus = typeof ctx.createGain === 'function' ? ctx.createGain() : null;
+    }
     if (!this.analyser) {
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 256;
       this.analyser.smoothingTimeConstant = 0.8;
-      this.analyser.connect(ctx.destination);
+      if (this.masterBus) {
+        this.masterBus.connect(this.analyser);
+        this.analyser.connect(ctx.destination);
+        if (typeof ctx.createChannelSplitter === 'function') {
+          try {
+            this.splitter = ctx.createChannelSplitter(2);
+            this.analyserL = ctx.createAnalyser();
+            this.analyserR = ctx.createAnalyser();
+            this.analyserL.fftSize = 256;
+            this.analyserR.fftSize = 256;
+            this.analyserL.smoothingTimeConstant = 0.8;
+            this.analyserR.smoothingTimeConstant = 0.8;
+            this.masterBus.connect(this.splitter);
+            this.splitter.connect(this.analyserL, 0);
+            this.splitter.connect(this.analyserR, 1);
+          } catch { /* fallback to mono analyser */ }
+        }
+      } else {
+        this.analyser.connect(ctx.destination);
+      }
     }
     let src = this.sourceNodes.get(el);
     if (!src) {
-      src = ctx.createMediaElementSource(el);
+      try {
+        src = ctx.createMediaElementSource(el);
+      } catch {
+        return this.analyser;
+      }
       this.sourceNodes.set(el, src);
-      // V1 修复: 每个 MediaElementSource 创建后永久连接到 analyser，
-      // 多个 source 可同时输入（BGM+配音同响），不再断开上一个 source。
-      try { src.connect(this.analyser); } catch { /* already connected */ }
+      if (this.masterBus && typeof ctx.createGain === 'function') {
+        const gain = ctx.createGain();
+        this.gainNodes.set(el, gain);
+        try {
+          src.connect(gain);
+          gain.connect(this.masterBus);
+        } catch { /* already connected */ }
+      } else {
+        try { src.connect(this.analyser); } catch { /* already connected */ }
+      }
     }
     return this.analyser;
   }
 
-  /** Get current audio levels (0-1) — simplified peak detection. */
+  /** WP-2.2：设置单素材 GainNode 增益（0–2.0 即 0–200%），返回是否已走 GainNode。 */
+  setElementGain(assetId: string, gain: number): boolean {
+    const e = this.entries.get(assetId);
+    const el = e?.audioEl ?? e?.videoEl;
+    if (!el) return false;
+    const node = this.gainNodes.get(el);
+    if (!node) return false;
+    const clamped = Math.max(0, Math.min(2, Number.isFinite(gain) ? gain : 0));
+    node.gain.value = clamped;
+    return true;
+  }
+
+  /** WP-2.2：真实左右声道电平（ChannelSplitterNode(2) → L/R AnalyserNode）。 */
   getAudioLevels(): [number, number] {
+    const peakOf = (node: AnalyserNode): number => {
+      const data = new Uint8Array(node.frequencyBinCount);
+      node.getByteTimeDomainData(data);
+      let max = 0;
+      for (let i = 0; i < data.length; i += 1) {
+        const v = Math.abs(data[i] / 128 - 1);
+        if (v > max) max = v;
+      }
+      return Math.min(1, max);
+    };
+    if (this.analyserL && this.analyserR) {
+      return [peakOf(this.analyserL), peakOf(this.analyserR)];
+    }
     if (!this.analyser) return [0, 0];
-    const data = new Uint8Array(this.analyser.frequencyBinCount);
-    this.analyser.getByteTimeDomainData(data);
-    let leftMax = 0;
-    let rightMax = 0;
-    for (let i = 0; i < data.length; i += 2) {
-      const v = Math.abs(data[i] / 128 - 1);
-      if (v > leftMax) leftMax = v;
-    }
-    for (let i = 1; i < data.length; i += 2) {
-      const v = Math.abs(data[i] / 128 - 1);
-      if (v > rightMax) rightMax = v;
-    }
-    return [Math.min(1, leftMax), Math.min(1, rightMax)];
+    const mono = peakOf(this.analyser);
+    return [mono, mono];
   }
 }
 

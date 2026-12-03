@@ -1,4 +1,7 @@
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
+import { Z_CLASS } from '@/components/ui/zIndex';
 
 export interface TimelineContextMenuItem {
   label: string;
@@ -21,6 +24,7 @@ export function TimelineContextMenu({ x, y, items, onClose }: {
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  useModalKeybindingGuard(true);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -44,12 +48,12 @@ export function TimelineContextMenu({ x, y, items, onClose }: {
   const left = Math.max(4, Math.min(x, window.innerWidth - estW - 8));
   const top = Math.max(4, Math.min(y, window.innerHeight - estH - 8));
 
-  return (
+  const content = (
     <div
       ref={ref}
       style={{ left, top }}
-      className="fixed z-50 min-w-[190px] bg-surface-container-high border border-outline-variant/40
-        rounded-cw-sm shadow-xl py-1 select-none"
+      className={`fixed ${Z_CLASS.popover} min-w-[190px] bg-surface-container-high border border-outline-variant/40
+        rounded-cw-sm shadow-xl py-1 select-none`}
       onContextMenu={(e) => e.preventDefault()}
     >
       {items.map((it, i) => (
@@ -72,4 +76,5 @@ export function TimelineContextMenu({ x, y, items, onClose }: {
       ))}
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }

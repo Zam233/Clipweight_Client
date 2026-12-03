@@ -1,21 +1,30 @@
-import { useEffect, useRef, useState } from 'react';
-import { useSettingsStore } from '@/stores/settingsStore';
-import { healthApi, assetApi, resetApiClient } from '@/services/api';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import { useTranslation } from 'react-i18next';
+import {
+  AlertTriangle, ArrowUpRight, ChevronDown, Eye, EyeOff, FolderOpen, Gauge,
+  Keyboard, Palette, RefreshCw, RotateCcw, Ruler, Search, Server, Shield, X,
+} from 'lucide-react';
+import { useSettingsStore, type ThemePreference } from '@/stores/settingsStore';
+import { useHealthStore, type ConnectionDiagResult } from '@/stores/healthStore';
+import { buildHealthComponents } from '@/pages/useBackendHealth';
+import { assetApi, resetApiClient } from '@/services/api';
 import { getApiClient } from '@/services/api/client';
+import { AVAILABLE_LOCALES } from '@/i18n';
 import { Button, Badge, Slider } from '@/components/ui';
 import { asText } from '@/lib/render';
-import {
-  Server, Palette, Ruler, Save, RefreshCw, FolderOpen, Gauge,
-  Keyboard, SlidersHorizontal,
-} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { toast } from '@/stores/toastStore';
 import { keybindingEngine } from '@/features/keyboard/KeybindingEngine';
 import { useKeybindingStore } from '@/features/keyboard/keybindingStore';
+import {
+  findKeybindingConflicts,
+  type KeybindingMeta,
+} from '@/features/keyboard/defaultBindings';
+import type { PrefSectionId } from './SettingsSearchIndex';
 
-/** 偏好设置的分区开关（首页「设置」tab 只放常用的，独立设置页放全部）。 */
 export interface PreferencesPanelProps {
-  /** 后端连接（API 地址 + 连通性测试） */
   connection?: boolean;
-  /** 用量统计（需要后端） */
   usage?: boolean;
   appearance?: boolean;
   timeline?: boolean;
@@ -23,16 +32,23 @@ export interface PreferencesPanelProps {
   demoMode?: boolean;
   materialSources?: boolean;
   keybindings?: boolean;
+  /** 从搜索或侧栏定位进入时的高亮字段键 */
+  highlightKey?: string | null;
+  /** 从侧栏点击锚点时自动平滑滚动到该分区 */
+  focusSection?: PrefSectionId | null;
 }
 
+const FPS_PRESETS = [24, 25, 30, 60] as const;
+const AUTOSAVE_INTERVALS = [15, 30, 60, 120] as const;
+
 /**
- * PreferencesPanel — 本地偏好设置的**唯一实现**。
+ * PreferencesPanel — 本地偏好设置统一面板（M3 全面升级版）。
  *
- * 为什么抽出来：首页「设置」tab 与独立设置页此前各写一套几乎相同的控件
- * （主题/语言/自动保存/帧率/分辨率/吸附…），是"大量重复"的直接来源；
- * 而且两套实现已经漂移——首页给的是「帧率」「分辨率」「吸附」「标尺帧标记」，
- * 独立页给的是「默认帧率」「吸附阈值」「默认分辨率预设」，同一件事两种说法、
- * 两组不同的字段。现在两边渲染同一份组件，只按需要开关分区。
+ * - 连接与鉴权：补齐内存态 `CLIPWRIGHT_API_TOKEN` 输入框 + 四态组件级诊断；
+ * - 外观与语言：主题三态（跟随系统/暗/亮）+ 动态加载语言 JSON；
+ * - 编辑器与时间轴：常用默认值 + 折叠进阶项（网格吸附/帧标记/连续播放/性能面板/演示回退）+ 一键重置；
+ * - 快捷键：冷启动可见完整默认表 + 搜索 + 分类筛选 + 录制冲突检测；
+ * - 用量与素材源：刷新 + 快捷跳转管线监控与后端配置。
  */
 export function PreferencesPanel({
   connection = true,
@@ -43,45 +59,142 @@ export function PreferencesPanel({
   demoMode = true,
   materialSources = true,
   keybindings = true,
+  highlightKey = null,
+  focusSection = null,
 }: PreferencesPanelProps = {}) {
+  const { t, i18n } = useTranslation();
   const s = useSettingsStore();
-  const [health, setHealth] = useState<'idle' | 'checking' | 'ok' | 'fail'>('idle');
+
+  // ── 连接与四态诊断 ──
+  const diagnoseConnection = useHealthStore((st) => st.diagnoseConnection);
+  const [diag, setDiag] = useState<ConnectionDiagResult | null>(null);
+  const [testingConn, setTestingConn] = useState(false);
+  const [showToken, setShowToken] = useState(false);
+
+  // ── 高级编辑器选项折叠态 ──
+  const [advancedOpen, setAdvancedOpen] = useState(
+    highlightKey === 'previewContinuousPlayback'
+    || highlightKey === 'showPerfPanel'
+    || highlightKey === 'allowDemoFallback',
+  );
+
+  // ── 用量与素材源 ──
   const [matSources, setMatSources] = useState<{ id: string; name: string }[]>([]);
   const [matLoading, setMatLoading] = useState(false);
-  // P5: 用量报表
-  const [usageData, setUsageData] = useState<{ pipelines: number; renders: number; llm_tokens_month: number; llm_tokens_total: number } | null>(null);
+  const [usageData, setUsageData] = useState<{
+    pipelines: number;
+    renders: number;
+    llm_tokens_month: number;
+    llm_tokens_total: number;
+  } | null>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
+
+  const loadUsage = async () => {
+    setUsageLoading(true);
+    try {
+      const { data } = await getApiClient().get('/api/stats/usage');
+      setUsageData(data);
+    } catch {
+      setUsageData(null);
+    } finally {
+      setUsageLoading(false);
+    }
+  };
 
   useEffect(() => {
-    if (!usage) return;
-    void (async () => {
-      try {
-        const { data } = await getApiClient().get('/api/stats/usage');
-        setUsageData(data);
-      } catch { /* 后端离线 */ }
-    })();
+    if (usage) void loadUsage();
   }, [usage]);
 
   const loadMatSources = async () => {
     setMatLoading(true);
-    try { setMatSources(await assetApi.listSources()); } catch { /* offline */ }
-    setMatLoading(false);
-  };
-
-  useEffect(() => { if (materialSources) void loadMatSources(); }, [materialSources]);
-
-  const checkHealth = async () => {
-    setHealth('checking');
     try {
-      await healthApi.check();
-      setHealth('ok');
+      setMatSources(await assetApi.listSources());
     } catch {
-      setHealth('fail');
+      /* offline */
+    } finally {
+      setMatLoading(false);
     }
   };
 
-  // C4: 快捷键自定义
+  useEffect(() => {
+    if (materialSources) void loadMatSources();
+  }, [materialSources]);
+
+  // 滚动定位分区与自动展开命中高级项
+  useEffect(() => {
+    if (
+      highlightKey === 'previewContinuousPlayback'
+      || highlightKey === 'showPerfPanel'
+      || highlightKey === 'allowDemoFallback'
+    ) {
+      setAdvancedOpen(true);
+    }
+    const targetId = highlightKey ? `pref-field-${highlightKey}` : focusSection ? `pref-section-${focusSection}` : null;
+    if (!targetId || typeof document === 'undefined') return;
+    const el = document.getElementById(targetId);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [focusSection, highlightKey]);
+
+  const handleTestConnection = async () => {
+    resetApiClient();
+    setTestingConn(true);
+    try {
+      const res = await diagnoseConnection();
+      setDiag(res);
+    } finally {
+      setTestingConn(false);
+    }
+  };
+
+  const handleLanguageChange = async (code: 'zh' | 'en') => {
+    const ok = await s.setLanguage(code);
+    if (!ok) {
+      toast(t('settings.languageLoadError', { lang: code }), 'error');
+    }
+  };
+
+  const handleResetPrefs = () => {
+    if (window.confirm(t('settings.resetPrefsConfirm'))) {
+      s.resetEditorPrefs();
+      toast(t('settings.resetPrefsDone'), 'success');
+    }
+  };
+
+  // ── 快捷键自定义 + 搜索/分类 + 冲突检测 ──
   const kb = useKeybindingStore();
   const [recordingId, setRecordingId] = useState<string | null>(null);
+  const [kbQuery, setKbQuery] = useState('');
+  const [kbCategory, setKbCategory] = useState<string>('ALL');
+  const [pendingConflict, setPendingConflict] = useState<{
+    targetId: string;
+    combo: string;
+    conflicts: KeybindingMeta[];
+  } | null>(null);
+
+  const allBindings = useMemo(() => keybindingEngine.listAllWithDefaults(), [i18n.language]);
+  useEffect(() => {
+    setKbCategory('ALL');
+  }, [i18n.language]);
+  const kbCategories = useMemo(
+    () => Array.from(new Set(allBindings.map((b) => b.category))),
+    [allBindings],
+  );
+  const filteredBindings = useMemo(() => {
+    return allBindings.filter((b) => {
+      if (kbCategory !== 'ALL' && b.category !== kbCategory) return false;
+      if (!kbQuery.trim()) return true;
+      const q = kbQuery.trim().toLowerCase();
+      const eff = keybindingEngine.effectiveCombo(b);
+      return (
+        b.label.toLowerCase().includes(q)
+        || b.category.toLowerCase().includes(q)
+        || eff.toLowerCase().includes(q)
+        || comboKeyLabel(eff).toLowerCase().includes(q)
+      );
+    });
+  }, [allBindings, kbCategory, kbQuery, kb.overrides]);
 
   const captureOnceRef = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
@@ -92,8 +205,12 @@ export function PreferencesPanel({
       const id = recordingId;
       setRecordingId(null);
       if (!id) return;
-      if (e.key === 'Escape') return; // 取消
-      if (e.key === 'Backspace' || e.key === 'Delete') { kb.resetCombo(id); return; } // 恢复默认
+      if (e.key === 'Escape') return;
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        setPendingConflict(null);
+        kb.resetCombo(id);
+        return;
+      }
       const mods: string[] = [];
       if (e.ctrlKey || e.metaKey) mods.push('ctrl');
       if (e.shiftKey) mods.push('shift');
@@ -101,231 +218,665 @@ export function PreferencesPanel({
       const key = normalizeCaptureKey(e.key);
       if (!key) return;
       const combo = [...mods, key].join('+');
-      kb.setCombo(id, combo);
+      const conflicts = findKeybindingConflicts(id, combo, allBindings, (item) =>
+        keybindingEngine.effectiveCombo(item),
+      );
+      if (conflicts.length > 0) {
+        setPendingConflict({ targetId: id, combo, conflicts });
+      } else {
+        setPendingConflict(null);
+        kb.setCombo(id, combo);
+      }
     };
-  }, [recordingId, kb]);
+  }, [recordingId, kb, allBindings]);
 
   const startRecord = (id: string) => {
+    setPendingConflict(null);
     setRecordingId(id);
     setTimeout(() => document.addEventListener('keydown', captureOnceRef.current, true), 0);
   };
 
-  useEffect(() => () => { document.removeEventListener('keydown', captureOnceRef.current, true); }, []);
+  useEffect(() => () => {
+    document.removeEventListener('keydown', captureOnceRef.current, true);
+  }, []);
 
-  const bindings = keybindingEngine.list();
+  const effectiveApiHost = (() => {
+    try {
+      const raw = s.apiBaseUrl.trim();
+      return raw ? new URL(raw, window.location.origin).origin : window.location.origin;
+    } catch {
+      return s.apiBaseUrl || t('common.unknown');
+    }
+  })();
+
+  const diagComponents = useMemo(
+    () => buildHealthComponents(diag?.detail ?? null),
+    [diag?.detail],
+  );
+
+  const hl = (key: string) => (highlightKey === key ? 'cw-setting-highlight rounded-cw-sm p-1 -m-1' : '');
 
   return (
     <div className="space-y-6">
-      {/* API connection */}
+      {/* ── 1. 后端连接与鉴权 ── */}
       {connection && (
-        <Card icon={<Server className="w-4 h-4" />} title="后端连接">
-          <Field label="API 地址">
-            <input
-              value={s.apiBaseUrl}
-              onChange={(e) => s.setApiBaseUrl(e.target.value)}
-              onBlur={resetApiClient}
-              className="w-full bg-surface-container rounded-cw-sm px-3 py-2 text-body-sm font-mono text-on-surface
-                outline-none border border-outline-variant/30 focus:border-primary"
-            />
-          </Field>
-          <div className="flex items-center gap-3">
-            <Button size="sm" variant="outline" onClick={checkHealth}>
-              <RefreshCw className={`w-3.5 h-3.5 ${health === 'checking' ? 'animate-spin' : ''}`} />
-              测试连接
-            </Button>
-            {health === 'ok' && <Badge variant="success">引擎在线</Badge>}
-            {health === 'fail' && <Badge variant="error">无法连接</Badge>}
-          </div>
-        </Card>
-      )}
-
-      {/* P5: 用量报表（用户可读） */}
-      {usage && (
-        <Card icon={<Gauge className="w-4 h-4" />} title="用量统计">
-          {usageData ? (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <Stat label="管线运行" value={String(usageData.pipelines)} />
-              <Stat label="渲染任务" value={String(usageData.renders)} />
-              <Stat label="本月 LLM Tokens" value={usageData.llm_tokens_month.toLocaleString()} />
-              <Stat label="累计 LLM Tokens" value={usageData.llm_tokens_total.toLocaleString()} />
-            </div>
-          ) : (
-            <p className="text-caption text-on-surface-variant">加载中…（后端离线则不可用）</p>
-          )}
-        </Card>
-      )}
-
-      {/* Appearance */}
-      {appearance && (
-        <Card icon={<Palette className="w-4 h-4" />} title="外观">
-          <Field label="主题">
-            <div className="flex bg-surface rounded-cw-sm border border-outline-variant/40 p-0.5">
-              {(['dark', 'light'] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => s.setTheme(t)}
-                  className={`px-4 py-1.5 rounded-cw-xs text-label-sm transition-colors cursor-pointer ${
-                    s.theme === t ? 'bg-primary-container text-on-primary-container' : 'text-on-surface-variant hover:text-on-surface'
-                  }`}
-                >
-                  {t === 'dark' ? '暗色（推荐）' : '亮色'}
-                </button>
-              ))}
-            </div>
-          </Field>
-          <Field label="界面语言">
-            <div className="flex bg-surface rounded-cw-sm border border-outline-variant/40 p-0.5">
-              {(['zh', 'en'] as const).map((l) => (
-                <button
-                  key={l}
-                  onClick={() => s.setLanguage(l)}
-                  className={`px-4 py-1.5 rounded-cw-xs text-label-sm transition-colors cursor-pointer ${
-                    s.language === l ? 'bg-primary-container text-on-primary-container' : 'text-on-surface-variant hover:text-on-surface'
-                  }`}
-                >
-                  {l === 'zh' ? '中文' : 'English'}
-                </button>
-              ))}
-            </div>
-          </Field>
-        </Card>
-      )}
-
-      {/* Timeline defaults */}
-      {timeline && (
-        <Card icon={<Ruler className="w-4 h-4" />} title="时间轴默认值">
-          <Slider label="默认帧率" min={24} max={60} step={1} value={s.defaultFps} onChange={s.setDefaultFps} />
-          <Slider label="吸附阈值" min={2} max={20} step={1} value={s.snapThresholdPx} onChange={s.setSnapThreshold} />
-          <Field label="默认分辨率">
-            <div className="flex flex-wrap gap-2">
-              {[
-                { w: 1920, h: 1080, label: '1080p' },
-                { w: 3840, h: 2160, label: '4K' },
-                { w: 1080, h: 1920, label: '竖屏' },
-              ].map((r) => (
-                <button
-                  key={r.label}
-                  onClick={() => s.setDefaultResolution({ width: r.w, height: r.h })}
-                  className={`px-3 py-1.5 rounded-cw-sm text-label-sm border transition-colors cursor-pointer ${
-                    s.defaultResolution.width === r.w && s.defaultResolution.height === r.h
-                      ? 'border-primary bg-primary/10 text-primary'
-                      : 'border-outline-variant/40 text-on-surface-variant hover:text-on-surface'
-                  }`}
-                >
-                  {r.label}
-                </button>
-              ))}
-            </div>
-          </Field>
-          <ToggleRow
-            label="启用吸附（对齐）"
-            hint="拖动片段时对齐片段边缘 / 播放头 / 标记点"
-            checked={s.snapEnabled}
-            onChange={s.setSnapEnabled}
-          />
-          <ToggleRow
-            label="标尺显示帧标记"
-            hint="时间轴刻度尺上显示帧级刻线"
-            checked={s.showFramesInRuler}
-            onChange={s.setShowFramesInRuler}
-          />
-        </Card>
-      )}
-
-      {/* Saving */}
-      {autosave && (
-        <Card icon={<Save className="w-4 h-4" />} title="保存">
-          <ToggleRow
-            label="自动保存"
-            hint="编辑时自动写入本地缓存"
-            checked={s.autoSave}
-            onChange={s.setAutoSave}
-          />
-        </Card>
-      )}
-
-      {/* 轮 89：演示回退开关（生产默认关） */}
-      {demoMode && (
-        <Card icon={<SlidersHorizontal className="w-4 h-4" />} title="演示模式">
-          <ToggleRow
-            label="后端离线时展示演示数据"
-            hint="关闭时离线显示错误/空状态，不展示假数据（生产环境保持关闭）"
-            checked={s.allowDemoFallback}
-            onChange={s.setAllowDemoFallback}
-          />
-        </Card>
-      )}
-
-      {/* Material Sources */}
-      {materialSources && (
-        <Card icon={<FolderOpen className="w-4 h-4" />} title="素材源">
-          {matSources.length === 0 && !matLoading && (
-            <p className="text-label-sm text-on-surface-variant">暂无注册素材源。启动后端后将自动发现可用源（如 Pexels、本地素材库）。</p>
-          )}
-          {matLoading && <p className="text-label-sm text-on-surface-variant">加载中…</p>}
-          {matSources.map((src) => (
-            <div key={src.id} className="flex items-center justify-between bg-surface rounded-cw-xs px-3 py-2 border border-outline-variant/20">
-              <span className="text-body-sm text-on-surface">{src.name}</span>
-              <span className="font-mono text-caption text-on-surface-variant">{src.id}</span>
-            </div>
-          ))}
-          <Button size="sm" variant="outline" onClick={loadMatSources} disabled={matLoading}>
-            <RefreshCw className={`w-3.5 h-3.5 ${matLoading ? 'animate-spin' : ''}`} /> 刷新素材源
-          </Button>
-        </Card>
-      )}
-
-      {/* C4: 快捷键自定义 */}
-      {keybindings && (
-        <Card icon={<Keyboard className="w-4 h-4" />} title="快捷键自定义">
-          <p className="text-caption text-on-surface-variant">
-            点击某个快捷键开始录制新组合键；Esc 取消，Delete/Backspace 恢复默认。
-          </p>
-          <div className="space-y-1 max-h-72 overflow-y-auto pr-1">
-            {bindings.length === 0 && (
-              <p className="text-caption text-on-surface-variant/60 text-center py-3">暂无已注册的快捷键（打开编辑器后刷新）</p>
-            )}
-            {bindings.map((b) => {
-              const effective = keybindingEngine.effectiveCombo(b);
-              const isCustom = effective !== b.combo;
-              const recording = recordingId === b.id;
-              return (
-                <div key={b.id}
-                  className="flex items-center gap-2 px-3 py-2 rounded-cw-sm bg-surface-container border border-outline-variant/20">
-                  <span className="text-caption text-on-surface-variant w-20 shrink-0 truncate">{b.category}</span>
-                  <span className="text-body-sm text-on-surface flex-1 truncate">{b.label}</span>
-                  {recording ? (
-                    <span className="text-label-sm text-primary animate-pulse">按下新组合键…</span>
-                  ) : (
-                    <button onClick={() => startRecord(b.id)}
-                      className={`px-2 py-0.5 rounded-cw-xs text-label-sm font-mono transition-colors cursor-pointer ${
-                        isCustom ? 'text-primary bg-primary/10' : 'text-on-surface-variant bg-surface-container-high hover:text-on-surface'
-                      }`}
-                      title={isCustom ? `已自定义（默认 ${comboKeyLabel(b.combo)}）· 点击修改` : '点击修改'}
+        <div id="pref-section-connection">
+          <Card icon={<Server className="w-4 h-4" />} title={t('settings.connectionTitle')}>
+            <div id="pref-field-apiBaseUrl" className={hl('apiBaseUrl')}>
+              <Field label={t('settings.apiUrlLabel')}>
+                <div className="flex items-center gap-2">
+                  <input
+                    data-testid="settings-api-url"
+                    value={s.apiBaseUrl}
+                    placeholder={t('settings.apiUrlPlaceholder')}
+                    onChange={(e) => s.setApiBaseUrl(e.target.value)}
+                    onBlur={resetApiClient}
+                    className="flex-1 bg-surface rounded-cw-sm px-3 py-2 text-body-sm font-mono text-on-surface
+                      outline-none border border-outline-variant/35 focus:border-primary"
+                  />
+                  {s.apiBaseUrl && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => { s.setApiBaseUrl(''); resetApiClient(); }}
                     >
-                      {comboKeyLabel(effective)}
-                    </button>
+                      {t('settings.apiUrlDefault')}
+                    </Button>
                   )}
-                  {isCustom && !recording && (
-                    <button onClick={() => kb.resetCombo(b.id)}
-                      className="p-1 rounded-cw-xs text-caption text-on-surface-variant/50 hover:text-error transition-colors cursor-pointer"
-                      title="恢复默认">
-                      ⟲
+                </div>
+                <p className="text-caption text-on-surface-variant/75 mt-1 font-mono">
+                  {t('settings.apiUrlEffective', { host: effectiveApiHost })}
+                </p>
+              </Field>
+            </div>
+
+            {/* 本地 API 令牌（P0 补齐：仅内存存储，绝不写 localStorage） */}
+            <div id="pref-field-authToken" className={hl('authToken')}>
+              <Field label={t('settings.apiTokenLabel')}>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 flex items-center bg-surface rounded-cw-sm border border-outline-variant/35 focus-within:border-primary px-3">
+                    <Shield className="w-3.5 h-3.5 text-on-surface-variant/60 shrink-0 mr-2" />
+                    <input
+                      data-testid="settings-api-token"
+                      type={showToken ? 'text' : 'password'}
+                      autoComplete="off"
+                      value={s.authToken ?? ''}
+                      placeholder={t('settings.apiTokenPlaceholder')}
+                      onChange={(e) => s.setAuthToken(e.target.value.trim() || null)}
+                      className="flex-1 bg-transparent py-2 text-body-sm font-mono text-on-surface outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowToken((v) => !v)}
+                      aria-label={showToken ? t('settings.hideToken') : t('settings.showToken')}
+                      className="p-1 text-on-surface-variant/70 hover:text-on-surface cursor-pointer"
+                    >
+                      {showToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  {s.authToken && (
+                    <Button size="sm" variant="ghost" onClick={() => s.setAuthToken(null)}>
+                      {t('common.clear')}
+                    </Button>
+                  )}
+                </div>
+                <p className="text-caption text-on-surface-variant/75 mt-1 leading-relaxed">
+                  {t('settings.apiTokenHint')}
+                </p>
+              </Field>
+            </div>
+
+            {/* 四态连通性与组件诊断 */}
+            <div className="space-y-2.5 pt-1">
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  data-testid="settings-test-connection"
+                  onClick={() => void handleTestConnection()}
+                  disabled={testingConn}
+                >
+                  <RefreshCw className={cn('w-3.5 h-3.5', testingConn && 'animate-spin')} />
+                  {testingConn ? t('settings.testingConnection') : t('settings.testConnection')}
+                </Button>
+
+                {diag?.state === 'ok' && (
+                  <Badge variant="success" data-testid="diag-badge-ok">
+                    {t('settings.diagOk', { ms: diag.latencyMs ?? 1 })}
+                  </Badge>
+                )}
+                {diag?.state === 'auth_fail' && (
+                  <Badge variant="error" data-testid="diag-badge-auth-fail">
+                    {t('settings.diagAuthFail')}
+                  </Badge>
+                )}
+                {diag?.state === 'contract_mismatch' && (
+                  <Badge variant="warning" data-testid="diag-badge-mismatch">
+                    {t('settings.diagContractMismatch')}
+                  </Badge>
+                )}
+                {diag?.state === 'offline' && (
+                  <Badge variant="error" data-testid="diag-badge-offline">
+                    {t('settings.diagOffline')}
+                  </Badge>
+                )}
+              </div>
+
+              {diagComponents.length > 0 && (
+                <div className="flex flex-wrap gap-1.5" data-testid="settings-diag-components">
+                  {diagComponents.map((item) => (
+                    <span
+                      key={item.key}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-cw-full px-2 py-0.5 text-caption border',
+                        item.tone === 'ok'
+                          ? 'text-track-audio border-track-audio/30 bg-track-audio/10'
+                          : item.tone === 'warn'
+                            ? 'text-track-text border-track-text/30 bg-track-text/10'
+                            : item.tone === 'error'
+                              ? 'text-error border-error/30 bg-error/10'
+                              : 'text-on-surface-variant border-outline-variant/30 bg-surface',
+                      )}
+                    >
+                      <i className="w-1.5 h-1.5 rounded-full bg-current" />
+                      {item.label}
+                      <span className="opacity-75">{item.valueLabel}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* ── 2. 外观与语言 ── */}
+      {appearance && (
+        <div id="pref-section-appearance">
+          <Card icon={<Palette className="w-4 h-4" />} title={t('settings.appearanceTitle')}>
+            <div id="pref-field-theme" className={hl('theme')}>
+              <Field label={t('settings.themeLabel')}>
+                <div className="inline-flex bg-surface rounded-cw-sm border border-outline-variant/35 p-0.5">
+                  {([
+                    { id: 'system', label: t('settings.themeSystem') },
+                    { id: 'dark', label: t('settings.themeDark') },
+                    { id: 'light', label: t('settings.themeLight') },
+                  ] as { id: ThemePreference; label: string }[]).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => s.setTheme(opt.id)}
+                      className={cn(
+                        'px-3.5 py-1.5 rounded-cw-xs text-label-sm transition-colors cursor-pointer',
+                        s.theme === opt.id
+                          ? 'bg-primary-container text-on-primary-container font-medium'
+                          : 'text-on-surface-variant hover:text-on-surface',
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+            </div>
+
+            <div id="pref-field-language" className={hl('language')}>
+              <Field label={t('settings.languageLabel')}>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="inline-flex bg-surface rounded-cw-sm border border-outline-variant/35 p-0.5">
+                    {AVAILABLE_LOCALES.map((loc) => (
+                      <button
+                        key={loc.code}
+                        type="button"
+                        data-testid={`lang-btn-${loc.code}`}
+                        disabled={s.languageLoading}
+                        onClick={() => void handleLanguageChange(loc.code)}
+                        className={cn(
+                          'px-4 py-1.5 rounded-cw-xs text-label-sm transition-colors cursor-pointer disabled:opacity-60',
+                          s.language === loc.code
+                            ? 'bg-primary-container text-on-primary-container font-medium'
+                            : 'text-on-surface-variant hover:text-on-surface',
+                        )}
+                      >
+                        {loc.nativeLabel}
+                      </button>
+                    ))}
+                  </div>
+                  {s.languageLoading && (
+                    <span className="text-caption text-primary">{t('settings.languageLoading')}</span>
+                  )}
+                </div>
+                <p className="text-caption text-on-surface-variant/75 mt-1">{t('settings.languageHint')}</p>
+              </Field>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* ── 3. 编辑器、时间轴与预览偏好 ── */}
+      {(timeline || autosave || demoMode) && (
+        <div id="pref-section-editor">
+          <Card icon={<Ruler className="w-4 h-4" />} title={t('settings.editorTitle')}>
+            {timeline && (
+              <>
+                <div id="pref-field-defaultFps" className={cn('space-y-2', hl('defaultFps'))}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-label font-medium text-on-surface-variant">{t('settings.defaultFps')}</span>
+                    <div className="flex items-center gap-1">
+                      {FPS_PRESETS.map((fps) => (
+                        <button
+                          key={fps}
+                          type="button"
+                          onClick={() => s.setDefaultFps(fps)}
+                          className={cn(
+                            'px-2 py-0.5 rounded-cw-xs font-mono text-caption border cursor-pointer transition-colors',
+                            s.defaultFps === fps
+                              ? 'border-primary bg-primary/12 text-primary font-medium'
+                              : 'border-outline-variant/35 text-on-surface-variant hover:text-on-surface',
+                          )}
+                        >
+                          {fps}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <Slider label="" min={24} max={60} step={1} value={s.defaultFps} onChange={s.setDefaultFps} />
+                </div>
+
+                <div id="pref-field-defaultResolution" className={hl('defaultResolution')}>
+                  <Field label={t('settings.defaultResolution')}>
+                    <div className="flex flex-wrap gap-2">
+                      {[
+                        { w: 1920, h: 1080, label: t('settings.res1080p') },
+                        { w: 3840, h: 2160, label: t('settings.res4k') },
+                        { w: 1080, h: 1920, label: t('settings.resVertical') },
+                        { w: 1080, h: 1080, label: t('settings.resSquare') },
+                      ].map((r) => (
+                        <button
+                          key={r.label}
+                          type="button"
+                          onClick={() => s.setDefaultResolution({ width: r.w, height: r.h })}
+                          className={cn(
+                            'px-3 py-1.5 rounded-cw-sm text-label-sm border transition-colors cursor-pointer',
+                            s.defaultResolution.width === r.w && s.defaultResolution.height === r.h
+                              ? 'border-primary bg-primary/10 text-primary font-medium'
+                              : 'border-outline-variant/35 text-on-surface-variant hover:text-on-surface',
+                          )}
+                        >
+                          {r.label}
+                        </button>
+                      ))}
+                    </div>
+                  </Field>
+                </div>
+
+                <div id="pref-field-snapEnabled" className={cn('space-y-3', hl('snapEnabled'))}>
+                  <ToggleRow
+                    label={t('settings.snapEnabled')}
+                    hint={t('settings.snapEnabledHint')}
+                    checked={s.snapEnabled}
+                    onChange={s.setSnapEnabled}
+                  />
+                  {s.snapEnabled && (
+                    <Slider
+                      label={t('settings.snapThreshold')}
+                      min={2}
+                      max={20}
+                      step={1}
+                      value={s.snapThresholdPx}
+                      onChange={s.setSnapThreshold}
+                    />
+                  )}
+                </div>
+              </>
+            )}
+
+            {autosave && (
+              <div id="pref-field-autoSave" className={cn('space-y-3 pt-2 border-t border-outline-variant/15', hl('autoSave'))}>
+                <ToggleRow
+                  label={t('settings.autoSave')}
+                  hint={t('settings.autoSaveHint')}
+                  checked={s.autoSave}
+                  onChange={s.setAutoSave}
+                />
+                {s.autoSave && (
+                  <Field label={t('settings.autoSaveInterval')}>
+                    <div className="flex flex-wrap gap-1.5">
+                      {AUTOSAVE_INTERVALS.map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => s.setAutoSaveIntervalSec(sec)}
+                          className={cn(
+                            'px-3 py-1 rounded-cw-xs font-mono text-caption border transition-colors cursor-pointer',
+                            s.autoSaveIntervalSec === sec
+                              ? 'border-primary bg-primary/12 text-primary font-medium'
+                              : 'border-outline-variant/35 text-on-surface-variant hover:text-on-surface',
+                          )}
+                        >
+                          {t('settings.secondsUnit', { sec })}
+                        </button>
+                      ))}
+                    </div>
+                  </Field>
+                )}
+              </div>
+            )}
+
+            {/* 进阶与实验性选项（默认折叠） */}
+            <div className="pt-2 border-t border-outline-variant/15">
+              <button
+                type="button"
+                data-testid="settings-advanced-toggle"
+                onClick={() => setAdvancedOpen((v) => !v)}
+                className="w-full flex items-center justify-between py-1.5 text-label font-medium text-on-surface-variant hover:text-on-surface cursor-pointer"
+              >
+                <span>{t('settings.advancedEditorTitle')}</span>
+                <ChevronDown className={cn('w-4 h-4 transition-transform', advancedOpen && 'rotate-180')} />
+              </button>
+
+              {advancedOpen && (
+                <div className="pt-3 space-y-4">
+                  {timeline && (
+                    <>
+                      <ToggleRow
+                        label={t('settings.snapToGrid')}
+                        hint={t('settings.snapToGridHint')}
+                        checked={s.snapToGrid}
+                        onChange={s.setSnapToGrid}
+                      />
+                      {s.snapToGrid && (
+                        <Slider
+                          label={t('settings.snapGridSec')}
+                          min={0.1}
+                          max={5}
+                          step={0.1}
+                          value={s.snapGridSec}
+                          onChange={s.setSnapGridSec}
+                        />
+                      )}
+                      <ToggleRow
+                        label={t('settings.showFramesInRuler')}
+                        hint={t('settings.showFramesInRulerHint')}
+                        checked={s.showFramesInRuler}
+                        onChange={s.setShowFramesInRuler}
+                      />
+                    </>
+                  )}
+                  <div id="pref-field-previewContinuousPlayback" className={hl('previewContinuousPlayback')}>
+                    <ToggleRow
+                      label={t('settings.continuousPlayback')}
+                      hint={t('settings.continuousPlaybackHint')}
+                      checked={s.previewContinuousPlayback}
+                      onChange={s.setPreviewContinuousPlayback}
+                    />
+                  </div>
+                  <div id="pref-field-showPerfPanel" className={hl('showPerfPanel')}>
+                    <ToggleRow
+                      label={t('settings.showPerfPanel')}
+                      hint={t('settings.showPerfPanelHint')}
+                      checked={s.showPerfPanel}
+                      onChange={s.setShowPerfPanel}
+                    />
+                  </div>
+                  {demoMode && (
+                    <div id="pref-field-allowDemoFallback" className={hl('allowDemoFallback')}>
+                      <ToggleRow
+                        label={t('settings.allowDemoFallback')}
+                        hint={t('settings.allowDemoFallbackHint')}
+                        checked={s.allowDemoFallback}
+                        onChange={s.setAllowDemoFallback}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-outline-variant/15 flex justify-end">
+              <Button size="sm" variant="ghost" onClick={handleResetPrefs} className="text-on-surface-variant hover:text-error">
+                <RotateCcw className="w-3.5 h-3.5" />
+                {t('settings.resetPrefs')}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* ── 4. 快捷键自定义（冷启动可见 + 搜索 + 分类 + 冲突检测） ── */}
+      {keybindings && (
+        <div id="pref-section-keybindings">
+          <div id="pref-field-keybindings" className={hl('keybindings')}>
+            <Card icon={<Keyboard className="w-4 h-4" />} title={t('settings.keybindingsTitle')}>
+              <p className="text-caption text-on-surface-variant">{t('settings.keybindingsDesc')}</p>
+
+              {/* 搜索 + 分类过滤 */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 bg-surface rounded-cw-sm border border-outline-variant/35 focus-within:border-primary px-2.5 py-1.5">
+                  <Search className="w-3.5 h-3.5 text-on-surface-variant/60 shrink-0" />
+                  <input
+                    data-testid="kb-search-input"
+                    value={kbQuery}
+                    onChange={(e) => setKbQuery(e.target.value)}
+                    placeholder={t('settings.keybindingsSearch')}
+                    className="w-44 bg-transparent text-caption text-on-surface outline-none placeholder:text-on-surface-variant/50"
+                  />
+                  {kbQuery && (
+                    <button type="button" onClick={() => setKbQuery('')} className="text-on-surface-variant/60 hover:text-on-surface cursor-pointer">
+                      <X className="w-3 h-3" />
                     </button>
                   )}
                 </div>
-              );
-            })}
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setKbCategory('ALL')}
+                    className={cn(
+                      'px-2.5 py-1 rounded-cw-full text-caption border cursor-pointer transition-colors',
+                      kbCategory === 'ALL'
+                        ? 'border-primary bg-primary/12 text-primary font-medium'
+                        : 'border-outline-variant/30 text-on-surface-variant hover:text-on-surface',
+                    )}
+                  >
+                    {t('settings.keybindingsAll')}
+                  </button>
+                  {kbCategories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setKbCategory(cat)}
+                      className={cn(
+                        'px-2.5 py-1 rounded-cw-full text-caption border cursor-pointer transition-colors',
+                        kbCategory === cat
+                          ? 'border-primary bg-primary/12 text-primary font-medium'
+                          : 'border-outline-variant/30 text-on-surface-variant hover:text-on-surface',
+                      )}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 冲突提示横幅 */}
+              {pendingConflict && (
+                <div
+                  data-testid="kb-conflict-banner"
+                  className="flex flex-wrap items-center gap-2.5 rounded-cw-sm border border-warning/40 bg-warning/10 px-3 py-2.5 text-caption text-warning"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span className="flex-1">
+                    {t('settings.keybindingsConflict', {
+                      combo: comboKeyLabel(pendingConflict.combo),
+                      target: pendingConflict.conflicts.map((c) => c.label).join(' / '),
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      for (const c of pendingConflict.conflicts) {
+                        kb.setCombo(c.id, '');
+                      }
+                      kb.setCombo(pendingConflict.targetId, pendingConflict.combo);
+                      setPendingConflict(null);
+                    }}
+                    className="px-2.5 py-1 rounded-cw-xs bg-warning text-black font-medium cursor-pointer hover:opacity-90"
+                  >
+                    {t('settings.keybindingsReplace')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingConflict(null)}
+                    className="px-2 py-1 rounded-cw-xs border border-warning/40 text-warning cursor-pointer hover:bg-warning/10"
+                  >
+                    {t('common.cancel')}
+                  </button>
+                </div>
+              )}
+
+              <div className="space-y-1 max-h-80 overflow-y-auto pr-1">
+                {filteredBindings.length === 0 && (
+                  <p className="text-caption text-on-surface-variant/65 text-center py-4">
+                    {t('common.noResults')}
+                  </p>
+                )}
+                {filteredBindings.map((b) => {
+                  const effective = keybindingEngine.effectiveCombo(b);
+                  const isCustom = effective !== b.combo;
+                  const recording = recordingId === b.id;
+                  return (
+                    <div
+                      key={b.id}
+                      className="flex items-center gap-2 px-3 py-2 rounded-cw-sm bg-surface border border-outline-variant/20"
+                    >
+                      <span className="text-caption text-on-surface-variant w-16 shrink-0 truncate">{b.category}</span>
+                      <span className="text-body-sm text-on-surface flex-1 truncate">{b.label}</span>
+                      {recording ? (
+                        <span className="text-label-sm text-primary animate-pulse">
+                          {t('settings.keybindingsPress')}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid={`kb-btn-${b.id}`}
+                          onClick={() => startRecord(b.id)}
+                          className={cn(
+                            'px-2 py-0.5 rounded-cw-xs text-label-sm font-mono transition-colors cursor-pointer',
+                            isCustom
+                              ? 'text-primary bg-primary/12'
+                              : 'text-on-surface-variant bg-surface-container-high hover:text-on-surface',
+                          )}
+                          title={isCustom
+                            ? t('settings.keybindingsCustomTip', { combo: comboKeyLabel(b.combo) })
+                            : t('settings.keybindingsEditTip')}
+                        >
+                          {effective ? comboKeyLabel(effective) : '—'}
+                        </button>
+                      )}
+                      {isCustom && !recording && (
+                        <button
+                          type="button"
+                          onClick={() => kb.resetCombo(b.id)}
+                          className="p-1 rounded-cw-xs text-caption text-on-surface-variant/60 hover:text-error transition-colors cursor-pointer"
+                          title={t('settings.keybindingsResetOne')}
+                        >
+                          ⟲
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => { kb.resetAll(); setPendingConflict(null); }}
+                  className="px-3 py-1 rounded-cw-xs text-label-sm text-error hover:bg-error/10 transition-colors cursor-pointer"
+                >
+                  {t('settings.keybindingsResetAll')}
+                </button>
+              </div>
+            </Card>
           </div>
-          {bindings.length > 0 && (
-            <div className="flex justify-end pt-1">
-              <button onClick={() => kb.resetAll()}
-                className="px-3 py-1 rounded-cw-xs text-label-sm text-error hover:bg-error/10 transition-colors cursor-pointer">
-                全部恢复默认
-              </button>
-            </div>
-          )}
-        </Card>
+        </div>
+      )}
+
+      {/* ── 5. 用量统计与素材源 ── */}
+      {(usage || materialSources) && (
+        <div id="pref-section-usage">
+          <div id="pref-field-usage" className={hl('usage')}>
+            <Card icon={<Gauge className="w-4 h-4" />} title={t('settings.usageTitle')}>
+              {usage && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Button size="sm" variant="outline" onClick={() => void loadUsage()} disabled={usageLoading}>
+                      <RefreshCw className={cn('w-3.5 h-3.5', usageLoading && 'animate-spin')} />
+                      {t('common.refresh')}
+                    </Button>
+                    <Link
+                      to="/pipeline-admin"
+                      preload="intent"
+                      className="inline-flex items-center gap-1 text-caption font-medium text-primary hover:underline"
+                    >
+                      {t('settings.usageViewPipeline')}
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </Link>
+                  </div>
+                  {usageData ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <Stat label={t('settings.usagePipelines')} value={String(usageData.pipelines)} />
+                      <Stat label={t('settings.usageRenders')} value={String(usageData.renders)} />
+                      <Stat label={t('settings.usageTokensMonth')} value={usageData.llm_tokens_month.toLocaleString()} />
+                      <Stat label={t('settings.usageTokensTotal')} value={usageData.llm_tokens_total.toLocaleString()} />
+                    </div>
+                  ) : (
+                    <p className="text-caption text-on-surface-variant">
+                      {usageLoading ? t('common.loading') : t('settings.usageOffline')}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {materialSources && (
+                <div className="space-y-2.5 pt-4 border-t border-outline-variant/15">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-label font-semibold text-on-surface">
+                      <FolderOpen className="w-3.5 h-3.5 text-on-surface-variant" />
+                      {t('settings.sourcesSubtitle')}
+                    </span>
+                    <Link
+                      to="/settings/backend-config"
+                      preload="intent"
+                      className="inline-flex items-center gap-1 text-caption font-medium text-primary hover:underline"
+                    >
+                      {t('settings.sourcesConfigure')}
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </Link>
+                  </div>
+                  {matSources.length === 0 && !matLoading && (
+                    <p className="text-caption text-on-surface-variant">{t('settings.sourcesEmpty')}</p>
+                  )}
+                  {matLoading && <p className="text-caption text-on-surface-variant">{t('common.loading')}</p>}
+                  {matSources.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {matSources.map((src) => (
+                        <div key={src.id} className="flex items-center justify-between bg-surface rounded-cw-xs px-3 py-2 border border-outline-variant/20">
+                          <span className="text-body-sm text-on-surface">{asText(src.name)}</span>
+                          <span className="font-mono text-caption text-on-surface-variant">{src.id}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <Button size="sm" variant="outline" onClick={() => void loadMatSources()} disabled={matLoading}>
+                    <RefreshCw className={cn('w-3.5 h-3.5', matLoading && 'animate-spin')} />
+                    {t('settings.sourcesRefresh')}
+                  </Button>
+                </div>
+              )}
+            </Card>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -333,12 +884,12 @@ export function PreferencesPanel({
 
 export function Card({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
-    <section className="bg-surface-container border border-outline-variant/30 rounded-cw-md overflow-hidden">
-      <header className="flex items-center gap-2 px-4 py-3 border-b border-outline-variant/20 text-on-surface-variant">
+    <section className="bg-surface-container border border-outline-variant/25 rounded-cw-md overflow-hidden">
+      <header className="flex items-center gap-2 px-5 py-3.5 border-b border-outline-variant/15 text-on-surface-variant">
         {icon}
-        <h2 className="text-title-sm font-medium text-on-surface">{title}</h2>
+        <h2 className="text-title-sm font-semibold text-on-surface tracking-tight">{title}</h2>
       </header>
-      <div className="p-4 space-y-4">{children}</div>
+      <div className="p-5 space-y-4">{children}</div>
     </section>
   );
 }
@@ -359,21 +910,24 @@ export function ToggleRow({ label, hint, checked, onChange }: {
     <div className="flex items-center justify-between gap-4">
       <div>
         <p className="text-body-sm text-on-surface">{label}</p>
-        {hint && <p className="text-label-sm text-on-surface-variant">{hint}</p>}
+        {hint && <p className="text-caption text-on-surface-variant mt-0.5">{hint}</p>}
       </div>
       <button
+        type="button"
         onClick={() => onChange(!checked)}
         role="switch"
         aria-checked={checked}
         aria-label={label}
-        className={`relative w-11 h-6 rounded-cw-full shrink-0 transition-colors duration-short3 cursor-pointer ${
-          checked ? 'bg-primary' : 'bg-outline-variant'
-        }`}
+        className={cn(
+          'relative w-11 h-6 rounded-cw-full shrink-0 transition-colors duration-short3 cursor-pointer',
+          checked ? 'bg-primary' : 'bg-outline-variant',
+        )}
       >
         <span
-          className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-short3 ${
-            checked ? 'left-[22px]' : 'left-0.5'
-          }`}
+          className={cn(
+            'absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-short3',
+            checked ? 'left-[22px]' : 'left-0.5',
+          )}
         />
       </button>
     </div>
@@ -382,9 +936,9 @@ export function ToggleRow({ label, hint, checked, onChange }: {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="p-3 rounded-cw-sm bg-surface-container">
-      <p className="font-mono text-title-sm text-on-surface">{asText(value)}</p>
-      <p className="text-caption text-on-surface-variant">{label}</p>
+    <div className="p-3 rounded-cw-sm bg-surface border border-outline-variant/20">
+      <p className="font-mono tabular-nums text-title-sm font-semibold text-on-surface">{asText(value)}</p>
+      <p className="text-caption text-on-surface-variant mt-0.5">{label}</p>
     </div>
   );
 }
@@ -393,12 +947,11 @@ function Stat({ label, value }: { label: string; value: string }) {
 export function normalizeCaptureKey(key: string): string {
   const k = key.toLowerCase();
   const map: Record<string, string> = {
-    ' ': 'space', esc: 'escape', 'delete': 'delete', backspace: 'backspace',
+    ' ': 'space', esc: 'escape', delete: 'delete', backspace: 'backspace',
     arrowup: 'arrowup', arrowdown: 'arrowdown', arrowleft: 'arrowleft', arrowright: 'arrowright',
     enter: 'enter', tab: 'tab', home: 'home', end: 'end', pageup: 'pageup', pagedown: 'pagedown',
   };
   const mapped = map[k] ?? k;
-  // 单字符（字母/数字/标点）或功能键 F1-F24
   if (/^[a-z0-9.,/;'[\]\\`=-]$/.test(mapped)) return mapped;
   if (/^f([1-9]|1[0-9]|2[0-4])$/.test(mapped)) return mapped;
   if (['space', 'escape', 'delete', 'backspace', 'enter', 'tab', 'home', 'end', 'pageup', 'pagedown',

@@ -1,5 +1,7 @@
 import { getApiClient } from './client';
+import { t as i18nT } from '@/i18n';
 import { apiBase, fetchSseToken, withSseToken } from './sse';
+import { streamPostSse } from './ssePost';
 import type { RequirementsInitRequest, RequirementsChatRequest } from '@/types/api';
 import type { TaskEvent, TaskQuestionItem } from '@/types/task';
 import type { SessionTimelineItem } from '@/features/sessionTimeline/types';
@@ -48,55 +50,43 @@ export const requirementsApi = {
     // 带上项目 id：中止后「续跑」要靠它定位原工作区，否则会新建一个工作区,
     // docs/ 与成片都写不到当前项目里。
     if (projectId) form.append('project_id', projectId);
-    const token = await fetchSseToken();
-    // P1-36：一次性 SSE token 走 query（后端 _consume_sse_token 只消费 qtok）——
-    // 旧实现放 Authorization 头在 token/jwt 模式下必 401 且无回退
+    // S16：透传 signal 且不静默吞掉 401/网络异常
+    const token = await fetchSseToken({ throwOnAuthOrNetwork: true, signal });
+    // P1-36：一次性 SSE token 走 query（后端 _consume_sse_token 只消费 qtok）
     const url = withSseToken(`${base}/api/requirements/chat/stream/${sessionId}`, token);
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: form.toString(),
-      signal, // P1-35
-    });
-    if (!resp.ok || !resp.body) {
-      throw new Error(`chat stream failed: ${resp.status}`);
-    }
-    const reader = resp.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
+
+    let streamError: Error | null = null;
     let result: Record<string, unknown> = {};
-    let gotResult = false;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      // SSE 以空行分隔事件
-      const parts = buffer.split('\n\n');
-      buffer = parts.pop() ?? '';
-      for (const part of parts) {
-        const line = part.split('\n').find((l) => l.startsWith('data:'));
-        if (!line) continue;
-        const payload = line.slice(5).trim();
-        if (payload === '[DONE]') continue;
-        let chunk: { type: string; data: unknown };
-        try {
-          chunk = JSON.parse(payload) as { type: string; data: unknown };
-        } catch {
-          continue; // 忽略坏块
-        }
-        onChunk?.(chunk);
+
+    await streamPostSse(url, null, {
+      absoluteUrl: true,
+      skipAuthHeader: true,
+      contentType: 'application/x-www-form-urlencoded',
+      rawBody: form.toString(),
+      signal,
+      timeoutMs: 90_000,
+      formatHttpError: (status) => `chat stream failed: ${status}`,
+      onEvent: (raw) => {
+        if (streamError) return false;
+        if (raw === '[DONE]') return undefined;
+        if (!raw || typeof raw !== 'object') return undefined;
+        const chunk = raw as { type?: unknown; data?: unknown };
+        if (typeof chunk.type !== 'string') return undefined;
+        onChunk?.({ type: chunk.type, data: chunk.data });
         if (chunk.type === 'error') {
-          // 后端把流式异常转成 error 帧；不能静默返回 {}（否则 UI 会空转）。
-          const detail = typeof chunk.data === 'string' ? chunk.data : '对话处理失败';
-          throw new Error(detail);
+          const detail = typeof chunk.data === 'string' ? chunk.data : i18nT('runtime.k_c64ac5e1');
+          streamError = new Error(detail);
+          return false;
         }
-        if (chunk.type === 'result') { result = (chunk.data as Record<string, unknown>) ?? result; gotResult = true; }
-      }
-      // Playwright route.fulfill 的 SSE 不保证触发 reader done；拿到权威 result 即收口。
-      if (gotResult) break;
-    }
+        if (chunk.type === 'result') {
+          result = (chunk.data as Record<string, unknown>) ?? result;
+          // Playwright route.fulfill 的 SSE 不保证触发 reader done；拿到权威 result 即收口。
+          return false;
+        }
+        return undefined;
+      },
+    });
+    if (streamError) throw streamError;
     return result;
   },
 

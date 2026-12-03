@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import { typeMakerApi } from '@/services/api';
@@ -34,12 +36,12 @@ function apiErrorText(e: unknown, action: string): string {
   const status = err?.response?.status;
   const detail = err?.response?.data?.detail;
   if (err?.code === 'ERR_NETWORK' || err?.code === 'ECONNABORTED' || status === undefined) {
-    return `${action}：后端不可达`;
+    return i18nT('admin_typeMaker.k_4eabd4ae', { v0: action });
   }
   if (typeof detail === 'string' && detail.trim()) return `${action}：${detail}`;
-  if (status === 404) return `${action}：对象不存在（内置类型不可修改，或已被删除）`;
-  if (status === 400) return `${action}：请求被拒绝（参数或定义不合法）`;
-  if (status === 409) return `${action}：名称/ID 冲突`;
+  if (status === 404) return i18nT('admin_typeMaker.k_190374db', { v0: action });
+  if (status === 400) return i18nT('admin_typeMaker.k_c8a3ecf6', { v0: action });
+  if (status === 409) return i18nT('admin_typeMaker.k_cfb1614e', { v0: action });
   return `${action}：HTTP ${status}`;
 }
 
@@ -49,6 +51,7 @@ function apiErrorText(e: unknown, action: string): string {
  * CRUD backed by /api/type-maker/* (built-in types are read-only).
  */
 export function TypeMakerPage() {
+  useTranslation();
   const navigate = useNavigate();
   const [types, setTypes] = useState<VideoType[]>([]);
   const [loading, setLoading] = useState(true);
@@ -74,7 +77,7 @@ export function TypeMakerPage() {
       setTypes(normalize(list));
       setNotice('');
     } catch {
-      setNotice('无法连接后端类型服务');
+      setNotice(i18nT('settingsPanels.k_dfeb31df'));
     }
   };
 
@@ -94,11 +97,11 @@ export function TypeMakerPage() {
       await typeMakerApi.create({
         ...definition,
         id: newId,
-        name: `${t.name} 副本`,
+        name: i18nT('admin_typeMaker.k_84ac09e0', { v0: t.name }),
       } as never);
       await reload();
     } catch (e) {
-      setNotice(apiErrorText(e, '复制失败'));
+      setNotice(apiErrorText(e, i18nT('admin_typeMaker.k_f2c6b516')));
     }
   };
 
@@ -108,7 +111,7 @@ export function TypeMakerPage() {
       setTypes((ts) => ts.filter((t) => t.id !== id));
       setConfirmDelete(null);
     } catch (e) {
-      setNotice(apiErrorText(e, '删除失败'));
+      setNotice(apiErrorText(e, i18nT('persona.k_72250c59')));
       setConfirmDelete(null);
     }
   };
@@ -123,7 +126,7 @@ export function TypeMakerPage() {
       const result = await typeMakerApi.preview(definition);
       setPreviewResult(result);
     } catch (e) {
-      setPreviewResult({ valid: false, errors: [apiErrorText(e, '预览失败')], shot_params: null as never, sample_translation: {} });
+      setPreviewResult({ valid: false, errors: [apiErrorText(e, i18nT('admin_typeMaker.k_d285886c'))], shot_params: null as never, sample_translation: {} });
     } finally {
       setPreviewLoading(false);
     }
@@ -139,7 +142,7 @@ export function TypeMakerPage() {
     try {
       timeline = JSON.parse(genreTimeline);
     } catch {
-      setGenreError('时间线不是合法 JSON');
+      setGenreError(i18nT('admin_typeMaker.k_a34433e0'));
       setGenreLoading(false);
       return;
     }
@@ -152,7 +155,7 @@ export function TypeMakerPage() {
     } catch (err) {
       // 400 语义：时间线结构非法——把后端 detail 原样带出来，不吞异常
       const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setGenreError(detail ? `复核失败：${detail}` : '复核失败：后端不可达');
+      setGenreError(detail ? i18nT('admin_typeMaker.k_72ba0f83', { v0: detail }) : i18nT('admin_typeMaker.k_af0c170b'));
     } finally {
       setGenreLoading(false);
     }
@@ -163,14 +166,14 @@ export function TypeMakerPage() {
     try {
       await typeMakerApi.create({
         id,
-        name: '新视频类型',
+        name: i18nT('admin_typeMaker.k_78122846'),
         description: '',
         shot_params: { min_shot_sec: 1, max_shot_sec: 3, transition_type: 'cut', transition_duration_sec: 0.5, cut_on_beat: false },
       } as never);
       await reload();
       setEditing(id);
     } catch (e) {
-      setNotice(apiErrorText(e, '新建失败'));
+      setNotice(apiErrorText(e, i18nT('admin_typeMaker.k_8ee577b5')));
     }
   };
 
@@ -192,14 +195,14 @@ export function TypeMakerPage() {
       } as never);
       await reload();
     } catch (e) {
-      setNotice(apiErrorText(e, '保存失败'));
+      setNotice(apiErrorText(e, i18nT('settingsPanels.k_40525a73')));
     }
   };
 
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Authoring / Type Maker" title="类型制作器"
-        desc="视频类型封装了品类级的剪辑逻辑差异——同一个 Persona 套用不同类型，产出风格一致但节奏迥异的视频。" />
+      <ConsoleHeading kicker="Authoring / Type Maker" title={i18nT('nav.consoleTypeMaker')}
+        desc={i18nT('admin_typeMaker.k_2b51a976')} />
 
       {notice && (
         <div className="bg-error/10 border border-error/30 rounded-cw-sm px-3.5 py-2 mb-4 max-w-[900px]">
@@ -210,8 +213,8 @@ export function TypeMakerPage() {
       <div className="flex items-center justify-between mb-5 max-w-[900px]">
         <p className="font-mono text-caption text-on-surface-variant">{types.length} TYPES DEFINED</p>
         <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={() => navigate({ to: '/settings/type-maker/forge' })}><Sparkles className="w-3.5 h-3.5" /> AI 创建</Button>
-          <Button size="sm" onClick={addNew}><Plus className="w-3.5 h-3.5" /> 新建类型</Button>
+          <Button size="sm" variant="outline" onClick={() => navigate({ to: '/settings/type-maker/forge' })}><Sparkles className="w-3.5 h-3.5" /> {i18nT('settingsPanels.k_0e36a177')}</Button>
+          <Button size="sm" onClick={addNew}><Plus className="w-3.5 h-3.5" /> {i18nT('admin_typeForge.k_ccbad76c')}</Button>
         </div>
       </div>
 
@@ -241,15 +244,13 @@ export function TypeMakerPage() {
       {confirmDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setConfirmDelete(null)}>
           <div className="w-full max-w-sm bg-surface-container border border-outline-variant/40 rounded-cw-lg p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-title-sm font-semibold text-on-surface mb-1.5">删除视频类型？</h3>
+            <h3 className="text-title-sm font-semibold text-on-surface mb-1.5">{i18nT('admin_typeMaker.k_daf81d2b')}</h3>
             <p className="text-label-sm text-on-surface-variant mb-4">
-              「{confirmDelete}」将被永久删除，此操作不可撤销。
-            </p>
+              「{confirmDelete}{i18nT('admin_typeMaker.k_df51ac8d')} </p>
             <div className="flex gap-2">
-              <Button variant="outline" className="flex-1" onClick={() => setConfirmDelete(null)}>取消</Button>
+              <Button variant="outline" className="flex-1" onClick={() => setConfirmDelete(null)}>{i18nT('common.cancel')}</Button>
               <Button className="flex-1" variant="destructive" onClick={() => remove(confirmDelete)}>
-                <Trash2 className="w-4 h-4" /> 确认删除
-              </Button>
+                <Trash2 className="w-4 h-4" /> {i18nT('admin_typeDetail.k_3c06abe1')} </Button>
             </div>
           </div>
         </div>
@@ -260,29 +261,29 @@ export function TypeMakerPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => { setPreviewFor(null); setPreviewResult(null); }}>
           <div className="w-full max-w-lg max-h-[80vh] overflow-y-auto bg-surface-container border border-outline-variant/40 rounded-cw-lg p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-title-sm font-semibold text-on-surface">类型预览 · {previewFor.name}</h3>
+              <h3 className="text-title-sm font-semibold text-on-surface">{i18nT('admin_typeMaker.k_1a8a2bed')} {previewFor.name}</h3>
               <button onClick={() => { setPreviewFor(null); setPreviewResult(null); }}
                 className="p-1 rounded-cw-xs text-on-surface-variant hover:text-on-surface cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             {previewLoading ? (
-              <p className="text-label-sm text-on-surface-variant py-4">校验中…</p>
+              <p className="text-label-sm text-on-surface-variant py-4">{i18nT('admin_typeMaker.k_d3cd1ef6')}</p>
             ) : previewResult ? (
               <div className="space-y-3">
                 <div className={cn('rounded-cw-xs px-3 py-2 text-label-sm',
                   previewResult.valid ? 'bg-success/10 text-success border border-success/30' : 'bg-error/10 text-error border border-error/30')}>
-                  {previewResult.valid ? '✓ 定义有效' : `✗ ${(previewResult.errors ?? []).join('；') || '定义无效'}`}
+                  {previewResult.valid ? i18nT('admin_typeMaker.k_ad8f9b62') : `✗ ${(previewResult.errors ?? []).join('；') || i18nT('admin_typeMaker.k_2c093324')}`}
                 </div>
                 {previewResult.shot_params && (
                   <div className="grid grid-cols-2 gap-2 font-mono text-caption">
-                    <Spec label="镜头区间" value={`${previewResult.shot_params.min_shot_sec}-${previewResult.shot_params.max_shot_sec}s`} />
-                    <Spec label="转场" value={previewResult.shot_params.transition_type} />
+                    <Spec label={i18nT('admin_typeMaker.k_f8b52bb7')} value={`${previewResult.shot_params.min_shot_sec}-${previewResult.shot_params.max_shot_sec}s`} />
+                    <Spec label={i18nT('admin_typeMaker.k_82b64f99')} value={previewResult.shot_params.transition_type} />
                   </div>
                 )}
                 {Object.keys(previewResult.sample_translation ?? {}).length > 0 && (
                   <div>
-                    <p className="text-label text-on-surface-variant mb-1">样本节拍翻译</p>
+                    <p className="text-label text-on-surface-variant mb-1">{i18nT('admin_typeMaker.k_82c3ca07')}</p>
                     <pre className="bg-surface rounded-cw-xs p-2.5 text-caption font-mono text-on-surface overflow-x-auto max-h-48 overflow-y-auto">
                       {JSON.stringify(previewResult.sample_translation, null, 2)}
                     </pre>
@@ -300,7 +301,7 @@ export function TypeMakerPage() {
           <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-surface-container border border-outline-variant/40 rounded-cw-lg p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()} data-testid="genre-check-modal">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-title-sm font-semibold text-on-surface">类型复核 · {genreFor.name}</h3>
+              <h3 className="text-title-sm font-semibold text-on-surface">{i18nT('admin_typeMaker.k_4b2d167c')} {genreFor.name}</h3>
               <button onClick={() => { setGenreFor(null); setGenreResult(null); }}
                 className="p-1 rounded-cw-xs text-on-surface-variant hover:text-on-surface cursor-pointer">
                 <X className="w-4 h-4" />
@@ -308,15 +309,13 @@ export function TypeMakerPage() {
             </div>
 
             <p className="text-caption text-on-surface-variant mb-2 leading-relaxed">
-              把一段时间线贴进来，后端按该类型声明的 <span className="font-mono">signature_traits</span> 判
-              「这是不是这个类型的片子」。指标判定恒开；LLM 复核（判"指标全过但形态不对"）默认关。
-            </p>
+              {i18nT('admin_typeMaker.k_7506292e')} <span className="font-mono">signature_traits</span> {i18nT('admin_typeMaker.k_09deb144')} </p>
 
             <label className="flex items-center gap-2 mb-2 cursor-pointer select-none">
               <input type="checkbox" checked={genreUseJudge}
                 onChange={(e) => setGenreUseJudge(e.target.checked)}
                 data-testid="genre-check-use-judge" className="cursor-pointer" />
-              <span className="text-label-sm text-on-surface">用 LLM 复核（更慢、更准；D7 默认关）</span>
+              <span className="text-label-sm text-on-surface">{i18nT('admin_typeMaker.k_a41ea6ef')}</span>
             </label>
 
             <textarea
@@ -329,11 +328,10 @@ export function TypeMakerPage() {
             />
             <div className="flex items-center gap-2 mt-2.5">
               <Button size="sm" onClick={runGenreCheck} disabled={genreLoading}>
-                <ScanSearch className="w-3.5 h-3.5" /> {genreLoading ? '复核中…' : '开始复核'}
+                <ScanSearch className="w-3.5 h-3.5" /> {genreLoading ? i18nT('admin_typeMaker.k_1b221610') : i18nT('admin_typeMaker.k_74f707d3')}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setGenreTimeline(SAMPLE_TIMELINE_JSON)}>
-                载入示例时间线
-              </Button>
+                {i18nT('admin_typeMaker.k_624a6e54')} </Button>
             </div>
 
             {genreError && (
@@ -353,15 +351,15 @@ export function TypeMakerPage() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 font-mono text-caption">
-                  <Spec label="类型" value={genreResult.type_id} />
-                  <Spec label="声明指标" value={String(genreResult.traits_declared)} />
-                  <Spec label="LLM 裁判" value={judgeLabel(genreResult.judge)} />
-                  <Spec label="冲突" value={String(genreResult.mismatches.length)} />
+                  <Spec label={i18nT('admin_typeMaker.k_e4e46c72')} value={genreResult.type_id} />
+                  <Spec label={i18nT('admin_typeMaker.k_b40eb2f6')} value={String(genreResult.traits_declared)} />
+                  <Spec label={i18nT('admin_typeMaker.k_3f946d01')} value={judgeLabel(genreResult.judge)} />
+                  <Spec label={i18nT('admin_typeMaker.k_dc601329')} value={String(genreResult.mismatches.length)} />
                 </div>
 
                 {genreResult.traits.length > 0 && (
                   <div>
-                    <p className="text-label text-on-surface-variant mb-1">逐条指标</p>
+                    <p className="text-label text-on-surface-variant mb-1">{i18nT('admin_typeMaker.k_f3f2bbe9')}</p>
                     <ul className="space-y-1">
                       {genreResult.traits.map((trait) => (
                         <li key={trait.name} className="flex items-start gap-2 text-caption">
@@ -382,7 +380,7 @@ export function TypeMakerPage() {
 
                 {(genreResult.mismatches.length > 0 || genreResult.warnings.length > 0) && (
                   <div>
-                    <p className="text-label text-on-surface-variant mb-1">判定说明</p>
+                    <p className="text-label text-on-surface-variant mb-1">{i18nT('admin_typeMaker.k_be1c278f')}</p>
                     <ul className="space-y-1 text-caption text-on-surface">
                       {genreResult.mismatches.map((item) => (
                         <li key={item} className="text-error">• {item}</li>
@@ -396,7 +394,7 @@ export function TypeMakerPage() {
 
                 {genreResult.judge === 'mismatch' && (
                   <div className="bg-surface rounded-cw-xs p-2.5 text-caption" data-testid="genre-judge-detail">
-                    <p className="text-label text-on-surface-variant mb-1">LLM 裁判证据</p>
+                    <p className="text-label text-on-surface-variant mb-1">{i18nT('admin_typeMaker.k_0c8a3150')}</p>
                     <pre className="font-mono text-on-surface overflow-x-auto whitespace-pre-wrap">
                       {JSON.stringify(genreResult.judge_detail, null, 2)}
                     </pre>
@@ -428,6 +426,7 @@ function TypeCard({
   onPreview: () => void; onSpec: () => void; onGenre: () => void; onRemove: () => void;
   onChange: (patch: Partial<VideoType>) => void;
 }) {
+  useTranslation();
   // rhythm bars derived from cut interval (lower interval = denser)
   const density = Math.max(1, Math.min(8, Math.round(8 - type.cut_interval_ms / 2000)));
   const bars = Array.from({ length: 10 }, (_, i) => ((i * 7 + density * 3) % 9) + 1);
@@ -443,18 +442,18 @@ function TypeCard({
             <Film className="w-4.5 h-4.5" />
           </span>
           <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-short3">
-            <IconBtn title="预览" onClick={onPreview}><Eye className="w-3.5 h-3.5" /></IconBtn>
+            <IconBtn title={i18nT('admin_typeMaker.k_de61aa8e')} onClick={onPreview}><Eye className="w-3.5 h-3.5" /></IconBtn>
             {/* V17：类型同一性复核——贴时间线干跑"这像不像该类型" */}
-            <IconBtn title="类型复核" onClick={onGenre}><ScanSearch className="w-3.5 h-3.5" /></IconBtn>
+            <IconBtn title={i18nT('admin_typeMaker.k_e1b9584e')} onClick={onGenre}><ScanSearch className="w-3.5 h-3.5" /></IconBtn>
             {/* F-01：类型规范编辑（提示词/规则/指标），内置类型只读预览规范 */}
-            <IconBtn title="规范" onClick={onSpec}><SlidersHorizontal className="w-3.5 h-3.5" /></IconBtn>
+            <IconBtn title={i18nT('admin_typeMaker.k_92e2fec6')} onClick={onSpec}><SlidersHorizontal className="w-3.5 h-3.5" /></IconBtn>
             {/* P2-26: 内置类型不可编辑（后端 404）——隐藏编辑入口，改由「复制」派生 */}
             {!type.builtin && (
-              <IconBtn title="编辑" onClick={onEdit}><Pencil className="w-3.5 h-3.5" /></IconBtn>
+              <IconBtn title={i18nT('persona.k_a7f814c0')} onClick={onEdit}><Pencil className="w-3.5 h-3.5" /></IconBtn>
             )}
-            <IconBtn title="复制" onClick={onDuplicate}><Copy className="w-3.5 h-3.5" /></IconBtn>
+            <IconBtn title={i18nT('admin_scriptTools.k_4edd1d00')} onClick={onDuplicate}><Copy className="w-3.5 h-3.5" /></IconBtn>
             {!type.builtin && (
-              <IconBtn title="删除" onClick={onRemove} danger><Trash2 className="w-3.5 h-3.5" /></IconBtn>
+              <IconBtn title={i18nT('common.delete')} onClick={onRemove} danger><Trash2 className="w-3.5 h-3.5" /></IconBtn>
             )}
           </div>
         </div>
@@ -477,16 +476,16 @@ function TypeCard({
           ))}
         </div>
         <div className="grid grid-cols-3 gap-2 text-center">
-          <Spec label="镜头时长" value={type.shot_duration} />
-          <Spec label="转场" value={type.transition} />
-          <Spec label="动画密度" value={type.animation_density} />
+          <Spec label={i18nT('admin_typeMaker.k_50675deb')} value={type.shot_duration} />
+          <Spec label={i18nT('admin_typeMaker.k_82b64f99')} value={type.transition} />
+          <Spec label={i18nT('admin_typeMaker.k_b94e109c')} value={type.animation_density} />
         </div>
       </div>
 
       {editing && (
         <div className="px-4 pb-4 space-y-2 border-t border-outline-variant/20 pt-3">
           <div className="flex items-center gap-2">
-            <span className="text-label text-on-surface-variant w-20 shrink-0">剪切间隔</span>
+            <span className="text-label text-on-surface-variant w-20 shrink-0">{i18nT('admin_typeMaker.k_1f201240')}</span>
             <input type="range" min={300} max={15000} step={100} value={type.cut_interval_ms}
               onChange={(e) => onChange({ cut_interval_ms: Number(e.target.value) })}
               className="flex-1 accent-primary cursor-pointer" />
@@ -500,9 +499,9 @@ function TypeCard({
 
 /** 裁判结论的展示文案（后端只会给这三个值，别的不猜）。 */
 function judgeLabel(judge: string): string {
-  if (judge === 'passed') return '已复核 · 符合';
-  if (judge === 'mismatch') return '已复核 · 错配';
-  return '未复核（D7 默认关）';
+  if (judge === 'passed') return i18nT('admin_typeMaker.k_78340352');
+  if (judge === 'mismatch') return i18nT('admin_typeMaker.k_80bff914');
+  return i18nT('admin_typeMaker.k_644280c5');
 }
 
 function formatNum(value: number): string {
@@ -524,7 +523,7 @@ const SAMPLE_TIMELINE_JSON = JSON.stringify(
     tracks: [
       {
         id: 'v',
-        name: '视频',
+        get name() { return i18nT('admin_typeMaker.k_fa4e33b6'); },
         kind: 'video',
         index: 0,
         clips: Array.from({ length: 8 }, (_, i) => ({
@@ -543,7 +542,7 @@ const SAMPLE_TIMELINE_JSON = JSON.stringify(
       },
       {
         id: 'cap',
-        name: '字幕',
+        get name() { return i18nT('admin_typeMaker.k_aaa5f2e9'); },
         kind: 'caption',
         index: 1,
         clips: Array.from({ length: 8 }, (_, i) => ({
@@ -558,7 +557,7 @@ const SAMPLE_TIMELINE_JSON = JSON.stringify(
           volume: 1,
           opacity: 1,
           keyframes: [],
-          text: `第 ${i + 1} 句歌词`,
+          text: i18nT('admin_typeMaker.k_d4179530', { v0: i + 1 }),
         })),
       },
     ],
@@ -567,7 +566,8 @@ const SAMPLE_TIMELINE_JSON = JSON.stringify(
   2,
 );
 
-function Spec({ label, value }: { label: string; value: string }) {  return (
+function Spec({ label, value }: { label: string; value: string }) {
+  useTranslation();  return (
     <div className="bg-surface rounded-cw-xs py-1.5 px-1">
       <p className="text-caption text-on-surface-variant">{label}</p>
       <p className="text-label-sm font-mono text-on-surface mt-0.5">{asText(value)}</p>
@@ -576,6 +576,7 @@ function Spec({ label, value }: { label: string; value: string }) {  return (
 }
 
 function IconBtn({ children, title, onClick, danger }: { children: React.ReactNode; title: string; onClick: () => void; danger?: boolean }) {
+  useTranslation();
   return (
     <button title={title} onClick={onClick}
       className={cn('p-1.5 rounded-cw-xs transition-colors cursor-pointer',
@@ -591,10 +592,10 @@ function normalize(data: unknown): VideoType[] {
       const o = d as Record<string, unknown>;
       return {
         id: String(o.id ?? `type_${i}`),
-        name: String(o.name ?? o.id ?? '类型'),
+        name: String(o.name ?? o.id ?? i18nT('admin_typeMaker.k_e4e46c72')),
         shot_duration: String(o.shot_duration ?? '3-8s'),
-        transition: String(o.transition ?? '硬切'),
-        animation_density: String(o.animation_density ?? '中'),
+        transition: String(o.transition ?? i18nT('admin_typeMaker.k_96180841')),
+        animation_density: String(o.animation_density ?? i18nT('persona.k_0869071c')),
         cut_interval_ms: Number(o.cut_interval_ms ?? 3000),
         color: ['#4F8CFF', '#FF6B6B', '#A855F7', '#34D399'][i % 4],
         builtin: Boolean(o.builtin),

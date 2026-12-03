@@ -2,7 +2,10 @@ import { create } from 'zustand';
 import type { Asset, MaterialSearchResult } from '@/types/api';
 import { loadPrefArray, savePref } from '@/services/storage/localPrefs';
 
-type AssetTab = 'ai' | 'library' | 'workspace' | 'history' | 'dub' | 'plugins';
+/** D5 / WP-3.2: 4 个一级资产标签（保留旧值联合类型以便渐进兼容，setActiveTab 自动归并到 workspace）。 */
+export type AssetTab = 'workspace' | 'ai' | 'dub' | 'plugins' | 'library' | 'history';
+export type AssetFilterKind = 'all' | 'video' | 'audio' | 'image' | 'used';
+export type AssetSortBy = 'name' | 'mtime' | 'size';
 
 interface AssetState {
   activeTab: AssetTab;
@@ -10,45 +13,44 @@ interface AssetState {
   searchResults: MaterialSearchResult[];
   history: Asset[];
   isLoading: boolean;
-  /**
-   * M-09（PRD §5B P3）：搜索词已在 AssetPanel 改为本地 useState（面板独占），
-   * 这个 store 字段无任何读写方（死字段）。字段保留占位以免破坏类型引用，
-   * `setSearchQuery` 已随本次清理移除。
-   */
   searchQuery: string;
-  /**
-   * M-05（PRD §5B P2）：上传进度既可能是百分比（0–100），也可能是逐文件文本
-   * （「2/5 正在上传：a.mp4」）——workspaceApi.upload 没有字节级回调，只能给后者。
-   * null = 没有正在进行的上传。
-   */
+  activeFilterKind: AssetFilterKind;
+  sortBy: AssetSortBy;
   uploadProgress: number | string | null;
   refreshCounter: number;
 
-  // Actions
   setActiveTab: (tab: AssetTab) => void;
   setAssets: (assets: Asset[]) => void;
   setSearchResults: (results: MaterialSearchResult[]) => void;
+  setFilterKind: (kind: AssetFilterKind) => void;
+  setSortBy: (sort: AssetSortBy) => void;
   addToHistory: (asset: Asset) => void;
   setLoading: (loading: boolean) => void;
   setUploadProgress: (progress: number | string | null) => void;
+  bumpRefresh: () => void;
   clearAssets: () => void;
 }
 
 export const useAssetStore = create<AssetState>((set) => ({
-  // devplan T3.4：默认落到「工作区」——合并后它才是素材的唯一真相；
-  // 旧 library 仍保留可点（回滚只需把这一行改回 'library'）。
   activeTab: 'workspace',
   assets: [],
   searchResults: [],
   history: loadPrefArray<Asset>('assetHistory'),
   isLoading: false,
   searchQuery: '',
+  activeFilterKind: 'all',
+  sortBy: 'name',
   uploadProgress: null,
   refreshCounter: 0,
 
-  setActiveTab: (tab) => set({ activeTab: tab }),
+  setActiveTab: (tab) =>
+    set({
+      activeTab: tab === 'library' || tab === 'history' ? 'workspace' : tab,
+    }),
   setAssets: (assets) => set({ assets }),
   setSearchResults: (results) => set({ searchResults: results }),
+  setFilterKind: (activeFilterKind) => set({ activeFilterKind }),
+  setSortBy: (sortBy) => set({ sortBy }),
 
   addToHistory: (asset) =>
     set((state) => {
@@ -59,6 +61,13 @@ export const useAssetStore = create<AssetState>((set) => ({
 
   setLoading: (loading) => set({ isLoading: loading }),
   setUploadProgress: (progress) => set({ uploadProgress: progress }),
-  clearAssets: () => set((s) => ({ assets: [], searchResults: [], isLoading: false, uploadProgress: null, refreshCounter: s.refreshCounter + 1 })),
+  bumpRefresh: () => set((s) => ({ refreshCounter: s.refreshCounter + 1 })),
+  clearAssets: () =>
+    set((s) => ({
+      assets: [],
+      searchResults: [],
+      isLoading: false,
+      uploadProgress: null,
+      refreshCounter: s.refreshCounter + 1,
+    })),
 }));
-

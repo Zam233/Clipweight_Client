@@ -13,9 +13,12 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Copy } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import { asText } from '@/lib/render';
 import { taskApi } from '@/services/api';
 import { TaskToolTrace } from './TaskToolTrace';
 import type { TaskRunDegradation, TaskRunDetail as RunDetail, TaskRunIssue } from '@/types/task';
@@ -43,24 +46,26 @@ function Section({ title, children, empty }: {
   children?: React.ReactNode;
   empty?: string;
 }) {
+  useTranslation();
   return (
     <div className="mt-1.5">
       <p className="text-caption font-medium text-on-surface-variant">{title}</p>
       {children ? (
         <div className="mt-0.5 space-y-0.5 text-caption text-on-surface">{children}</div>
       ) : (
-        <p className="mt-0.5 text-caption text-on-surface-variant/60">{empty || '没有记录'}</p>
+        <p className="mt-0.5 text-caption text-on-surface-variant/60">{empty || i18nT('feat_task.k_09f60f26')}</p>
       )}
     </div>
   );
 }
 
 function CopyPath({ path }: { path: string }) {
+  useTranslation();
   if (!path) return null;
   return (
     <button
       type="button"
-      title="复制路径"
+      title={i18nT('feat_copilot.k_e0c29eae')}
       data-run-path={path}
       className="mt-0.5 inline-flex items-center gap-1 font-mono text-caption text-on-surface-variant/70 underline decoration-dotted hover:text-on-surface"
       onClick={() => { void navigator.clipboard?.writeText(path); }}
@@ -72,14 +77,15 @@ function CopyPath({ path }: { path: string }) {
 }
 
 function DegradationList({ items }: { items: TaskRunDegradation[] }) {
+  useTranslation();
   if (!items.length) return null;
   return (
     <ul className="space-y-0.5" data-testid="run-detail-degradations">
       {items.map((d, i) => (
-        <li key={`${d.kind || 'k'}-${i}`} className="text-caption">
-          <span className="mr-1 font-mono text-warning">{d.kind || '未知降级'}</span>
-          {d.scope && <span className="text-on-surface-variant/60">{d.scope} </span>}
-          {d.detail && <span className="text-on-surface-variant">{d.detail}</span>}
+        <li key={`${asText(d.kind) || 'k'}-${i}`} className="text-caption">
+          <span className="mr-1 font-mono text-warning">{asText(d.kind) || i18nT('feat_task.k_f9f4256f')}</span>
+          {d.scope && <span className="text-on-surface-variant/60">{asText(d.scope)} </span>}
+          {d.detail && <span className="text-on-surface-variant">{asText(d.detail)}</span>}
         </li>
       ))}
     </ul>
@@ -87,19 +93,20 @@ function DegradationList({ items }: { items: TaskRunDegradation[] }) {
 }
 
 function IssueList({ items }: { items: TaskRunIssue[] }) {
+  useTranslation();
   if (!items.length) return null;
   return (
     <ul className="space-y-0.5" data-testid="run-detail-issues">
       {items.map((it, i) => {
         const retryIds = it.retry?.inputs?.retry_clip_ids;
         return (
-          <li key={`${it.clip_id || 'i'}-${i}`} className="text-caption">
-            <span className="mr-1 font-mono text-error">{it.category || 'issue'}</span>
-            {it.clip_id && <span className="mr-1 font-mono">{it.clip_id}</span>}
-            {it.reason && <span className="text-on-surface-variant">{it.reason}</span>}
+          <li key={`${asText(it.clip_id) || 'i'}-${i}`} className="text-caption">
+            <span className="mr-1 font-mono text-error">{asText(it.category) || 'issue'}</span>
+            {it.clip_id && <span className="mr-1 font-mono">{asText(it.clip_id)}</span>}
+            {it.reason && <span className="text-on-surface-variant">{asText(it.reason)}</span>}
             {Array.isArray(retryIds) && retryIds.length > 0 && (
               <span className="ml-1 text-on-surface-variant/60">
-                重跑 {retryIds.map(String).join(', ')}
+                {i18nT('feat_task.k_d9fa0363')} {retryIds.map((x) => asText(x)).join(', ')}
               </span>
             )}
           </li>
@@ -110,6 +117,7 @@ function IssueList({ items }: { items: TaskRunIssue[] }) {
 }
 
 export function TaskRunDetail({ taskId, runId, className }: Props) {
+  useTranslation();
   const [run, setRun] = useState<RunDetail | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -132,21 +140,21 @@ export function TaskRunDetail({ taskId, runId, className }: Props) {
 
   useEffect(() => { void load(); }, [load]);
 
-  const brief = String(run?.brief || '');
+  const brief = asText(run?.brief);
   const outputs = (run?.outputs || {}) as Record<string, unknown>;
   const needs = (run?.needs || []) as Array<Record<string, unknown>>;
   const failure = (run?.failure || null) as Record<string, unknown> | null;
   const degradations = (run?.degradations || []) as TaskRunDegradation[];
   const issues = (run?.issues || []) as TaskRunIssue[];
-  const redoHint = String(run?.redo_hint || '');
+  const redoHint = asText(run?.redo_hint);
   const redoRequest = (run?.redo_request || null) as Record<string, unknown> | null;
   const details = (run?.details || {}) as Record<string, unknown>;
   const toolCalls = (run?.tool_calls || []) as Array<Record<string, unknown>>;
-  const callsPath = String(run?.tool_calls_path || '');
-  const terminalReason = String(run?.terminal_reason || '');
-  const handoff = String(run?.handoff_summary || '');
-  const reportState = String(run?.report_state || '');
-  const traceState = String(run?.trace_state || '');
+  const callsPath = asText(run?.tool_calls_path);
+  const terminalReason = asText(run?.terminal_reason);
+  const handoff = asText(run?.handoff_summary);
+  const reportState = asText(run?.report_state);
+  const traceState = asText(run?.trace_state);
   const totalCalls = typeof run?.tool_calls_total === 'number' ? run.tool_calls_total : undefined;
 
   return (
@@ -163,8 +171,8 @@ export function TaskRunDetail({ taskId, runId, className }: Props) {
         onClick={() => setOpen((v) => !v)}
       >
         {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-        <span className="text-caption text-on-surface">运行详情</span>
-        {loading && <span className="text-caption text-on-surface-variant/50">读取中…</span>}
+        <span className="text-caption text-on-surface">{i18nT('feat_task.k_a939e999')}</span>
+        {loading && <span className="text-caption text-on-surface-variant/50">{i18nT('settingsPanels.k_f950213a')}</span>}
         {run?.status && (
           <span className="text-caption text-on-surface-variant/70">
             {String(run.status)}{terminalReason ? ` · ${terminalReason}` : ''}
@@ -181,18 +189,17 @@ export function TaskRunDetail({ taskId, runId, className }: Props) {
             data-testid="run-detail-retry"
             onClick={() => void load()}
           >
-            重试加载
-          </button>
+            {i18nT('feat_task.k_b647ee0b')} </button>
         </p>
       )}
 
       {open && run && (
         <div className="rounded-cw-sm bg-surface-container/60 px-2 py-1.5">
-          <Section title="输入要求" empty="这次派发没有记录 brief">
+          <Section title={i18nT('feat_task.k_9877c8e9')} empty={i18nT('feat_task.k_3e73c940')}>
             {brief ? <p className="whitespace-pre-wrap break-words">{brief}</p> : undefined}
           </Section>
 
-          <Section title="产出" empty="此运行没有记录产出">
+          <Section title={i18nT('feat_task.k_6931bb1d')} empty={i18nT('feat_task.k_594eacd6')}>
             {Object.keys(outputs).length > 0
               ? Object.entries(outputs).slice(0, 8).map(([k, v]) => (
                 <p key={k} className="truncate" title={`${k}: ${_str(v)}`}>
@@ -204,67 +211,67 @@ export function TaskRunDetail({ taskId, runId, className }: Props) {
               : undefined}
           </Section>
 
-          <Section title="待补信息" empty="此运行没有记录待补信息">
+          <Section title={i18nT('feat_task.k_d631b49f')} empty={i18nT('feat_task.k_d988ba03')}>
             {needs.length > 0
               ? needs.slice(0, 6).map((n, i) => (
                 <p key={i} className="truncate" title={_str(n)}>
-                  {String(n.field || n.key || n.kind || '需要')}
+                  {String(n.field || n.key || n.kind || i18nT('feat_task.k_d6e5de19'))}
                   {n.from_stage ? ` ← ${String(n.from_stage)}` : ''}
                   {n.why || n.reason ? `：${String(n.why || n.reason)}` : ''}
-                  {n.resolution ? `（由 ${String(n.resolution)} 补齐）` : ''}
+                  {n.resolution ? i18nT('feat_task.k_f770b3b7', { v0: String(n.resolution) }) : ''}
                 </p>
               ))
               : undefined}
           </Section>
 
-          <Section title="失败原因" empty="这次没有失败">
+          <Section title={i18nT('feat_copilot.k_918468e7')} empty={i18nT('feat_task.k_fd413f65')}>
             {failure ? (
               <>
-                <p>{String(failure.category || failure.blocking_point || '失败')}</p>
+                <p>{String(failure.category || failure.blocking_point || i18nT('export.k_3e3c8068'))}</p>
                 {failure.retryable ? (
-                  <p className="text-on-surface-variant/70">可重试性：{String(failure.retryable)}</p>
+                  <p className="text-on-surface-variant/70">{i18nT('feat_task.k_99bd2bfe')}{String(failure.retryable)}</p>
                 ) : null}
                 {Array.isArray(failure.evidence) && failure.evidence.length > 0 ? (
                   <p className="text-on-surface-variant/70">
-                    证据：{(failure.evidence as unknown[]).slice(0, 3).map(_str).join('；')}
+                    {i18nT('feat_task.k_349d6f78')}{(failure.evidence as unknown[]).slice(0, 3).map(_str).join('；')}
                   </p>
                 ) : null}
               </>
             ) : undefined}
           </Section>
 
-          <Section title={`失败片段（${issues.length}）`} empty="这次没有失败片段">
+          <Section title={i18nT('feat_task.k_13675b17', { v0: issues.length })} empty={i18nT('feat_task.k_17b7bd33')}>
             {issues.length > 0 ? <IssueList items={issues} /> : undefined}
           </Section>
 
           {redoHint && (
-            <Section title="建议重做">
+            <Section title={i18nT('feat_task.k_02b9f79e')}>
               <p className="whitespace-pre-wrap break-words">{redoHint}</p>
             </Section>
           )}
 
           {redoRequest && (
-            <Section title="结构化重做请求">
+            <Section title={i18nT('feat_task.k_332b325f')}>
               <p data-testid="run-redo-request">
-                目标阶段：{String(redoRequest.target_stage || '上游')}
-                {redoRequest.scope ? ` · 范围：${String(redoRequest.scope)}` : ''}
+                {i18nT('feat_task.k_5e5b5fc0')}{String(redoRequest.target_stage || i18nT('feat_task.k_ed38f4ea'))}
+                {redoRequest.scope ? i18nT('feat_task.k_b3f7e7f0', { v0: String(redoRequest.scope) }) : ''}
               </p>
               {redoRequest.base_artifact_sha ? (
                 <p className="truncate font-mono text-on-surface-variant/70"
                    title={String(redoRequest.base_artifact_sha)}>
-                  基线：{String(redoRequest.base_artifact_sha).slice(0, 16)}…
+                  {i18nT('feat_task.k_cf20e3aa')}{String(redoRequest.base_artifact_sha).slice(0, 16)}…
                 </p>
               ) : null}
               {Array.isArray(redoRequest.issue_ids) && redoRequest.issue_ids.length > 0 ? (
                 <p className="text-on-surface-variant/70">
-                  问题：{(redoRequest.issue_ids as unknown[]).slice(0, 5).map(_str).join('、')}
+                  {i18nT('settingsPanels.k_3bd2c577')}{(redoRequest.issue_ids as unknown[]).slice(0, 5).map(_str).join('、')}
                 </p>
               ) : null}
             </Section>
           )}
 
           {Object.keys(details).length > 0 && (
-            <Section title="结构化详情">
+            <Section title={i18nT('feat_task.k_747d4b53')}>
               {Object.entries(details).slice(0, 8).map(([k, v]) => (
                 <p key={k} className="truncate" title={`${k}: ${_str(v)}`}>
                   <span className="font-mono text-on-surface-variant/70">{k}</span>
@@ -275,11 +282,11 @@ export function TaskRunDetail({ taskId, runId, className }: Props) {
             </Section>
           )}
 
-          <Section title={`降级与处置（${degradations.length}）`} empty="这次没有降级">
+          <Section title={i18nT('feat_task.k_12c94087', { v0: degradations.length })} empty={i18nT('feat_task.k_b2c4619d')}>
             {degradations.length > 0 ? <DegradationList items={degradations} /> : undefined}
           </Section>
 
-          <Section title={`本次调用（${toolCalls.length}）`} empty="这次运行没有逐条轨迹">
+          <Section title={i18nT('feat_task.k_12a9acbf', { v0: toolCalls.length })} empty={i18nT('feat_task.k_7b61e86b')}>
             {toolCalls.length > 0 ? (
               <ul className="space-y-0.5" data-testid="run-detail-tool-calls">
                 {toolCalls.map((c, i) => {
@@ -303,7 +310,7 @@ export function TaskRunDetail({ taskId, runId, className }: Props) {
                             : 'bg-surface-container-high text-on-surface-variant/70',
                         )}
                       >
-                        {kind === 'skill' ? '技能' : '工具'}
+                        {kind === 'skill' ? i18nT('feat_copilot.k_53da139b') : i18nT('feat_keyboard.k_a72ef18d')}
                       </span>
                       <span className="w-40 shrink-0 truncate font-mono">{name}</span>
                       <span className="shrink-0 text-on-surface-variant/70">{status}</span>
@@ -324,24 +331,24 @@ export function TaskRunDetail({ taskId, runId, className }: Props) {
           </Section>
 
           {(handoff || reportState) && (
-            <Section title="交接摘要">
+            <Section title={i18nT('feat_task.k_aa0cbbe3')}>
               {handoff ? <p className="whitespace-pre-wrap break-words">{handoff}</p> : undefined}
               <p className="text-on-surface-variant/70">
-                报告：{reportState === 'not_applicable' ? '无需报告'
-                  : reportState === 'unavailable' ? '不可读' : (reportState || '未知')}
+                {i18nT('feat_task.k_2eb71ac8')}{reportState === 'not_applicable' ? i18nT('feat_task.k_162a9e88')
+                  : reportState === 'unavailable' ? i18nT('feat_task.k_bb30845d') : (reportState || i18nT('common.unknown'))}
                 {run?.report_seq ? `（#${String(run.report_seq)}）` : ''}
               </p>
             </Section>
           )}
 
-          <Section title={`完整轨迹${totalCalls != null ? `（${totalCalls} 次调用）` : ''}`}
-                   empty="这次运行没有落盘轨迹">
+          <Section title={i18nT('residual.fullTraceTitle', { v0: totalCalls != null ? i18nT('feat_task.k_c997c254', { v0: totalCalls }) : '' })}
+                   empty={i18nT('feat_task.k_ccd48f17')}>
             {(callsPath || traceState || (runId && totalCalls)) ? (
               <>
                 {callsPath ? <CopyPath path={callsPath} /> : null}
                 {traceState ? (
                   <p className="text-on-surface-variant/70" data-testid="run-trace-state">
-                    轨迹状态：{traceState}
+                    {i18nT('feat_task.k_1aaf684b')}{traceState}
                   </p>
                 ) : null}
                 {runId && (callsPath || totalCalls) ? (

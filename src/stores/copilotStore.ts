@@ -11,6 +11,7 @@
  *    旧的 `logs`（执行日志）标签在绑定时被丢弃——它的内容已并进轨迹的「日志」视图）。
  */
 import { create } from 'zustand';
+import { t as i18nT } from '@/i18n';
 import { loadPref, savePref } from '@/services/storage/localPrefs';
 
 export type CopilotTabKind =
@@ -42,7 +43,7 @@ export const MAX_TABS = 8;
 export const REQUIREMENTS_TAB: CopilotTab = {
   id: 'requirements',
   kind: 'requirements',
-  title: '需求对话',
+  get title() { return i18nT('runtime.k_0b1383bb'); },
   closable: false,
 };
 /**
@@ -55,7 +56,7 @@ export const REQUIREMENTS_TAB: CopilotTab = {
 export const TRACE_TAB: CopilotTab = {
   id: 'trace',
   kind: 'task-run',
-  title: '轨迹',
+  get title() { return i18nT('runtime.k_1c508a1c'); },
   closable: false,
 };
 /** 固定标签（顺序即渲染顺序，不可关闭、不可重排到末尾之前）。 */

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { t as i18nT } from '@/i18n';
 import type { Timeline, Track, Clip, ClipKind, TimelineMarker } from '@/types/timeline';
 import { createEmptyTimeline, createDefaultClip, computeTotalDuration } from '@/types/timeline';
 import { uid } from '@/lib/utils';
@@ -415,6 +416,8 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 
   updateTrackClips: (trackId, updates) =>
     set((state) => {
+      const target = state.timeline.tracks.find((t) => t.id === trackId);
+      if (!target || target.locked) return state;
       const tracks = state.timeline.tracks.map((t) => ({
         ...t,
         clips: t.id === trackId
@@ -510,9 +513,11 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
     });
   },
 
-  trimClipStart: (clipId, newStartSec) =>
+  trimClipStart: (clipId, newStartSec) => {
+    if (get().isClipOnLockedTrack(clipId)) return;
     set((state) => {
       const tracks = state.timeline.tracks.map((t) => {
+        if (t.locked) return t;
         const target = t.clips.find((c) => c.id === clipId);
         if (!target) return t;
         // 轮73：左边界不越过同轨上一片段的结尾（与 trimClipEnd 对称，旧实现可拖出单轨重叠）
@@ -523,7 +528,13 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
           ...t,
           clips: t.clips.map((c) => {
             if (c.id !== clipId) return c;
-            const newStart = Math.max(prevEnd, Math.min(newStartSec, c.start_sec + c.duration_sec - 0.1));
+            // WP-0.4：真实音视频片段不可拉出 source_offset_sec < 0（避免冻结第 0 帧）
+            const isBoundMedia = (c.kind === 'video' || c.kind === 'audio') && Boolean(c.asset_id);
+            const minBySource = isBoundMedia && c.speed > 0
+              ? c.start_sec - c.source_offset_sec / c.speed
+              : 0;
+            const minStart = Math.max(prevEnd, minBySource);
+            const newStart = Math.max(minStart, Math.min(newStartSec, c.start_sec + c.duration_sec - 0.1));
             const delta = newStart - c.start_sec;
             return {
               ...c,
@@ -538,9 +549,11 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
         timeline: { ...state.timeline, tracks, duration_sec: computeTotalDuration(tracks) },
         isDirty: true,
       };
-    }),
+    });
+  },
 
-  trimClipEnd: (clipId, newEndSec) =>
+  trimClipEnd: (clipId, newEndSec) => {
+    if (get().isClipOnLockedTrack(clipId)) return;
     set((state) => {
       const tracks = state.timeline.tracks.map((t) => ({
         ...t,
@@ -559,12 +572,14 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
         timeline: { ...state.timeline, tracks, duration_sec: computeTotalDuration(tracks) },
         isDirty: true,
       };
-    }),
+    });
+  },
 
   // M1: rolling 编辑 — 共享边界此消彼长，总时长不变。
   // edge='start'：调整 clipId 的起点，同时把同轨道紧邻的前一片段终点对向移动；
   // edge='end'：调整 clipId 的终点，同时把紧邻的后一片段起点对向移动。
-  rollingTrim: (clipId, deltaSec, edge) =>
+  rollingTrim: (clipId, deltaSec, edge) => {
+    if (get().isClipOnLockedTrack(clipId)) return;
     set((state) => {
       const tracks = state.timeline.tracks.map((t) => {
         const sorted = [...t.clips].sort((a, b) => a.start_sec - b.start_sec);
@@ -621,10 +636,12 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
         timeline: { ...state.timeline, tracks, duration_sec: computeTotalDuration(tracks) },
         isDirty: true,
       };
-    }),
+    });
+  },
 
   // M1: slip 编辑 — 素材窗口平移，时间轴位置与时长不变。
-  slipClip: (clipId, deltaSec) =>
+  slipClip: (clipId, deltaSec) => {
+    if (get().isClipOnLockedTrack(clipId)) return;
     set((state) => ({
       timeline: {
         ...state.timeline,
@@ -637,11 +654,13 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
         })),
       },
       isDirty: true,
-    })),
+    }));
+  },
 
   // M1: slide 编辑 — 移动片段，相邻片段伸缩补位，总时长不变。
   // 前移：前一片段终点前移、后一片段起点前移（若存在）；后移同理反向。
-  slideClip: (clipId, deltaSec) =>
+  slideClip: (clipId, deltaSec) => {
+    if (get().isClipOnLockedTrack(clipId)) return;
     set((state) => {
       const tracks = state.timeline.tracks.map((t) => {
         const sorted = [...t.clips].sort((a, b) => a.start_sec - b.start_sec);
@@ -681,9 +700,12 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
         timeline: { ...state.timeline, tracks, duration_sec: computeTotalDuration(tracks) },
         isDirty: true,
       };
-    }),
+    });
+  },
 
   rippleDelete: (clipId) => {
+    if (get().isClipOnLockedTrack(clipId)) return;
+    const removedIds = new Set<string>();
     set((state) => {
       // 定位被删片段
       let target: Clip | undefined;
@@ -714,7 +736,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
         const kept: Clip[] = [];
         let touched = false;
         for (const c of t.clips) {
-          if (groupIds.has(c.id)) { touched = true; continue; }
+          if (groupIds.has(c.id)) { removedIds.add(c.id); touched = true; continue; }
           // 窗口之后的片段整体左移——音频/字幕与画面同步前移，不再失同步
           // （旧实现只左移被删片段所在轨，其余轨道保持原位）
           if (c.start_sec >= winEnd - 0.0001) {
@@ -732,11 +754,13 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
       };
     });
     useSelectionStore.setState((s) => ({
-      selectedClipIds: s.selectedClipIds.filter((id) => id !== clipId),
+      selectedClipIds: s.selectedClipIds.filter((id) => id !== clipId && !removedIds.has(id)),
     }));
   },
 
   rippleInsert: (trackId, clipData, atSec) => {
+    const targetTrack = get().timeline.tracks.find((t) => t.id === trackId);
+    if (!targetTrack || targetTrack.locked || targetTrack.hidden) return '';
     const id = uid('clip');
     set((state) => {
       const newClip = createDefaultClip({ ...clipData, id, track_id: trackId, start_sec: atSec });
@@ -759,7 +783,8 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
     return id;
   },
 
-  addKeyframe: (clipId, time, properties) =>
+  addKeyframe: (clipId, time, properties) => {
+    if (get().isClipOnLockedTrack(clipId)) return;
     set((state) => ({
       timeline: {
         ...state.timeline,
@@ -780,9 +805,11 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
         })),
       },
       isDirty: true,
-    })),
+    }));
+  },
 
-  removeKeyframe: (clipId, time) =>
+  removeKeyframe: (clipId, time) => {
+    if (get().isClipOnLockedTrack(clipId)) return;
     set((state) => ({
       timeline: {
         ...state.timeline,
@@ -796,14 +823,15 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
         })),
       },
       isDirty: true,
-    })),
+    }));
+  },
 
   updateKeyframe: (clipId, time, properties) =>
     get().addKeyframe(clipId, time, properties),
 
   // M2: 编组 — 为指定片段分配同一 group_id（≥2 个才成组）
   groupClips: (clipIds) => {
-    const ids = [...new Set(clipIds)].filter((id) => get().getClip(id));
+    const ids = [...new Set(clipIds)].filter((id) => get().getClip(id) && !get().isClipOnLockedTrack(id));
     if (ids.length < 2) return null;
     // 合并已有组：若任一片段已属于某组，沿用该组 id（其余组归并进来）
     let groupId: string | null = null;
@@ -829,7 +857,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
     set((state) => ({
       timeline: {
         ...state.timeline,
-        tracks: state.timeline.tracks.map((t) => ({
+        tracks: state.timeline.tracks.map((t) => (t.locked ? t : {
           ...t,
           clips: t.clips.map((c) => (clipIds.includes(c.id) ? { ...c, group_id: null } : c)),
         })),
@@ -900,7 +928,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
     }));
     tracks.push({
       id: nestTrackId,
-      name: `嵌套序列 ${ids.length}`,
+      name: i18nT('runtime.k_b88ae2c8', { v0: ids.length }),
       kind: 'video',
       index: tracks.length,
       locked: false,

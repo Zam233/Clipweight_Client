@@ -186,4 +186,18 @@ describe('PL-01：插件 iframe 的 call 消息必须过授权门禁', () => {
     // 不得直达普通宿主 API
     expect(mocks.get.mock.calls.length).toBe(getCallsBefore);
   });
+
+  it("WP-0.2 (P3)：沙箱回执 postMessage 必须传 targetOrigin='*' 而非 'null'", async () => {
+    mocks.get.mockResolvedValueOnce({ data: "<div>ok</div>" });
+    render(<PluginBundleFrame pluginId="bundle_plug" title="Bundle 插件" />);
+    const frame = screen.getByTestId("plugin-bundle-frame") as HTMLIFrameElement;
+    await waitFor(() => expect(frame.getAttribute("srcdoc")).toBeTruthy());
+
+    const postSpy = vi.spyOn(frame.contentWindow!, "postMessage");
+    sendFromFrame(frame, { endpoint: "/api/evil", method: "DELETE" });
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "result", ok: false }),
+      "*",
+    ));
+  });
 });

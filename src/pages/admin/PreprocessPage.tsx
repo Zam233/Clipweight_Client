@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import { preprocessApi } from '@/services/api';
 import type { PreprocessTask } from '@/services/api/preprocess';
@@ -32,12 +34,12 @@ const OP_COLORS: Record<string, string> = {
 /** 后端离线时的操作兜底（与 clipwright/api/preprocess.py 的 SUPPORTED_OPERATIONS 一致） */
 const DEMO_OPERATIONS = ['metadata', 'scenes', 'thumbnail', 'audio', 'bpm', 'transcribe'];
 const DEMO_DESCRIPTIONS: Record<string, string> = {
-  metadata: '提取视频元数据 (分辨率、帧率、时长、编码格式)',
-  scenes: '场景检测 (基于内容变化的切点检测)',
-  thumbnail: '生成缩略图和预览帧序列',
-  audio: '提取音频轨道',
-  bpm: '音频节拍检测 (BPM)',
-  transcribe: '语音转文字 (Whisper STT)',
+  get metadata() { return i18nT('admin_preprocess.k_367e78f9'); },
+  get scenes() { return i18nT('admin_preprocess.k_236d80c4'); },
+  get thumbnail() { return i18nT('admin_preprocess.k_3064170c'); },
+  get audio() { return i18nT('admin_preprocess.k_735f2b27'); },
+  get bpm() { return i18nT('admin_preprocess.k_e805f162'); },
+  get transcribe() { return i18nT('admin_preprocess.k_9a6b7597'); },
 };
 
 const STATUS_META: Record<PreprocessTask['status'], { label: string; badge: 'success' | 'warning' | 'error' | 'info' }> = {
@@ -53,6 +55,7 @@ const STATUS_META: Record<PreprocessTask['status'], { label: string; badge: 'suc
  * 覆盖后端 /api/preprocess/* 全流程（含 DELETE 取消，仅限 queued）。
  */
 export function PreprocessPage() {
+  useTranslation();
   // P2-20：演示操作清单必须"按需 + 有标记"——旧实现直接以 DEMO_OPERATIONS 初始化，
   // 后端在线时也像是真实能力表，用户无从分辨。
   const [operations, setOperations] = useState<string[]>([]);
@@ -132,19 +135,19 @@ export function PreprocessPage() {
 
   const submit = async () => {
     const path = filePath.trim();
-    if (!path) return flash('err', '请输入文件路径');
-    if (!selectedOps.length) return flash('err', '请选择至少一个预处理操作');
+    if (!path) return flash('err', i18nT('admin_preprocess.k_02cc93dc'));
+    if (!selectedOps.length) return flash('err', i18nT('admin_preprocess.k_4748ef2b'));
     setBusy(true);
     try {
       const task = await preprocessApi.submit(path, selectedOps);
-      flash('ok', `已提交「${task.file_name}」 → ${task.task_id}`);
+      flash('ok', i18nT('admin_preprocess.k_5a15933e', { v0: task.file_name, v1: task.task_id }));
       setFilePath('');
       setSelected(task.task_id);
       setResultContent(null);
       const q = await preprocessApi.listQueue(statusFilter);
       setQueue(q);
     } catch (e) {
-      flash('err', `提交失败：${errText(e)}`);
+      flash('err', i18nT('admin_preprocess.k_978bd2f6', { v0: errText(e) }));
     } finally {
       setBusy(false);
     }
@@ -152,18 +155,18 @@ export function PreprocessPage() {
 
   const batchSubmit = async () => {
     const paths = batchPaths.split('\n').map((s) => s.trim()).filter(Boolean);
-    if (!paths.length) return flash('err', '请输入至少一个文件路径（每行一个）');
-    if (!selectedOps.length) return flash('err', '请选择至少一个预处理操作');
+    if (!paths.length) return flash('err', i18nT('admin_preprocess.k_5b58e5b2'));
+    if (!selectedOps.length) return flash('err', i18nT('admin_preprocess.k_4748ef2b'));
     setBusy(true);
     try {
       const tasks = await preprocessApi.batchSubmit(paths, selectedOps);
-      flash('ok', `批量提交完成：${tasks.length}/${paths.length} 个文件入队`);
+      flash('ok', i18nT('admin_preprocess.k_a2f29134', { v0: tasks.length, v1: paths.length }));
       setBatchPaths('');
       setResultContent(null);
       const q = await preprocessApi.listQueue(statusFilter);
       setQueue(q);
     } catch (e) {
-      flash('err', `批量提交失败：${errText(e)}`);
+      flash('err', i18nT('admin_preprocess.k_507eab77', { v0: errText(e) }));
     } finally {
       setBusy(false);
     }
@@ -175,18 +178,18 @@ export function PreprocessPage() {
       setResultContent(JSON.stringify(res, null, 2));
       setSelected(task.task_id);
     } catch (e) {
-      flash('err', `读取结果失败：${errText(e)}`);
+      flash('err', i18nT('admin_preprocess.k_95eefab1', { v0: errText(e) }));
     }
   };
 
   const cancel = async (task: PreprocessTask) => {
     try {
       await preprocessApi.removeTask(task.task_id);
-      flash('ok', `已取消 ${task.task_id}`);
+      flash('ok', i18nT('admin_preprocess.k_aaf2f245', { v0: task.task_id }));
       const q = await preprocessApi.listQueue(statusFilter);
       setQueue(q);
     } catch (e) {
-      flash('err', `取消失败：${errText(e)}`);
+      flash('err', i18nT('admin_preprocess.k_8b40e063', { v0: errText(e) }));
     }
   };
 
@@ -197,18 +200,17 @@ export function PreprocessPage() {
 
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Media / Preprocess" title="素材预处理"
-        desc="对素材执行元数据提取、场景检测、缩略图、音频/BPM 与转写等预处理，任务在后台队列异步执行。" />
+      <ConsoleHeading kicker="Media / Preprocess" title={i18nT('nav.consolePreprocess')}
+        desc={i18nT('admin_preprocess.k_6738abaa')} />
 
       {/* offline banner */}
       {online === false && (
         <div className="mb-5 max-w-[900px] flex items-center gap-3 bg-error/10 border border-error/30 rounded-cw-md px-4 py-2.5">
           <XCircle className="w-4 h-4 text-error shrink-0" />
           <span className="text-body-sm text-error">
-            后端离线 —— {demoOperations
-              ? '当前展示演示操作列表（非真实能力表），队列为空。'
-              : '未加载到操作列表（演示回退已关闭），队列为空。'}启动引擎后可进行真实往返。
-          </span>
+            {i18nT('admin_preprocess.k_42e97329')} {demoOperations
+              ? i18nT('admin_preprocess.k_bfd313c0')
+              : i18nT('admin_preprocess.k_2b571cdc')}{i18nT('admin_preprocess.k_f92d6780')} </span>
         </div>
       )}
 
@@ -229,8 +231,8 @@ export function PreprocessPage() {
           <section className="bg-surface-container border border-outline-variant/30 rounded-cw-md overflow-hidden">
             <header className="flex items-center gap-2 px-4 py-3 border-b border-outline-variant/20">
               <ListChecks className="w-4 h-4 text-primary" />
-              <h3 className="text-title-sm font-medium text-on-surface">预处理操作</h3>
-              <span className="ml-auto font-mono text-caption text-on-surface-variant">选中 {selectedOps.length}</span>
+              <h3 className="text-title-sm font-medium text-on-surface">{i18nT('admin_preprocess.k_6919318f')}</h3>
+              <span className="ml-auto font-mono text-caption text-on-surface-variant">{i18nT('admin_preprocess.k_a85b0e89')} {selectedOps.length}</span>
             </header>
             <div className="p-4 space-y-2">
               {opsDefs.map((op) => (
@@ -255,23 +257,23 @@ export function PreprocessPage() {
           <section className="bg-surface-container border border-outline-variant/30 rounded-cw-md overflow-hidden">
             <header className="flex items-center gap-2 px-4 py-3 border-b border-outline-variant/20">
               <Send className="w-4 h-4 text-primary" />
-              <h3 className="text-title-sm font-medium text-on-surface">提交单个任务</h3>
+              <h3 className="text-title-sm font-medium text-on-surface">{i18nT('admin_preprocess.k_70a0a098')}</h3>
             </header>
             <div className="p-4 space-y-3">
               <label className="block">
-                <span className="block text-label text-on-surface-variant mb-1.5">文件路径</span>
+                <span className="block text-label text-on-surface-variant mb-1.5">{i18nT('admin_preprocess.k_0fd3a9b4')}</span>
                 <input
                   value={filePath}
                   onChange={(e) => setFilePath(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
-                  placeholder="如 D:\media\demo.mp4 或 /library/source/xxx.mp4"
+                  placeholder={i18nT('admin_preprocess.k_6c5ecf1e')}
                   className="w-full bg-surface rounded-cw-sm px-3 py-2 font-mono text-body-sm text-on-surface
                     outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/40"
                 />
               </label>
               <Button onClick={submit} disabled={busy} className="w-full">
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {busy ? '提交中…' : '提交任务'}
+                {busy ? i18nT('export.k_17e519c5') : i18nT('admin_preprocess.k_09de9e34')}
               </Button>
             </div>
           </section>
@@ -280,11 +282,11 @@ export function PreprocessPage() {
           <section className="bg-surface-container border border-outline-variant/30 rounded-cw-md overflow-hidden">
             <header className="flex items-center gap-2 px-4 py-3 border-b border-outline-variant/20">
               <Layers className="w-4 h-4 text-primary" />
-              <h3 className="text-title-sm font-medium text-on-surface">批量提交</h3>
+              <h3 className="text-title-sm font-medium text-on-surface">{i18nT('admin_preprocess.k_a657a4e9')}</h3>
             </header>
             <div className="p-4 space-y-3">
               <label className="block">
-                <span className="block text-label text-on-surface-variant mb-1.5">文件路径（每行一个）</span>
+                <span className="block text-label text-on-surface-variant mb-1.5">{i18nT('admin_preprocess.k_4ff0fb26')}</span>
                 <textarea
                   value={batchPaths}
                   onChange={(e) => setBatchPaths(e.target.value)}
@@ -296,7 +298,7 @@ export function PreprocessPage() {
               </label>
               <Button onClick={batchSubmit} disabled={busy} variant="outline" className="w-full">
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}
-                {busy ? '提交中…' : '批量提交'}
+                {busy ? i18nT('export.k_17e519c5') : i18nT('admin_preprocess.k_a657a4e9')}
               </Button>
             </div>
           </section>
@@ -307,8 +309,8 @@ export function PreprocessPage() {
           <section className="bg-surface-container border border-outline-variant/30 rounded-cw-md overflow-hidden">
             <header className="flex items-center gap-2 px-4 py-3 border-b border-outline-variant/20">
               <Clapperboard className="w-4 h-4 text-primary" />
-              <h3 className="text-title-sm font-medium text-on-surface">任务队列</h3>
-              <span className="ml-auto font-mono text-caption text-on-surface-variant">{queue.length} 个</span>
+              <h3 className="text-title-sm font-medium text-on-surface">{i18nT('admin_preprocess.k_83856208')}</h3>
+              <span className="ml-auto font-mono text-caption text-on-surface-variant">{queue.length} {i18nT('home.assetPersonasUnit')}</span>
             </header>
 
             {/* status filter tabs */}
@@ -317,7 +319,7 @@ export function PreprocessPage() {
                 <button key={s} onClick={() => setStatusFilter(s)}
                   className={cn('px-2.5 py-1 rounded-cw-xs font-mono text-caption transition-colors cursor-pointer',
                     statusFilter === s ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface bg-surface')}>
-                  {s === '' ? '全部' : STATUS_META[s].label}
+                  {s === '' ? i18nT('settings.keybindingsAll') : STATUS_META[s].label}
                 </button>
               ))}
             </div>
@@ -380,17 +382,14 @@ export function PreprocessPage() {
                         <div className="mt-2.5 flex items-center gap-2">
                           <Button size="sm" variant="ghost" onClick={() => { setSelected(task.task_id); setResultContent(null); }}>
                             {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                            详情
-                          </Button>
+                            {i18nT('admin_preprocess.k_4f55ee1e')} </Button>
                           <Button size="sm" variant="ghost" onClick={() => showResults(task)} disabled={task.status !== 'completed'}>
                             <FileDown className="w-3.5 h-3.5" />
-                            结果
-                          </Button>
+                            {i18nT('admin_preprocess.k_0a2c91ce')} </Button>
                           {task.status === 'queued' && (
                             <Button size="sm" variant="ghost" onClick={() => cancel(task)} className="text-error hover:text-error">
                               <XCircle className="w-3.5 h-3.5" />
-                              取消
-                            </Button>
+                              {i18nT('common.cancel')} </Button>
                           )}
                         </div>
 
@@ -415,8 +414,7 @@ export function PreprocessPage() {
                   <span className="font-mono text-label-sm text-on-surface">RESULTS</span>
                   <button onClick={() => setResultContent(null)}
                     className="ml-auto font-mono text-caption text-on-surface-variant hover:text-on-surface cursor-pointer">
-                    关闭
-                  </button>
+                    {i18nT('common.close')} </button>
                 </div>
                 <pre className="bg-surface rounded-cw-sm border border-outline-variant/30 px-3 py-2.5 font-mono text-caption
                   text-track-audio leading-relaxed max-h-56 overflow-auto whitespace-pre-wrap">{resultContent}</pre>
@@ -436,8 +434,7 @@ export function PreprocessPage() {
           }
         }).catch(() => setOnline(false))}
           className="inline-flex items-center gap-1.5 font-mono text-caption text-on-surface-variant hover:text-primary transition-colors cursor-pointer">
-          <RefreshCw className="w-3.5 h-3.5" /> 刷新操作列表
-        </button>
+          <RefreshCw className="w-3.5 h-3.5" /> {i18nT('admin_preprocess.k_8df48196')} </button>
       </div>
     </ConsoleShell>
   );

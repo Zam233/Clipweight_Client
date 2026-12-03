@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
 import { typeMakerApi, type TypeListItem } from '@/services/api/typeMaker';
 
 export interface TypeCatalogState {
@@ -31,7 +32,7 @@ export function useTypeCatalog(): TypeCatalogState {
     } catch {
       // 后端离线：不塞演示数据（避免用户把假类型当成真的），只如实说连不上
       setTypes([]);
-      setError('无法连接后端类型服务');
+      setError(i18nT('settingsPanels.k_dfeb31df'));
     } finally {
       setLoading(false);
     }

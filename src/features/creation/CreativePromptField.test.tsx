@@ -40,8 +40,8 @@ describe('CreativePromptField（F-04 R2）', () => {
   });
 });
 
-describe('HomePage 源约束（F-04 R1）', () => {
-  const source = readFileSync(resolve(__dirname, '../../pages/HomePage.tsx'), 'utf-8');
+describe('CreatePage 源约束（F-04 R1）', () => {
+  const source = readFileSync(resolve(__dirname, '../../pages/CreatePage.tsx'), 'utf-8');
 
   it('不再出现「配音驱动 / 视觉驱动」二选一按钮', () => {
     expect(source).not.toContain('配音驱动');
@@ -55,9 +55,7 @@ describe('HomePage 源约束（F-04 R1）', () => {
   });
 
   it('编排路径由材料自动派生（上传配音 / 自动配音+音色 → voiceover）', () => {
-    // 旧断言锁死了「只看 audio」的写法：没有音频就永远 visual，而上传入口又被
-    // 藏在 voiceover 分支里 → 用户根本没有上传配音的入口。现在两者都参与派生。
-    expect(source).toMatch(/const canTts = autoDubPref && Boolean\(voicePick\);/);
-    expect(source).toMatch(/setMode\(audio \|\| canTts \? 'voiceover' : 'visual'\)/);
+    expect(source).toMatch(/const canTts = draft\.autoDubPref && Boolean\(draft\.voicePick\);/);
+    expect(source).toMatch(/return draft\.audio \|\| canTts \? 'voiceover' : 'visual';/);
   });
 });

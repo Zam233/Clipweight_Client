@@ -10,6 +10,8 @@
  * 交互不变：**只在点击时**打开标签（绝不自动开，防标签爆炸）。
  */
 import React from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Bot } from 'lucide-react';
 import { useCopilotStore } from '@/stores/copilotStore';
 import { asText } from '@/lib/render';
@@ -70,7 +72,7 @@ export function foldRunChips(
     map.set(runId, {
       runId,
       // update/end 事件通常不带 stage/role —— 保留 start 时的标签，别退化成"子 agent"
-      label: stage || role || asText(detail.kind) || prev?.label || '子 agent',
+      label: stage || role || asText(detail.kind) || prev?.label || i18nT('feat_copilot.k_e1492a39'),
       status: _statusOf(ev.type, detail),
       cost: typeof detail.cost_usd === 'number' ? detail.cost_usd : prev?.cost,
       replayed: Boolean(detail.replayed) || Boolean(prev?.replayed),
@@ -85,11 +87,12 @@ export function foldRunChips(
 
 /** 状态 → 展示文案：`replayed` 不再是状态，`needs` 要说得像"缺输入"而不是"缺状态"。 */
 export function chipStatusText(chip: RunChip): string {
-  const base = chip.status === 'needs' ? 'needs（缺输入）' : chip.status;
-  return chip.replayed ? `${base}·回放` : base;
+  const base = chip.status === 'needs' ? i18nT('feat_copilot.k_b1a5a3b9') : chip.status;
+  return chip.replayed ? i18nT('feat_copilot.k_3fde3332', { v0: base }) : base;
 }
 
 export function RunningSubagents({ taskId, active }: { taskId: string; active?: boolean }) {
+  useTranslation();
   // 用专门的 run 生命周期窗口：原始事件只有 400 条，长阶段会把 start 挤掉。
   const runEvents = useTaskStore((s) => s.runEvents);
   const openTab = useCopilotStore((s) => s.openTab);
@@ -97,7 +100,7 @@ export function RunningSubagents({ taskId, active }: { taskId: string; active?: 
   const chips = React.useMemo(() => foldRunChips(runEvents), [runEvents]);
   // `active` 只用于决定"是否只显示在跑的那些"；事件本身由 SSE 推送，不再轮询。
   const shown = active
-    ? chips.filter((c) => ['running', 'needs', 'needs_review'].includes(c.status))
+    ? chips.filter((c) => ['running', 'needs', 'needs_review', 'failed', 'error'].includes(c.status) || Boolean(c.failure))
     : chips;
 
   if (!shown.length) return null;
@@ -107,7 +110,7 @@ export function RunningSubagents({ taskId, active }: { taskId: string; active?: 
       className="flex flex-wrap items-center gap-1 border-t border-outline-variant/20 px-3 py-1.5"
       data-testid="running-subagents"
     >
-      <span className="text-caption text-on-surface-variant/70">子 agent</span>
+      <span className="text-caption text-on-surface-variant/70">{i18nT('feat_copilot.k_e1492a39')}</span>
       {shown.map((c) => (
         <button
           key={c.runId}
@@ -115,7 +118,7 @@ export function RunningSubagents({ taskId, active }: { taskId: string; active?: 
           data-subagent-chip={c.runId}
           data-run-status={c.status}
           data-run-replayed={c.replayed ? 'true' : undefined}
-          title={c.failure ? `失败：${c.failure}` : (c.needs?.length ? `缺输入：${c.needs.join('、')}` : undefined)}
+          title={c.failure ? i18nT('feat_copilot.k_591750ca', { v0: c.failure }) : (c.needs?.length ? i18nT('feat_copilot.k_a22f343f', { v0: c.needs.join('、') }) : undefined)}
           className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-caption hover:border-outline hover:text-on-surface ${
             c.failure
               ? 'border-error/50 text-error'

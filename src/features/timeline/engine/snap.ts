@@ -2,6 +2,7 @@
  * Snap system — aligns clip edges to nearby clip edges, playhead, markers, keyframes, zero, and grid.
  */
 import type { Track } from '@/types/timeline';
+import { t as i18nT } from '@/i18n';
 import type { TimelineLayout, Marker } from './types';
 import { timeToX } from './types';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -15,12 +16,12 @@ export interface SnapTarget {
 }
 
 export const SNAP_SOURCE_LABELS: Record<SnapSource, string> = {
-  clip: '片段边缘',
-  playhead: '播放头',
-  marker: '书签',
-  keyframe: '关键帧',
-  grid: '网格',
-  zero: '起点',
+  get clip() { return i18nT('feat_timeline.k_d3dd77f1'); },
+  get playhead() { return i18nT('feat_timeline.k_d3cbab3d'); },
+  get marker() { return i18nT('feat_timeline.k_820f5b64'); },
+  get keyframe() { return i18nT('feat_timeline.k_30b6c70b'); },
+  get grid() { return i18nT('feat_timeline.k_cd1bbb12'); },
+  get zero() { return i18nT('feat_timeline.k_e188ebca'); },
 };
 
 export interface SnapResult {

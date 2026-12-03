@@ -1,4 +1,5 @@
 import type { MotionKeyframe, MotionSpec } from './types';
+import { t as i18nT } from '@/i18n';
 
 export interface MotionSpecMetadataMigration {
   metadata: Record<string, unknown>;
@@ -18,14 +19,14 @@ export function migrateMotionSpecMetadata(
   if (meta.motion_spec === undefined) return { metadata: meta, readOnly: false, legacy: false };
   const raw = meta.motion_spec;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { metadata: meta, readOnly: true, legacy: false, reason: 'motion_spec 形状非法' };
+    return { metadata: meta, readOnly: true, legacy: false, reason: i18nT('feat_textMotion.k_b6011036') };
   }
   const schema = (raw as Record<string, unknown>).schema;
   if (schema !== 'motion_spec/1') {
     return {
       metadata: { ...meta, motion_spec_legacy: true },
       readOnly: true, legacy: true,
-      reason: `不支持的 MotionSpec 版本: ${String(schema)}`,
+      reason: i18nT('feat_textMotion.k_fb080c63', { v0: String(schema) }),
     };
   }
   return { metadata: meta, readOnly: false, legacy: false };

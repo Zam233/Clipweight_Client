@@ -6,7 +6,7 @@
  * 所以这里手工按帧解析。测试用一个假的 fetch + ReadableStream 喂分片数据。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { streamPostSse } from './ssePost';
+import { streamPostSse, StreamTimeoutError } from './ssePost';
 
 function streamOf(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -115,5 +115,114 @@ describe('streamPostSse', () => {
     const promise = streamPostSse('/api/x', {}, { onEvent: () => {}, signal: controller.signal });
     controller.abort();
     await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('WP-1.1：兼容 CRLF 分帧、同帧多行 data: 合并与 EOF 无空行尾帧冲刷', async () => {
+    vi.stubGlobal('fetch', mockFetch({
+      chunks: [
+        'data: {"a":1}\r',
+        '\n\r\ndata: line1\r\ndata: line2\r\n\r\ndata: {"eof":true}',
+      ],
+    }));
+    const events: unknown[] = [];
+    await streamPostSse('/api/x', {}, { onEvent: (e) => events.push(e) });
+    expect(events).toEqual([
+      { a: 1 },
+      'line1\nline2',
+      { eof: true },
+    ]);
+  });
+
+  it('WP-1.1：空闲超时随收到 chunk 自动续期，不误杀长流', async () => {
+    vi.useFakeTimers();
+    const encoder = new TextEncoder();
+    let step = 0;
+    const reader = {
+      read: vi.fn(() => new Promise<{ done: boolean; value?: Uint8Array }>((resolve) => {
+        if (step === 0) {
+          step += 1;
+          setTimeout(() => resolve({ done: false, value: encoder.encode('data: {"n":1}\n\n') }), 60);
+        } else if (step === 1) {
+          step += 1;
+          setTimeout(() => resolve({ done: false, value: encoder.encode('data: {"n":2}\n\n') }), 60);
+        } else {
+          setTimeout(() => resolve({ done: true }), 10);
+        }
+      })),
+      cancel: vi.fn(async () => {}),
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      body: { getReader: () => reader },
+    })) as unknown as typeof fetch);
+
+    const events: unknown[] = [];
+    const p = streamPostSse('/api/x', {}, { onEvent: (e) => events.push(e), timeoutMs: 100 });
+    await vi.advanceTimersByTimeAsync(150);
+    await p;
+    expect(events).toEqual([{ n: 1 }, { n: 2 }]);
+    vi.useRealTimers();
+  });
+
+  it('WP-1.3：入口已 aborted 直接抛出 AbortError 且不发起 fetch', async () => {
+    const spy = mockFetch({ chunks: [] });
+    vi.stubGlobal('fetch', spy);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      streamPostSse('/api/x', {}, { onEvent: () => {}, signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('WP-1.3：空闲超时抛出具名 StreamTimeoutError，与用户取消区分', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      const signal = init.signal as AbortSignal;
+      signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    })) as unknown as typeof fetch);
+
+    const p = streamPostSse('/api/x', {}, { onEvent: () => {}, timeoutMs: 80 });
+    const caught = p.catch((e) => e);
+    await vi.advanceTimersByTimeAsync(100);
+    const err = await caught;
+    expect(err).toBeInstanceOf(StreamTimeoutError);
+    vi.useRealTimers();
+  });
+
+  it('WP-1.3：onEvent 抛错时 finally 仍会 cancel reader 且保留 event 类型与空白载荷', async () => {
+    const encoder = new TextEncoder();
+    const cancel = vi.fn(async () => {});
+    let step = 0;
+    const reader = {
+      read: vi.fn(async () => {
+        if (step === 0) {
+          step += 1;
+          return { done: false, value: encoder.encode('event: token\ndata:  \n\ndata: {"boom":true}\n\n') };
+        }
+        return { done: true, value: undefined };
+      }),
+      cancel,
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      body: { getReader: () => reader },
+    })) as unknown as typeof fetch);
+
+    const seen: Array<{ payload: unknown; eventType?: string }> = [];
+    await expect(
+      streamPostSse('/api/x', {}, {
+        onEvent: (payload, eventType) => {
+          seen.push({ payload, eventType });
+          if (typeof payload === 'object' && payload !== null) {
+            throw new Error('handler boom');
+          }
+        },
+      }),
+    ).rejects.toThrow('handler boom');
+    expect(seen[0]).toEqual({ payload: ' ', eventType: 'token' });
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });

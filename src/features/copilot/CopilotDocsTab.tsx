@@ -1,14 +1,20 @@
 /**
- * 文档标签（PRD §19.6 / 需求 2、3）：子 agent 的报告 + 需求阶段的 brief/plan。
- *
- * 只读展示：编辑权在主 agent 的 `edit_file` 与用户的对话改写，前端不提供编辑。
+ * 文档标签（PRD §19.6 / WP-1.4）：
+ * - 不再静默 `.catch(() => [])` 吞掉接口错误；
+ * - 监听 `taskStore` 中新到达的 `doc_write` / `report` 事件自动刷新；
+ * - 选中项高亮，正文按 Markdown 渲染。
  */
 import React from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { FileText, RefreshCw } from 'lucide-react';
 import { workspaceApi, type WorkspaceDoc, type WorkspaceReport } from '@/services/api';
+import { useTaskStore } from '@/stores/taskStore';
 import { asText } from '@/lib/render';
+import { Markdown } from '@/components/shared/Markdown';
 
 export function CopilotDocsTab({ projectId }: { projectId: string }) {
+  useTranslation();
   const [docs, setDocs] = React.useState<WorkspaceDoc[]>([]);
   const [reports, setReports] = React.useState<WorkspaceReport[]>([]);
   const [openSeq, setOpenSeq] = React.useState<number | null>(null);
@@ -24,23 +30,36 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
     if (!projectId) return;
     setLoading(true);
     setNote('');
-    try {
-      const [d, r] = await Promise.all([
-        workspaceApi.docs(projectId).catch(() => ({ docs: [] as WorkspaceDoc[] })),
-        workspaceApi.reports(projectId).catch(() => ({ reports: [] as WorkspaceReport[] })),
-      ]);
-      setDocs(d.docs ?? []);
-      setReports(r.reports ?? []);
-    } catch (e) {
-      setNote(`加载失败：${String((e as Error)?.message || e)}`);
-    } finally {
-      setLoading(false);
+    const [dRes, rRes] = await Promise.allSettled([
+      workspaceApi.docs(projectId),
+      workspaceApi.reports(projectId),
+    ]);
+    const errors: string[] = [];
+    if (dRes.status === 'fulfilled') setDocs(dRes.value.docs ?? []);
+    else errors.push(String((dRes.reason as Error)?.message || dRes.reason));
+    if (rRes.status === 'fulfilled') setReports(rRes.value.reports ?? []);
+    else errors.push(String((rRes.reason as Error)?.message || rRes.reason));
+    if (errors.length > 0) {
+      setNote(i18nT('feat_copilot.k_581fdca8', { v0: errors[0] }));
     }
+    setLoading(false);
   }, [projectId]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  // 收到新的 doc_write / report 事件时自动刷新列表
+  const lastDocEventSeq = useTaskStore((s) => {
+    for (let i = s.events.length - 1; i >= 0; i -= 1) {
+      const t = s.events[i].type;
+      if (t === 'doc_write' || t === 'report') return s.events[i].seq;
+    }
+    return 0;
+  });
+  React.useEffect(() => {
+    if (lastDocEventSeq > 0) void load();
+  }, [lastDocEventSeq, load]);
 
   const readReport = async (seq: number) => {
     setOpenSeq(seq);
@@ -51,17 +70,16 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
     try {
       const res = await workspaceApi.report(projectId, seq);
       if (res.schema_version !== 2) {
-        setProtoError(`协议错误：报告 DTO schema_version=${String(res.schema_version)}`);
+        setProtoError(i18nT('feat_copilot.k_5d110bf4', { v0: String(res.schema_version) }));
       }
       setContent(res.content ?? '');
       setNextOffset(res.next_offset ?? null);
     } catch (e) {
       setContent('');
-      setProtoError(`读取失败：${String((e as Error)?.message || e)}`);
+      setProtoError(i18nT('feat_copilot.k_ec9db4a9', { v0: String((e as Error)?.message || e) }));
     }
   };
 
-  /** 自由正文分页续读：继续追加，不覆盖已读内容。 */
   const loadMore = async () => {
     if (openSeq == null || nextOffset == null || loadingMore) return;
     setLoadingMore(true);
@@ -70,7 +88,7 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
       setContent((prev) => `${prev}${res.content ?? ''}`);
       setNextOffset(res.next_offset ?? null);
     } catch (e) {
-      setProtoError(`续读失败：${String((e as Error)?.message || e)}`);
+      setProtoError(i18nT('feat_copilot.k_de4f8153', { v0: String((e as Error)?.message || e) }));
     } finally {
       setLoadingMore(false);
     }
@@ -82,24 +100,23 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
     setContent(doc.content);
   };
 
-  /** PRD B9：报告/文档要能回链到具体产物（路径可见 + 可复制），而不是只有正文 */
   const copyPath = (path: string) => { void navigator.clipboard?.writeText(path); };
   const openPath = openSeq != null
     ? reports.find((r) => r.seq === openSeq)?.path ?? ''
     : docs.find((d) => d.name === openDoc)?.path ?? '';
 
   if (!projectId) {
-    return <div className="p-3 text-caption text-on-surface-variant">尚未绑定项目。</div>;
+    return <div className="p-3 text-caption text-on-surface-variant">{i18nT('feat_copilot.k_4b1ac5da')}</div>;
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="docs-tab">
       <div className="flex items-center justify-between border-b border-outline-variant/20 px-3 py-1.5">
-        <span className="text-label-sm text-on-surface">工作区文档</span>
+        <span className="text-label-sm text-on-surface">{i18nT('feat_copilot.k_925f86ec')}</span>
         <button
           type="button"
-          className="rounded p-1 text-on-surface-variant hover:bg-surface-container"
-          aria-label="刷新文档"
+          className="rounded p-1 text-on-surface-variant hover:bg-surface-container cursor-pointer"
+          aria-label={i18nT('feat_copilot.k_af4ba547')}
           onClick={() => void load()}
         >
           <RefreshCw className={loading ? 'h-3 w-3 animate-spin' : 'h-3 w-3'} />
@@ -108,14 +125,16 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
       {note && <p className="px-3 py-1 text-caption text-error">{note}</p>}
 
       <div className="max-h-40 overflow-auto border-b border-outline-variant/20 px-3 py-1">
-        <p className="mb-1 text-caption text-on-surface-variant/70">需求文档</p>
-        {docs.length === 0 && <p className="text-caption text-on-surface-variant/60">（还没有 docs/*.md）</p>}
+        <p className="mb-1 text-caption text-on-surface-variant/70">{i18nT('feat_copilot.k_c8953a64')}</p>
+        {docs.length === 0 && <p className="text-caption text-on-surface-variant/60">{i18nT('feat_copilot.k_3e211e41')}</p>}
         {docs.map((d) => (
           <button
             key={d.path}
             type="button"
             data-doc={d.name}
-            className="mr-2 inline-flex items-center gap-1 text-caption text-primary hover:underline"
+            className={`mr-2 inline-flex items-center gap-1 rounded-cw-xs px-1.5 py-0.5 text-caption hover:underline cursor-pointer ${
+              openDoc === d.name ? 'bg-primary/15 text-primary font-medium' : 'text-primary'
+            }`}
             onClick={() => pickDoc(d)}
           >
             <FileText className="h-3 w-3" />{d.name}
@@ -124,22 +143,24 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
       </div>
 
       <div className="max-h-40 overflow-auto border-b border-outline-variant/20 px-3 py-1">
-        <p className="mb-1 text-caption text-on-surface-variant/70">子 agent 报告</p>
-        {reports.length === 0 && <p className="text-caption text-on-surface-variant/60">（还没有报告）</p>}
+        <p className="mb-1 text-caption text-on-surface-variant/70">{i18nT('feat_copilot.k_420043c6')}</p>
+        {reports.length === 0 && <p className="text-caption text-on-surface-variant/60">{i18nT('feat_copilot.k_ed18b694')}</p>}
         {reports.map((r) => (
           <button
             key={r.seq}
             type="button"
             data-report={r.seq}
-            className="block w-full truncate text-left text-caption hover:text-primary"
+            className={`block w-full truncate rounded-cw-xs px-1.5 py-0.5 text-left text-caption hover:text-primary cursor-pointer ${
+              openSeq === r.seq ? 'bg-primary/15 text-primary font-medium' : ''
+            }`}
             onClick={() => void readReport(r.seq)}
           >
             #{r.seq} {asText(r.stage)}（{asText(r.status)}）— {r.schema_version !== 2
-              ? '协议错误'
+              ? i18nT('feat_copilot.k_a8d55ce2')
               : (asText(r.summary || r.handoff_summary)
-                || (r.report_state === 'unavailable' ? '正文不可读'
-                  : r.report_state === 'not_applicable' ? '（无需报告）'
-                  : '（无摘要）'))}
+                || (r.report_state === 'unavailable' ? i18nT('feat_copilot.k_f099d7e5')
+                  : r.report_state === 'not_applicable' ? i18nT('feat_copilot.k_610c1420')
+                    : i18nT('feat_copilot.k_0d8880c8')))}
           </button>
         ))}
       </div>
@@ -155,7 +176,7 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
             className="shrink-0 rounded-cw-xs border border-outline-variant/40 px-2 py-0.5 text-caption text-on-surface-variant hover:border-outline hover:text-on-surface cursor-pointer"
             onClick={() => copyPath(openPath)}
           >
-            复制路径
+            {i18nT('feat_copilot.k_e0c29eae')}
           </button>
         </div>
       )}
@@ -174,13 +195,15 @@ export function CopilotDocsTab({ projectId }: { projectId: string }) {
             disabled={loadingMore}
             onClick={() => void loadMore()}
           >
-            {loadingMore ? '加载中…' : '继续读取'}
+            {loadingMore ? i18nT('common.loading') : i18nT('feat_copilot.k_061f7c16')}
           </button>
         </div>
       )}
-      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap px-3 py-2 text-caption text-on-surface">
-        {content || (openSeq || openDoc ? '' : '点上面的条目看内容（只读）。')}
-      </pre>
+      <div className="min-h-0 flex-1 overflow-auto px-3 py-2 text-caption text-on-surface">
+        {content
+          ? <Markdown text={content} />
+          : (openSeq || openDoc ? null : <p className="text-on-surface-variant/60">{i18nT('feat_copilot.k_49f42f18')}</p>)}
+      </div>
     </div>
   );
 }

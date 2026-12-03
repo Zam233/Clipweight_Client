@@ -6,6 +6,8 @@
  */
 
 import { X } from 'lucide-react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -39,16 +41,17 @@ interface Props {
 }
 
 const TABS: { id: SupervisorTab; label: string }[] = [
-  { id: 'decisions', label: '决策记录' },
-  { id: 'diagnosis', label: '诊断书' },
-  { id: 'cost', label: '成本' },
-  { id: 'subagents', label: '子代理' },
-  { id: 'exec', label: '执行' },
-  { id: 'dispatch', label: '改派' },
-  { id: 'review', label: '待审' },
+  { id: 'decisions', get label() { return i18nT('feat_supervisor.k_f8d3d9d3'); } },
+  { id: 'diagnosis', get label() { return i18nT('feat_supervisor.k_7e666fcb'); } },
+  { id: 'cost', get label() { return i18nT('feat_copilot.k_5354b098'); } },
+  { id: 'subagents', get label() { return i18nT('feat_supervisor.k_232d2c85'); } },
+  { id: 'exec', get label() { return i18nT('admin_tools.k_28febba2'); } },
+  { id: 'dispatch', get label() { return i18nT('feat_supervisor.k_bb9ff2f0'); } },
+  { id: 'review', get label() { return i18nT('feat_supervisor.k_8462c602'); } },
 ];
 
 export function SupervisorDrawer({ onClose, onAcceptSuggestion, actionPending, className }: Props) {
+  useTranslation();
   const ledger = useSupervisorStore((s) => s.ledger);
   const diagnosis = useSupervisorStore((s) => s.diagnosis);
   const budget = useSupervisorStore((s) => s.budget);
@@ -109,11 +112,11 @@ export function SupervisorDrawer({ onClose, onAcceptSuggestion, actionPending, c
     }
     if (!pipelineId) return;
     if (suggestion.action === 'manual') {
-      setSuggestionNote('该建议需要人工处理，系统不会自动执行');
+      setSuggestionNote(i18nT('feat_supervisor.k_fd1b82b6'));
       return;
     }
-    const label = suggestion.action === 'accept_degraded' ? '接受当前版本' : '重做该环节';
-    if (!window.confirm(`确定要${label}吗？重做会产生新的模型调用费用。`)) return;
+    const label = suggestion.action === 'accept_degraded' ? i18nT('feat_supervisor.k_d8bdd4b5') : i18nT('feat_supervisor.k_3f1166ce');
+    if (!window.confirm(i18nT('feat_supervisor.k_f56e7183', { v0: label }))) return;
     setSuggestionPending(suggestion.id);
     try {
       const res = await runSuggestion(pipelineId, {
@@ -121,13 +124,13 @@ export function SupervisorDrawer({ onClose, onAcceptSuggestion, actionPending, c
         action: suggestion.action,
         target_stage: suggestion.target_stage ?? '',
       });
-      if (!res) setSuggestionNote('请求失败，见上方错误信息');
+      if (!res) setSuggestionNote(i18nT('feat_supervisor.k_4e8d8f75'));
       else if (res.retry && !res.retry.retried) {
-        setSuggestionNote(`没能开始重做：${res.retry.reason ?? '原因未知'}`);
+        setSuggestionNote(i18nT('residual.redoNotStarted', { v0: res.retry.reason ?? i18nT('feat_plugins.k_1a3f23c8') }));
       } else if (res.accepted_degraded) {
-        setSuggestionNote('已按当前版本交付（降级已登记）');
+        setSuggestionNote(i18nT('feat_supervisor.k_4c135e3a'));
       } else {
-        setSuggestionNote('已开始重做，进度见下方执行与决策记录');
+        setSuggestionNote(i18nT('feat_supervisor.k_e3a5861a'));
       }
     } finally {
       setSuggestionPending('');
@@ -178,14 +181,14 @@ export function SupervisorDrawer({ onClose, onAcceptSuggestion, actionPending, c
         'flex flex-col h-full w-[380px] border-l border-outline-variant/30 bg-surface-container-low',
         className,
       )}
-      aria-label="调度面板"
+      aria-label={i18nT('feat_supervisor.k_7d17def1')}
     >
       <header className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/30">
         <div>
-          <p className="text-body-sm font-semibold text-on-surface">调度</p>
-          <p className="text-caption text-on-surface-variant">自动诊断与派工记录</p>
+          <p className="text-body-sm font-semibold text-on-surface">{i18nT('feat_supervisor.k_36019dc2')}</p>
+          <p className="text-caption text-on-surface-variant">{i18nT('feat_supervisor.k_dd9b40ab')}</p>
         </div>
-        <Button size="sm" variant="outline" onClick={onClose} aria-label="关闭调度面板">
+        <Button size="sm" variant="outline" onClick={onClose} aria-label={i18nT('feat_supervisor.k_94ab4fe2')}>
           <X className="w-3.5 h-3.5" />
         </Button>
       </header>
@@ -219,14 +222,14 @@ export function SupervisorDrawer({ onClose, onAcceptSuggestion, actionPending, c
       </nav>
 
       <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
-        {loading && <p className="text-caption text-on-surface-variant">加载中…</p>}
-        {error && <p className="text-caption text-error">加载失败：{error}</p>}
+        {loading && <p className="text-caption text-on-surface-variant">{i18nT('common.loading')}</p>}
+        {error && <p className="text-caption text-error">{i18nT('admin_supervisorAdmin.k_e6d92111')}{error}</p>}
 
         {activeTab === 'decisions' && (
           <>
             {decisions.length > 0 && (
               <section>
-                <h4 className="text-caption font-semibold text-on-surface-variant mb-1">最近决策</h4>
+                <h4 className="text-caption font-semibold text-on-surface-variant mb-1">{i18nT('feat_supervisor.k_9c077286')}</h4>
                 <ul className="space-y-1">
                   {decisions.slice(-5).reverse().map((d) => (
                     <li key={d.id} className="text-caption text-on-surface">
@@ -277,8 +280,7 @@ export function SupervisorDrawer({ onClose, onAcceptSuggestion, actionPending, c
             {pendingApprovals.length > 0 && (
               <section className="space-y-1">
                 <h4 className="text-caption font-semibold text-warning">
-                  待授权（{pendingApprovals.length}）——不处理就不会执行
-                </h4>
+                  {i18nT('feat_supervisor.k_e91feae1')}{pendingApprovals.length}{i18nT('feat_supervisor.k_c16c210d')} </h4>
                 <ul className="space-y-1">
                   {pendingApprovals.map((ap) => (
                     <li key={ap.id}>
@@ -307,8 +309,7 @@ export function SupervisorDrawer({ onClose, onAcceptSuggestion, actionPending, c
         {activeTab === 'dispatch' && (
           <div className="space-y-2">
             <p className="text-caption text-on-surface-variant">
-              手动指定要重做的环节。调度器不会替你判断「该不该重做」，这里只登记你的判断并留痕。
-            </p>
+              {i18nT('feat_supervisor.k_e85798cb')} </p>
             <DispatchForm
               onSubmit={(order) => void submitDispatch(order)}
               busy={dispatchBusy}

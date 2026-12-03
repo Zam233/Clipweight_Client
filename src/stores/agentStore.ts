@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useProjectStore } from './projectStore';
 import { uid } from '@/lib/utils';
 import { clearPipelineId } from '@/services/storage/pipelineSession';
 import type { Timeline } from '@/types/timeline';
@@ -343,9 +344,7 @@ const DRAFT_KEY = 'clipwright_requirements_draft';
 // P2-38: 草稿记录归属项目——加载端校验 projectId 匹配，杜绝跨项目草稿泄漏
 function _currentProjectId(): string {
   try {
-    // 动态读取避免 store 间静态循环依赖
-    const mod = (globalThis as { __cw_getProjectId?: () => string }).__cw_getProjectId;
-    return mod ? mod() : '';
+    return useProjectStore.getState().projectId ?? '';
   } catch {
     return '';
   }

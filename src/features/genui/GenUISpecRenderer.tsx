@@ -13,6 +13,8 @@
  *    首版不开放外链资源），模型无法借 spec 注入任何东西。
  */
 import React, { useMemo, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ChevronRight } from 'lucide-react';
 import { asText } from '@/lib/render';
 import { cn } from '@/lib/utils';
@@ -87,9 +89,9 @@ const TEXT_SIZE: Record<string, string> = {
  * 尤其 `confirm` 不能单击直达，否则等于"模型写的按钮推进状态机"（违反 C10）。
  */
 const ACTION_LABEL: Record<string, string> = {
-  ask: '继续追问',
-  select: '选这个',
-  confirm: '确认',
+  get ask() { return i18nT('feat_genui.k_b19fa653'); },
+  get select() { return i18nT('feat_genui.k_7ad3b79c'); },
+  get confirm() { return i18nT('common.confirm'); },
 };
 
 /** 单个节点的错误隔离：一个节点炸了只占一行，不牵连兄弟节点。 */
@@ -121,14 +123,15 @@ function ActionControl({
   supported?: readonly GenUIActionKind[];
   scope?: GenUIActionScope;
 }) {
+  useTranslation();
   const action = node.action;
   if (!action) return null;
   const typeSupported = !supported || supported.includes(action.type);
   const disabled = !onAction || !typeSupported;
   const title = !onAction
-    ? '当前位置没有可用的处理回调'
+    ? i18nT('feat_genui.k_3a824f78')
     : !typeSupported
-      ? '这个位置不支持该动作'
+      ? i18nT('feat_genui.k_91f8a574')
       : undefined;
   const btnCls = (extra?: string) => cn(
     'inline-flex items-center gap-1 rounded-cw-xs px-2 py-1 text-caption border transition-colors',
@@ -219,6 +222,7 @@ export function filterTableRows(rows: string[][], query: string): string[][] {
  * 表头按钮有 `aria-label`；筛选框有 `aria-label`，`data-testid` 供测试稳定选取。
  */
 function GenUITableNode({ columns, rows }: { columns: string[]; rows: string[][] }) {
+  useTranslation();
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
   const [query, setQuery] = useState('');
   const interactive = rows.length >= TABLE_INTERACTIVE_MIN_ROWS;
@@ -236,14 +240,13 @@ function GenUITableNode({ columns, rows }: { columns: string[]; rows: string[][]
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="筛选…"
-            aria-label="筛选表格"
+            placeholder={i18nT('feat_genui.k_0815bf87')}
+            aria-label={i18nT('feat_genui.k_c02e2a49')}
             data-testid="genui-table-filter"
             className="flex-1 min-w-0 px-2 py-1 rounded-cw-xs bg-surface border border-outline-variant/40 text-caption text-on-surface"
           />
           <span className="text-caption text-on-surface-variant tabular-nums whitespace-nowrap">
-            {visible.length}/{rows.length} 行
-          </span>
+            {visible.length}/{rows.length} {i18nT('feat_genui.k_2a2b777a')} </span>
         </div>
       )}
       <div className="overflow-x-auto">
@@ -259,7 +262,7 @@ function GenUITableNode({ columns, rows }: { columns: string[]; rows: string[][]
                     <button
                       type="button"
                       onClick={() => toggleSort(i)}
-                      aria-label={`按「${asText(col)}」排序`}
+                      aria-label={i18nT('feat_genui.k_cbdec2f3', { v0: asText(col) })}
                       data-testid={`genui-table-sort-${i}`}
                       className="inline-flex items-center gap-0.5 hover:text-on-surface cursor-pointer"
                     >
@@ -453,7 +456,7 @@ function renderNode(
             <NodeBoundary
               key={i}
               fallback={
-                <p className="text-caption text-on-surface-variant/60">（这段内容渲染失败）</p>
+                <p className="text-caption text-on-surface-variant/60">{i18nT('feat_genui.k_7882ad93')}</p>
               }
             >
               {renderNode(child, `${nodeId}.${i}`, onAction, compact, depth + 1)}
@@ -481,7 +484,7 @@ function renderNode(
               <NodeBoundary
                 key={i}
                 fallback={
-                  <p className="text-caption text-on-surface-variant/60">（这段内容渲染失败）</p>
+                  <p className="text-caption text-on-surface-variant/60">{i18nT('feat_genui.k_7882ad93')}</p>
                 }
               >
                 {renderNode(child, `${nodeId}.${i}`, onAction, compact, depth + 1)}
@@ -504,7 +507,7 @@ function renderNode(
                 {group.items.map((child, j) => (
                   <NodeBoundary
                     key={j}
-                    fallback={<p className="text-caption text-on-surface-variant/60">（这段内容渲染失败）</p>}
+                    fallback={<p className="text-caption text-on-surface-variant/60">{i18nT('feat_genui.k_7882ad93')}</p>}
                   >
                     {renderNode(child, `${nodeId}.a${i}.${j}`, onAction, compact, depth + 1)}
                   </NodeBoundary>
@@ -518,7 +521,7 @@ function renderNode(
     default:
       return (
         <p className="text-caption text-on-surface-variant/70">
-          （暂不支持的组件：{asText((node as { type?: unknown }).type)}）
+          {i18nT('feat_genui.k_b203732e')}{asText((node as { type?: unknown }).type)}）
         </p>
       );
   }
@@ -528,6 +531,7 @@ export function GenUISpecRenderer({
   rawSpec, contract, onAction, supportedActions, scope, hideActions = false,
   compact = false, className,
 }: GenUISpecRendererProps) {
+  useTranslation();
   const { spec, problems } = useMemo(
     () => validateGenUISpec(rawSpec, contract),
     [rawSpec, contract],
@@ -547,7 +551,7 @@ export function GenUISpecRenderer({
         return (
           <div key={nodeId} className="min-w-0">
             <NodeBoundary
-              fallback={<p className="text-caption text-on-surface-variant/60">（这段内容渲染失败）</p>}
+              fallback={<p className="text-caption text-on-surface-variant/60">{i18nT('feat_genui.k_7882ad93')}</p>}
             >
               {renderNode(node, nodeId, onAction, compact, 0)}
             </NodeBoundary>

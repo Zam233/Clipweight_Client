@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import { subtitleApi, sttApi } from '@/services/api';
 import type { SubtitleClip, SttSegment } from '@/services/api/subtitle';
@@ -7,10 +9,10 @@ import { cn } from '@/lib/utils';
 import { Captions, FileUp, FileDown, AlignLeft, Mic, Loader2, Check } from 'lucide-react';
 
 const LANGUAGES = [
-  { value: '', label: '自动检测' },
-  { value: 'zh', label: '中文 (zh)' },
+  { value: '', get label() { return i18nT('admin_subtitleTools.k_00ab1b88'); } },
+  { value: 'zh', get label() { return i18nT('admin_subtitleTools.k_375de6fb'); } },
   { value: 'en', label: 'English (en)' },
-  { value: 'ja', label: '日本語 (ja)' },
+  { value: 'ja', get label() { return i18nT('admin_subtitleTools.k_79fd115d'); } },
   { value: 'ko', label: '한국어 (ko)' },
   { value: 'es', label: 'Español (es)' },
   { value: 'fr', label: 'Français (fr)' },
@@ -27,6 +29,7 @@ const inputCls =
  * 转写/对齐 (subtitle) · SRT 导入导出 · 独立 STT 端点。均以音频文件路径为输入。
  */
 export function SubtitleToolsPage() {
+  useTranslation();
   const [tab, setTab] = useState<'subtitle' | 'stt'>('subtitle');
 
   // subtitle.transcribe
@@ -78,7 +81,7 @@ export function SubtitleToolsPage() {
       const res = await subtitleApi.transcribe({ audio_path: trAudio.trim(), language: trLang, model_size: trModel, format: trFormat });
       setTrOut(formatSubtitleResult(res.success, res));
     } catch (e) {
-      setTrOut(`// 转写失败（后端可能离线）\n${e instanceof Error ? e.message : String(e)}`);
+      setTrOut(i18nT('admin_subtitleTools.k_15057261', { v0: e instanceof Error ? e.message : String(e) }));
     } finally {
       setTrBusy(false);
     }
@@ -92,7 +95,7 @@ export function SubtitleToolsPage() {
       const res = await subtitleApi.align({ audio_path: alAudio.trim(), script_text: alScript.trim(), language: alLang, format: alFormat });
       setAlOut(formatSubtitleResult(res.success, res));
     } catch (e) {
-      setAlOut(`// 对齐失败（后端可能离线）\n${e instanceof Error ? e.message : String(e)}`);
+      setAlOut(i18nT('admin_subtitleTools.k_bcfd421d', { v0: e instanceof Error ? e.message : String(e) }));
     } finally {
       setAlBusy(false);
     }
@@ -107,7 +110,7 @@ export function SubtitleToolsPage() {
       setImported({ segments: res.segments, clips: res.clips ?? [] });
     } catch (e) {
       setImported({ segments: 0, clips: [] });
-      setExpOut(`// 导入失败（后端可能离线）\n${e instanceof Error ? e.message : String(e)}`);
+      setExpOut(i18nT('admin_subtitleTools.k_bd8a0143', { v0: e instanceof Error ? e.message : String(e) }));
     } finally {
       setImpBusy(false);
     }
@@ -118,16 +121,16 @@ export function SubtitleToolsPage() {
     try {
       clips = JSON.parse(expClips || '[]') as SubtitleClip[];
     } catch {
-      setExpOut('// clips JSON 解析失败');
+      setExpOut(i18nT('admin_subtitleTools.k_458fa853'));
       return;
     }
     setExpBusy(true);
     setExpOut(null);
     try {
       const res = await subtitleApi.exportSrt(clips);
-      setExpOut(res.srt || `// 导出成功，共 ${res.segments} 段`);
+      setExpOut(res.srt || i18nT('admin_subtitleTools.k_8e6cc35f', { v0: res.segments }));
     } catch (e) {
-      setExpOut(`// 导出失败（后端可能离线）\n${e instanceof Error ? e.message : String(e)}`);
+      setExpOut(i18nT('admin_subtitleTools.k_fe6c4c7a', { v0: e instanceof Error ? e.message : String(e) }));
     } finally {
       setExpBusy(false);
     }
@@ -169,14 +172,14 @@ export function SubtitleToolsPage() {
 
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Media / Subtitle & STT" title="字幕与转写工具"
-        desc="自动转写音频、将文案与音频对齐，并在 Timeline 片段与 SRT 字幕格式间互相转换。所有操作以音频文件路径为输入。" />
+      <ConsoleHeading kicker="Media / Subtitle & STT" title={i18nT('admin_subtitleTools.k_b83dca8a')}
+        desc={i18nT('admin_subtitleTools.k_dd1c8e25')} />
 
       {/* tab switch */}
       <div className="flex gap-1 mb-5 bg-surface-container rounded-cw-sm p-1 w-fit border border-outline-variant/30">
         {([
-          { key: 'subtitle', label: '字幕 API (subtitle)', icon: Captions },
-          { key: 'stt', label: 'STT 端点 (stt)', icon: Mic },
+          { key: 'subtitle', label: i18nT('residual.subtitleApiTab'), icon: Captions },
+          { key: 'stt', label: i18nT('residual.sttApiTab'), icon: Mic },
         ] as const).map(({ key, label, icon: Icon }) => (
           <button key={key} onClick={() => setTab(key)}
             className={cn('flex items-center gap-1.5 px-4 py-1.5 rounded-cw-xs text-body-sm font-medium transition-colors cursor-pointer',
@@ -190,22 +193,22 @@ export function SubtitleToolsPage() {
         <div className="grid grid-cols-12 gap-5">
           {/* transcribe */}
           <div className="col-span-12 lg:col-span-6">
-            <OpCard icon={<Mic className="w-4 h-4" />} title="转写 · 音频 → 字幕" code="subtitle.transcribe">
-              <Field label="音频路径">
+            <OpCard icon={<Mic className="w-4 h-4" />} title={i18nT('admin_subtitleTools.k_f544a8d4')} code="subtitle.transcribe">
+              <Field label={i18nT('admin_subtitleTools.k_de6cbe9e')}>
                 <input value={trAudio} onChange={(e) => setTrAudio(e.target.value)} placeholder="/data/audio/demo.mp3"
                   className={inputCls} />
               </Field>
               <div className="grid grid-cols-3 gap-3">
-                <SelectField label="语言" value={trLang} onChange={setTrLang}
+                <SelectField label={i18nT('persona.k_cd99b225')} value={trLang} onChange={setTrLang}
                   options={LANGUAGES.map((l) => ({ value: l.value, label: l.label }))} />
-                <SelectField label="模型" value={trModel} onChange={setTrModel}
+                <SelectField label={i18nT('admin_subtitleTools.k_98fd0cbd')} value={trModel} onChange={setTrModel}
                   options={MODEL_SIZES.map((m) => ({ value: m, label: m }))} />
-                <SelectField label="输出格式" value={trFormat} onChange={(v) => setTrFormat(v as 'timeline' | 'srt')}
+                <SelectField label={i18nT('admin_subtitleTools.k_b0154099')} value={trFormat} onChange={(v) => setTrFormat(v as 'timeline' | 'srt')}
                   options={[{ value: 'srt', label: 'SRT' }, { value: 'timeline', label: 'Timeline' }]} />
               </div>
               <Button onClick={runTranscribe} disabled={!trAudio.trim() || trBusy} className="w-full">
                 {trBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mic className="w-4 h-4" />}
-                {trBusy ? '转写中…' : '开始转写'}
+                {trBusy ? i18nT('admin_subtitleTools.k_4a2ac734') : i18nT('admin_subtitleTools.k_6c2a9deb')}
               </Button>
               {trOut && <Pre>{trOut}</Pre>}
             </OpCard>
@@ -213,24 +216,24 @@ export function SubtitleToolsPage() {
 
           {/* align */}
           <div className="col-span-12 lg:col-span-6">
-            <OpCard icon={<AlignLeft className="w-4 h-4" />} title="对齐 · 音频 + 文案" code="subtitle.align">
-              <Field label="音频路径">
+            <OpCard icon={<AlignLeft className="w-4 h-4" />} title={i18nT('admin_subtitleTools.k_ae244d21')} code="subtitle.align">
+              <Field label={i18nT('admin_subtitleTools.k_de6cbe9e')}>
                 <input value={alAudio} onChange={(e) => setAlAudio(e.target.value)} placeholder="/data/audio/demo.mp3"
                   className={inputCls} />
               </Field>
-              <Field label="文案 (script_text)">
-                <textarea value={alScript} onChange={(e) => setAlScript(e.target.value)} rows={3} placeholder="已有文案逐行填入，将与音频对齐出时间戳…"
+              <Field label={i18nT('admin_subtitleTools.k_a86af399')}>
+                <textarea value={alScript} onChange={(e) => setAlScript(e.target.value)} rows={3} placeholder={i18nT('admin_subtitleTools.k_f2a70572')}
                   className={cn(inputCls, 'resize-y')} />
               </Field>
               <div className="grid grid-cols-2 gap-3">
-                <SelectField label="语言" value={alLang} onChange={setAlLang}
+                <SelectField label={i18nT('persona.k_cd99b225')} value={alLang} onChange={setAlLang}
                   options={LANGUAGES.map((l) => ({ value: l.value, label: l.label }))} />
-                <SelectField label="输出格式" value={alFormat} onChange={(v) => setAlFormat(v as 'timeline' | 'srt')}
+                <SelectField label={i18nT('admin_subtitleTools.k_b0154099')} value={alFormat} onChange={(v) => setAlFormat(v as 'timeline' | 'srt')}
                   options={[{ value: 'srt', label: 'SRT' }, { value: 'timeline', label: 'Timeline' }]} />
               </div>
               <Button onClick={runAlign} disabled={!alAudio.trim() || !alScript.trim() || alBusy} className="w-full">
                 {alBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <AlignLeft className="w-4 h-4" />}
-                {alBusy ? '对齐中…' : '开始对齐'}
+                {alBusy ? i18nT('admin_subtitleTools.k_57cfcaa3') : i18nT('admin_subtitleTools.k_3637e206')}
               </Button>
               {alOut && <Pre>{alOut}</Pre>}
             </OpCard>
@@ -238,21 +241,20 @@ export function SubtitleToolsPage() {
 
           {/* SRT import → clips */}
           <div className="col-span-12 lg:col-span-6">
-            <OpCard icon={<FileUp className="w-4 h-4" />} title="SRT 导入 → Timeline clips" code="subtitle.importSrt">
-              <Field label="SRT 内容">
-                <textarea value={impSrt} onChange={(e) => setImpSrt(e.target.value)} rows={4} placeholder={'1\n00:00:00,000 --> 00:00:02,500\n你好，世界\n'} className={cn(inputCls, 'resize-y font-mono text-caption')} />
+            <OpCard icon={<FileUp className="w-4 h-4" />} title={i18nT('admin_subtitleTools.k_729e1d8c')} code="subtitle.importSrt">
+              <Field label={i18nT('admin_subtitleTools.k_de2e6aa2')}>
+                <textarea value={impSrt} onChange={(e) => setImpSrt(e.target.value)} rows={4} placeholder={i18nT('admin_subtitleTools.k_33933363')} className={cn(inputCls, 'resize-y font-mono text-caption')} />
               </Field>
               <Button onClick={runImport} disabled={!impSrt.trim() || impBusy} variant="outline" className="w-full">
                 {impBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
-                {impBusy ? '解析中…' : '导入 SRT'}
+                {impBusy ? i18nT('admin_subtitleTools.k_2de9c594') : i18nT('admin_subtitleTools.k_2b94c384')}
               </Button>
               {imported && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-1.5 text-label-sm text-track-audio">
-                      <Check className="w-3.5 h-3.5" /> 解析 {imported.segments} 段字幕
-                    </span>
-                    <Button size="sm" variant="outline" onClick={fillExportFromImport}>填入导出</Button>
+                      <Check className="w-3.5 h-3.5" /> {i18nT('admin_subtitleTools.k_af57b02c')} {imported.segments} {i18nT('admin_subtitleTools.k_f5f05997')} </span>
+                    <Button size="sm" variant="outline" onClick={fillExportFromImport}>{i18nT('admin_subtitleTools.k_7bc2d541')}</Button>
                   </div>
                   <ClipsTable clips={imported.clips} />
                 </div>
@@ -262,15 +264,15 @@ export function SubtitleToolsPage() {
 
           {/* clips → SRT export */}
           <div className="col-span-12 lg:col-span-6">
-            <OpCard icon={<FileDown className="w-4 h-4" />} title="clips → SRT 导出" code="subtitle.exportSrt">
+            <OpCard icon={<FileDown className="w-4 h-4" />} title={i18nT('admin_subtitleTools.k_5d1540a9')} code="subtitle.exportSrt">
               <Field label="clips (JSON)">
                 <textarea value={expClips} onChange={(e) => setExpClips(e.target.value)} rows={4}
-                  placeholder={JSON.stringify([{ text: '你好，世界', start_sec: 0, end_sec: 2.5 }], null, 2)}
+                  placeholder={JSON.stringify([{ text: i18nT('admin_subtitleTools.k_3becb03b'), start_sec: 0, end_sec: 2.5 }], null, 2)}
                   className={cn(inputCls, 'resize-y font-mono text-caption')} />
               </Field>
               <Button onClick={runExport} disabled={!expClips.trim() || expBusy} variant="outline" className="w-full">
                 {expBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
-                {expBusy ? '导出中…' : '导出 SRT'}
+                {expBusy ? i18nT('admin_subtitleTools.k_5f413182') : i18nT('admin_subtitleTools.k_4fd0e091')}
               </Button>
               {expOut && <Pre>{expOut}</Pre>}
             </OpCard>
@@ -280,25 +282,25 @@ export function SubtitleToolsPage() {
         <div className="grid grid-cols-12 gap-5">
           {/* stt transcribe */}
           <div className="col-span-12 lg:col-span-6">
-            <OpCard icon={<Mic className="w-4 h-4" />} title="STT 转写 · 带词级时间戳" code="stt.transcribe">
-              <Field label="音频/视频路径">
+            <OpCard icon={<Mic className="w-4 h-4" />} title={i18nT('admin_subtitleTools.k_d76f53dd')} code="stt.transcribe">
+              <Field label={i18nT('admin_subtitleTools.k_4e0f4685')}>
                 <input value={sttAudio} onChange={(e) => setSttAudio(e.target.value)} placeholder="/data/audio/demo.mp3"
                   className={inputCls} />
               </Field>
               <div className="grid grid-cols-2 gap-3">
-                <SelectField label="语言" value={sttLang} onChange={setSttLang}
+                <SelectField label={i18nT('persona.k_cd99b225')} value={sttLang} onChange={setSttLang}
                   options={LANGUAGES.map((l) => ({ value: l.value, label: l.label }))} />
-                <SelectField label="模型" value={sttModel} onChange={setSttModel}
+                <SelectField label={i18nT('admin_subtitleTools.k_98fd0cbd')} value={sttModel} onChange={setSttModel}
                   options={MODEL_SIZES.map((m) => ({ value: m, label: m }))} />
               </div>
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input type="checkbox" checked={sttWords} onChange={(e) => setSttWords(e.target.checked)}
                   className="accent-primary w-3.5 h-3.5 cursor-pointer" />
-                <span className="text-label text-on-surface-variant">输出词级时间戳</span>
+                <span className="text-label text-on-surface-variant">{i18nT('admin_subtitleTools.k_7624a3b5')}</span>
               </label>
               <Button onClick={runSttTranscribe} disabled={!sttAudio.trim() || sttBusy} className="w-full">
                 {sttBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mic className="w-4 h-4" />}
-                {sttBusy ? '转写中…' : '开始 STT 转写'}
+                {sttBusy ? i18nT('admin_subtitleTools.k_4a2ac734') : i18nT('admin_subtitleTools.k_cc0ea068')}
               </Button>
               {sttOut && <SegmentsTable segments={sttOut} />}
             </OpCard>
@@ -306,20 +308,20 @@ export function SubtitleToolsPage() {
 
           {/* stt align */}
           <div className="col-span-12 lg:col-span-6">
-            <OpCard icon={<AlignLeft className="w-4 h-4" />} title="STT 对齐 · 文本 + 音频" code="stt.align">
-              <Field label="音频/视频路径">
+            <OpCard icon={<AlignLeft className="w-4 h-4" />} title={i18nT('admin_subtitleTools.k_5968c761')} code="stt.align">
+              <Field label={i18nT('admin_subtitleTools.k_4e0f4685')}>
                 <input value={staAudio} onChange={(e) => setStaAudio(e.target.value)} placeholder="/data/audio/demo.mp3"
                   className={inputCls} />
               </Field>
-              <Field label="转写文本 (transcript_text)">
+              <Field label={i18nT('admin_subtitleTools.k_4026875b')}>
                 <textarea value={staText} onChange={(e) => setStaText(e.target.value)} rows={4}
-                  placeholder="与音频对应的逐句/逐段文本…" className={cn(inputCls, 'resize-y')} />
+                  placeholder={i18nT('admin_subtitleTools.k_44f9094e')} className={cn(inputCls, 'resize-y')} />
               </Field>
-              <SelectField label="语言" value={staLang} onChange={setStaLang}
+              <SelectField label={i18nT('persona.k_cd99b225')} value={staLang} onChange={setStaLang}
                 options={LANGUAGES.map((l) => ({ value: l.value, label: l.label }))} />
               <Button onClick={runSttAlign} disabled={!staAudio.trim() || !staText.trim() || staBusy} className="w-full">
                 {staBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <AlignLeft className="w-4 h-4" />}
-                {staBusy ? '对齐中…' : '开始 STT 对齐'}
+                {staBusy ? i18nT('admin_subtitleTools.k_57cfcaa3') : i18nT('admin_subtitleTools.k_9af78a90')}
               </Button>
               {staOut && <SegmentsTable segments={staOut} />}
             </OpCard>
@@ -333,6 +335,7 @@ export function SubtitleToolsPage() {
 /* ── shared presentational helpers ── */
 
 function OpCard({ icon, title, code, children }: { icon: React.ReactNode; title: string; code: string; children: React.ReactNode }) {
+  useTranslation();
   return (
     <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md overflow-hidden mb-5">
       <header className="flex items-center gap-2 px-4 py-2.5 bg-surface-container-high border-b border-outline-variant/20">
@@ -346,6 +349,7 @@ function OpCard({ icon, title, code, children }: { icon: React.ReactNode; title:
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  useTranslation();
   return (
     <div>
       <label className="block text-label text-on-surface-variant mb-1.5">{label}</label>
@@ -355,6 +359,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function SelectField({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
+  useTranslation();
   return (
     <div>
       <label className="block text-label text-on-surface-variant mb-1.5">{label}</label>
@@ -369,6 +374,7 @@ function SelectField({ label, value, onChange, options }: { label: string; value
 }
 
 function Pre({ children }: { children: React.ReactNode }) {
+  useTranslation();
   return (
     <pre className="bg-surface rounded-cw-sm border border-outline-variant/30 px-3 py-2.5 font-mono text-caption
       text-track-audio leading-relaxed max-h-56 overflow-auto whitespace-pre-wrap">{children}</pre>
@@ -376,14 +382,15 @@ function Pre({ children }: { children: React.ReactNode }) {
 }
 
 function ClipsTable({ clips }: { clips: SubtitleClip[] }) {
+  useTranslation();
   return (
     <div className="max-h-48 overflow-auto rounded-cw-sm border border-outline-variant/30">
       <table className="w-full text-left">
         <thead className="sticky top-0 bg-surface-container-high">
           <tr className="text-caption text-on-surface-variant">
             <th className="px-2.5 py-1.5 font-mono">#</th>
-            <th className="px-2.5 py-1.5 font-mono">时间轴</th>
-            <th className="px-2.5 py-1.5">文本</th>
+            <th className="px-2.5 py-1.5 font-mono">{i18nT('admin_subtitleTools.k_b8c6cc90')}</th>
+            <th className="px-2.5 py-1.5">{i18nT('admin_subtitleTools.k_f1926e9b')}</th>
           </tr>
         </thead>
         <tbody>
@@ -403,10 +410,11 @@ function ClipsTable({ clips }: { clips: SubtitleClip[] }) {
 }
 
 function SegmentsTable({ segments }: { segments: SttSegment[] }) {
+  useTranslation();
   if (segments.length === 0) {
     return (
       <div className="bg-error/10 border border-error/30 rounded-cw-sm px-3.5 py-2">
-        <span className="font-mono text-caption text-error">// 无结果（后端可能离线或返回空）</span>
+        <span className="font-mono text-caption text-error">{i18nT('admin_subtitleTools.k_44f077f3')}</span>
       </div>
     );
   }
@@ -416,8 +424,8 @@ function SegmentsTable({ segments }: { segments: SttSegment[] }) {
         <thead className="sticky top-0 bg-surface-container-high">
           <tr className="text-caption text-on-surface-variant">
             <th className="px-2.5 py-1.5 font-mono">#</th>
-            <th className="px-2.5 py-1.5 font-mono">时间轴</th>
-            <th className="px-2.5 py-1.5">文本</th>
+            <th className="px-2.5 py-1.5 font-mono">{i18nT('admin_subtitleTools.k_b8c6cc90')}</th>
+            <th className="px-2.5 py-1.5">{i18nT('admin_subtitleTools.k_f1926e9b')}</th>
           </tr>
         </thead>
         <tbody>
@@ -437,7 +445,7 @@ function SegmentsTable({ segments }: { segments: SttSegment[] }) {
 }
 
 function formatSubtitleResult(success: boolean, res: unknown): string {
-  if (!success) return `// 失败\n${JSON.stringify(res, null, 2)}`;
+  if (!success) return i18nT('admin_subtitleTools.k_ac5e1573', { v0: JSON.stringify(res, null, 2) });
   const o = (res ?? {}) as { srt?: string };
   const srt = o.srt;
   if (srt) return srt;

@@ -6,6 +6,7 @@
  * 生命周期：挂载注册、卸载/贡献变化即注销（G7：插件禁用后快捷键同步消失）。
  */
 import { useEffect } from 'react';
+import { t as i18nT } from '@/i18n';
 import { keybindingEngine } from '@/features/keyboard/KeybindingEngine';
 import { toast } from '@/stores/toastStore';
 import { usePreviewStore } from '@/stores/previewStore';
@@ -56,7 +57,7 @@ export function usePluginShortcuts(): void {
         id: `plugin:${c.id}`,
         combo: p.combo,
         label: p.label ?? c.title,
-        category: '插件',
+        category: i18nT('commonExtra.k_76fcd732'),
         handler: () => {
           void executePluginAction(c.owner ?? '', {
             endpoint: decision.call.endpoint,
@@ -64,7 +65,7 @@ export function usePluginShortcuts(): void {
             body: decision.call.body,
           }, { contributionId: c.id, label: c.title }).then((result) => {
             if (!result.ok && result.reason !== 'cancelled') {
-              toast(`插件快捷键执行失败：${c.title} — ${result.message ?? ''}`, 'error');
+              toast(i18nT('feat_plugins.k_1250e49d', { v0: c.title, v1: result.message ?? '' }), 'error');
             }
           });
         },

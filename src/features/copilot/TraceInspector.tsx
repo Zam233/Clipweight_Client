@@ -15,6 +15,8 @@
  */
 
 import React from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Braces, Clock, FileJson, Info, ListTree } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -24,11 +26,11 @@ import { eventLabel } from '@/features/task/labels';
 type TabKey = 'overview' | 'params' | 'result' | 'schema' | 'timing';
 
 const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
-  { key: 'overview', label: '概述', icon: <Info className="h-3 w-3" /> },
-  { key: 'params', label: '参数', icon: <ListTree className="h-3 w-3" /> },
-  { key: 'result', label: '结果', icon: <Braces className="h-3 w-3" /> },
+  { key: 'overview', get label() { return i18nT('feat_copilot.k_153042ed'); }, icon: <Info className="h-3 w-3" /> },
+  { key: 'params', get label() { return i18nT('export.k_749d7652'); }, icon: <ListTree className="h-3 w-3" /> },
+  { key: 'result', get label() { return i18nT('admin_preprocess.k_0a2c91ce'); }, icon: <Braces className="h-3 w-3" /> },
   { key: 'schema', label: 'Schema', icon: <FileJson className="h-3 w-3" /> },
-  { key: 'timing', label: '计时', icon: <Clock className="h-3 w-3" /> },
+  { key: 'timing', get label() { return i18nT('feat_copilot.k_3cacefc6'); }, icon: <Clock className="h-3 w-3" /> },
 ];
 
 const DASH = '—';
@@ -58,6 +60,7 @@ function asText(value: unknown): string {
 }
 
 function Pre({ children, testId }: { children: React.ReactNode; testId?: string }) {
+  useTranslation();
   return (
     <pre
       data-testid={testId}
@@ -69,6 +72,7 @@ function Pre({ children, testId }: { children: React.ReactNode; testId?: string 
 }
 
 function KV({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
+  useTranslation();
   // 运行时收口：`value` 常直接来自事件字段（声明 string，实际可能是 `{name: …}` 这种
   // 结构化产物）。原样塞进 JSX 会抛 "Objects are not valid as a React child" 并炸掉整页。
   const node = (typeof value === 'object' && value !== null
@@ -92,23 +96,23 @@ function levelOf(event: TaskEvent): string {
   const d = detailOf(event);
   const stage = String(d.stage ?? '');
   const kind = String(d.kind ?? '');
-  if (stage) return `阶段 ${stage}`;
-  if (event.span === 'stage' || kind === 'stage') return '阶段';
+  if (stage) return i18nT('feat_copilot.k_aa073b70', { v0: stage });
+  if (event.span === 'stage' || kind === 'stage') return i18nT('feat_copilot.k_4ca39faa');
   if (event.span === 'tool' || event.type === 'tool_call' || event.type === 'tool_result') {
     const name = d.skill ? String(d.skill) : d.tool ? String(d.tool).replace(/^skill:/, '') : '';
-    if (kind === 'skill') return name ? `技能 ${name}` : '技能';
-    return name ? `工具 ${name}` : '工具';
+    if (kind === 'skill') return name ? i18nT('feat_copilot.k_fc9aa279', { v0: name }) : i18nT('feat_copilot.k_53da139b');
+    return name ? i18nT('feat_copilot.k_d248b448', { v0: name }) : i18nT('feat_keyboard.k_a72ef18d');
   }
-  if (event.type.startsWith('agent_run') || event.type === 'subagent_tool') return '子 agent';
-  if (event.span === 'kernel') return '主 agent';
-  return '主 agent';
+  if (event.type.startsWith('agent_run') || event.type === 'subagent_tool') return i18nT('feat_copilot.k_e1492a39');
+  if (event.span === 'kernel') return i18nT('feat_copilot.k_bbc3017f');
+  return i18nT('feat_copilot.k_bbc3017f');
 }
 
 function statusOf(event: TaskEvent): string {
   const d = detailOf(event);
   const status = String(pick(d, ['status', 'result', 'error']) ?? '');
   if (status) return status;
-  if (event.type.endsWith('_end') || event.type === 'tool_result') return '已完成';
+  if (event.type.endsWith('_end') || event.type === 'tool_result') return i18nT('admin_learning.k_e99b48a2');
   return DASH;
 }
 
@@ -119,6 +123,7 @@ export function TraceInspector({
   taskId?: string;
   className?: string;
 }) {
+  useTranslation();
   const [tab, setTab] = React.useState<TabKey>('overview');
   const d = detailOf(event);
 
@@ -126,8 +131,7 @@ export function TraceInspector({
     return (
       <div className={cn('flex h-full items-center justify-center px-3 text-caption text-on-surface-variant/60', className)}
         data-testid="trace-inspector-empty">
-        左侧点一条事件，这里显示它的参数、结果与计时。
-      </div>
+        {i18nT('feat_copilot.k_6fa658f0')} </div>
     );
   }
 
@@ -148,8 +152,8 @@ export function TraceInspector({
           </span>
           <span className="text-caption text-on-surface-variant">
             {[
-              round !== undefined ? `第 ${String(round)} 轮` : '',
-              step !== undefined ? `步骤 ${String(step)}` : '',
+              round !== undefined ? i18nT('feat_copilot.k_e382887f', { v0: String(round) }) : '',
+              step !== undefined ? i18nT('feat_copilot.k_3a3ddb03', { v0: String(step) }) : '',
               `seq ${event.seq}`,
             ].filter(Boolean).join(' · ')}
           </span>
@@ -179,17 +183,17 @@ export function TraceInspector({
       <div className="min-h-0 flex-1 overflow-auto px-3 py-2">
         {tab === 'overview' && (
           <div data-testid="inspector-overview">
-            <KV label="层级" value={levelOf(event)} />
-            <KV label="状态" value={statusOf(event)} />
-            <KV label="助手消息" value={event.message || DASH} />
-            {taskId && <KV label="任务" value={taskId} mono />}
+            <KV label={i18nT('feat_copilot.k_dac36cb8')} value={levelOf(event)} />
+            <KV label={i18nT('feat_workspace.k_62e951a6')} value={statusOf(event)} />
+            <KV label={i18nT('feat_copilot.k_e37a7fa5')} value={event.message || DASH} />
+            {taskId && <KV label={i18nT('feat_copilot.k_3172b317')} value={taskId} mono />}
           </div>
         )}
 
         {tab === 'params' && (
           <div data-testid="inspector-params">
             {args === undefined
-              ? <p className="text-caption text-on-surface-variant/70">这条事件没有参数。</p>
+              ? <p className="text-caption text-on-surface-variant/70">{i18nT('feat_copilot.k_3afaf9fd')}</p>
               : <Pre testId="inspector-params-json">{asText(args)}</Pre>}
           </div>
         )}
@@ -200,7 +204,7 @@ export function TraceInspector({
               ? <Pre testId="inspector-result-json">{asText(result)}</Pre>
               : (
                 <>
-                  <KV label="结论" value={event.message || DASH} />
+                  <KV label={i18nT('feat_copilot.k_32b3f16d')} value={event.message || DASH} />
                   {Object.keys(d).length > 0 && (
                     <Pre testId="inspector-result-detail">{asText(d)}</Pre>
                   )}
@@ -229,9 +233,9 @@ export function TraceInspector({
 
         {tab === 'timing' && (
           <div data-testid="inspector-timing">
-            <KV label="开始时间" value={event.ts || DASH} mono />
-            <KV label="时长" value={durationMs !== undefined ? `${String(durationMs)} ms` : DASH} />
-            <KV label="来源" value={source || DASH} mono />
+            <KV label={i18nT('feat_copilot.k_e8868af6')} value={event.ts || DASH} mono />
+            <KV label={i18nT('feat_assets.k_29d0552d')} value={durationMs !== undefined ? `${String(durationMs)} ms` : DASH} />
+            <KV label={i18nT('feat_assets.k_c63f79e6')} value={source || DASH} mono />
           </div>
         )}
       </div>

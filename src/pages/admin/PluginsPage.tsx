@@ -1,4 +1,6 @@
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { PluginsPanel } from '@/features/settings/PluginsPanel';
 
 /**
@@ -8,10 +10,11 @@ import { PluginsPanel } from '@/features/settings/PluginsPanel';
  * 控制台外壳与页头。
  */
 export function PluginsPage() {
+  useTranslation();
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Extensions / Plugins" title="插件管理"
-        desc="加载/卸载与启停、运行时配置、UI 预览、错误通道、健康聚合与贡献清单。配置写入后即时生效，无需重启。" />
+      <ConsoleHeading kicker="Extensions / Plugins" title={i18nT('nav.consolePlugins')}
+        desc={i18nT('admin_plugins.k_f7961050')} />
       <PluginsPanel />
     </ConsoleShell>
   );

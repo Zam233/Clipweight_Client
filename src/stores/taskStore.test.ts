@@ -259,3 +259,56 @@ describe('terminalStatusOf', () => {
     expect(terminalStatusOf('RuntimeError')).toBe('failed');
   });
 });
+
+describe('WP-1.2: 批量水合、分页保护与 thinking 线性聚合', () => {
+  it('hydrateEvents 批量合并 50 条事件仅触发一次 store 通知，且起始分页不误报 seqGap', async () => {
+    useTaskStore.setState({ task: makeTask(), activeTaskId: 'task_1' });
+    const batch = Array.from({ length: 50 }, (_, i) => ev(501 + i, 'checkpoint', {}));
+    api.events.mockResolvedValue({
+      task_id: 'task_1', since_seq: 0, count: 50, items: batch, has_more: true, oldest_available_seq: 1,
+    });
+    let notifyCount = 0;
+    const unsub = useTaskStore.subscribe(() => { notifyCount += 1; });
+    await useTaskStore.getState().hydrateEvents('task_1', { sinceSeq: 0, limit: 200 });
+    unsub();
+
+    expect(notifyCount).toBe(1);
+    expect(useTaskStore.getState().events).toHaveLength(50);
+    expect(useTaskStore.getState().seqGap).toBeNull();
+    expect(useTaskStore.getState().oldestLoadedSeq).toBe(501);
+  });
+
+  it('thinking 连续 5 次 delta 保留稳定首帧 seq，线性拼接无重复', () => {
+    useTaskStore.setState({ task: makeTask(), activeTaskId: 'task_1' });
+    const deltas = ['A', 'B', 'C', 'D', 'E'];
+    deltas.forEach((d, idx) => {
+      useTaskStore.getState().applyEvent(ev(idx + 1, 'thinking', { round: 1, delta: d }), 'task_1');
+    });
+    const st = useTaskStore.getState();
+    expect(st.events).toHaveLength(1);
+    expect(st.events[0].seq).toBe(1);
+    expect((st.events[0].detail as Record<string, unknown>)._last_seq).toBe(5);
+    expect((st.events[0].detail as Record<string, unknown>).delta).toBe('ABCDE');
+    expect(st.lastSeq).toBe(5);
+  });
+
+  it('loadEarlierEvents 展开历史后，新 SSE 事件到达不会把刚翻出的历史挤掉', async () => {
+    useTaskStore.setState({ task: makeTask(), activeTaskId: 'task_1' });
+    for (let i = 101; i <= 100 + MAX_TASK_EVENTS; i += 1) {
+      useTaskStore.getState().applyEvent(ev(i, 'checkpoint', {}), 'task_1');
+    }
+    const earlier = Array.from({ length: 50 }, (_, i) => ev(51 + i, 'checkpoint', {}));
+    api.events.mockResolvedValue({ task_id: 'task_1', items: earlier, has_more: true });
+
+    await useTaskStore.getState().loadEarlierEvents('task_1', 50);
+    expect(useTaskStore.getState().historyExpanded).toBe(true);
+    expect(useTaskStore.getState().events).toHaveLength(MAX_TASK_EVENTS + 50);
+
+    // 再来 10 条实时事件，之前翻出的 seq=51 仍保留
+    for (let i = 1; i <= 10; i += 1) {
+      useTaskStore.getState().applyEvent(ev(100 + MAX_TASK_EVENTS + i, 'checkpoint', {}), 'task_1');
+    }
+    expect(useTaskStore.getState().events[0].seq).toBe(51);
+    expect(useTaskStore.getState().events).toHaveLength(MAX_TASK_EVENTS + 60);
+  });
+});

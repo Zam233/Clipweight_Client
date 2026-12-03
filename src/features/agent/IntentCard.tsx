@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Check, HelpCircle, Sparkles, X } from 'lucide-react';
 import { asText } from '@/lib/render';
 
@@ -39,6 +41,7 @@ interface Props {
 }
 
 export function IntentCard({ data, onConfirm, onCancel }: Props) {
+  useTranslation();
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const questions = data.questions ?? [];
   const unanswered = questions.filter((q) => !answers[q.code]);
@@ -54,21 +57,20 @@ export function IntentCard({ data, onConfirm, onCancel }: Props) {
     >
       <div className="flex items-center gap-2 mb-2">
         <Sparkles className="w-4 h-4 text-primary" aria-hidden />
-        <span className="font-medium text-on-surface">指令理解</span>
+        <span className="font-medium text-on-surface">{i18nT('feat_agent.k_eb712ac9')}</span>
         {blocked && (
           <span className="ml-auto inline-flex items-center gap-1 text-error">
-            <AlertTriangle className="w-3.5 h-3.5" aria-hidden /> 无法执行
-          </span>
+            <AlertTriangle className="w-3.5 h-3.5" aria-hidden /> {i18nT('feat_agent.k_63d33732')} </span>
         )}
       </div>
 
       <pre className="whitespace-pre-wrap break-words text-on-surface-variant mb-2" data-testid="intent-summary">
-        {data.intent || '（未解析出任何操作）'}
+        {data.intent || i18nT('feat_agent.k_06b8671f')}
       </pre>
 
       {data.preview?.length > 0 && (
         <div className="mb-2" data-testid="intent-preview">
-          <div className="text-on-surface-variant mb-1">将改动：</div>
+          <div className="text-on-surface-variant mb-1">{i18nT('feat_agent.k_69c1737f')}</div>
           <ul className="list-disc pl-5 space-y-0.5">
             {data.preview.map((line, i) => (
               <li key={i} className="text-on-surface">{line}</li>
@@ -79,13 +81,13 @@ export function IntentCard({ data, onConfirm, onCancel }: Props) {
 
       {blocked && (
         <div className="mb-2 rounded border border-error/40 bg-error/10 p-2" data-testid="intent-blocked">
-          <div className="text-error font-medium mb-1">这条指令里有我不能执行的操作：</div>
+          <div className="text-error font-medium mb-1">{i18nT('feat_agent.k_98c0eb04')}</div>
           <ul className="list-disc pl-5 space-y-0.5 text-on-surface">
             {[...hardErrors, ...data.problems.map((m) => ({ message: m }))].slice(0, 4).map((p, i) => (
               <li key={i}>{asText(p.message)}</li>
             ))}
           </ul>
-          <div className="text-on-surface-variant mt-1">请换一种说法，或减少要改的内容。</div>
+          <div className="text-on-surface-variant mt-1">{i18nT('feat_agent.k_47144b93')}</div>
         </div>
       )}
 
@@ -135,28 +137,24 @@ export function IntentCard({ data, onConfirm, onCancel }: Props) {
               ? 'bg-primary text-on-primary hover:opacity-90'
               : 'bg-surface-container-high text-on-surface-variant cursor-not-allowed')
           }
-          title={unanswered.length > 0 ? '请先回答上面的问题' : undefined}
+          title={unanswered.length > 0 ? i18nT('feat_agent.k_09747839') : undefined}
           data-testid="intent-confirm"
         >
-          <Check className="w-3.5 h-3.5" aria-hidden /> 确认执行
-        </button>
+          <Check className="w-3.5 h-3.5" aria-hidden /> {i18nT('feat_agent.k_ae1109f3')} </button>
         <button
           type="button"
           onClick={onCancel}
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-outline-variant text-label-sm text-on-surface-variant hover:border-error"
           data-testid="intent-cancel"
         >
-          <X className="w-3.5 h-3.5" aria-hidden /> 取消
-        </button>
+          <X className="w-3.5 h-3.5" aria-hidden /> {i18nT('common.cancel')} </button>
         {unanswered.length > 0 && (
           <span className="text-on-surface-variant text-label-sm" data-testid="intent-hint">
-            还有 {unanswered.length} 个问题需要确认
-          </span>
+            {i18nT('feat_assets.k_1cb39e38')} {unanswered.length} {i18nT('feat_agent.k_9adba094')} </span>
         )}
         {data.affected_clip_ids?.length > 0 && (
           <span className="ml-auto text-on-surface-variant text-label-sm" data-testid="intent-affected">
-            影响 {data.affected_clip_ids.length} 个片段
-          </span>
+            {i18nT('feat_agent.k_5be321f3')} {data.affected_clip_ids.length} {i18nT('feat_agent.k_32145468')} </span>
         )}
       </div>
     </div>

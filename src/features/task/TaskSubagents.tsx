@@ -7,6 +7,8 @@
  */
 
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Bot } from 'lucide-react';
 
 import { Badge } from '@/components/ui';
@@ -27,6 +29,7 @@ function statusVariant(status: SubagentNode['status']) {
 }
 
 export function TaskSubagents({ taskId, active = true }: Props) {
+  useTranslation();
   const [nodes, setNodes] = useState<SubagentNode[]>([]);
 
   useEffect(() => {
@@ -52,9 +55,9 @@ export function TaskSubagents({ taskId, active = true }: Props) {
   if (nodes.length === 0) return null;
 
   return (
-    <section className="space-y-1.5" aria-label="子代理">
+    <section className="space-y-1.5" aria-label={i18nT('feat_supervisor.k_232d2c85')}>
       <h2 className="text-body-sm font-semibold text-on-surface flex items-center gap-1.5">
-        <Bot className="w-4 h-4" /> 子代理（{nodes.length}）
+        <Bot className="w-4 h-4" /> {i18nT('feat_task.k_fd7a50be')}{nodes.length}）
       </h2>
       <ul className="space-y-1">
         {nodes.map((node) => (

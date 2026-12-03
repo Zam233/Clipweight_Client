@@ -53,4 +53,31 @@ describe('sessionTimelineStore snapshot has_more', () => {
     } as SessionTimelineFrame);
     expect(useSessionTimelineStore.getState().hasMore[sid]).toBe(true);
   });
+
+  it('WP-1.2：chunk 增量更新保持 orderedSeqs 引用不变（O(1) 不重排）', () => {
+    const store = useSessionTimelineStore.getState();
+    store.hydrate(sid, [item(1), item(2)], { hasMore: false, latestSeq: 2 });
+    const seqsBefore = useSessionTimelineStore.getState().orderedSeqs[sid];
+
+    useSessionTimelineStore.getState().applyFrame(sid, {
+      op: 'chunk',
+      seq: 2,
+      delta: '追加内容',
+    } as SessionTimelineFrame);
+
+    const st = useSessionTimelineStore.getState();
+    expect(st.orderedSeqs[sid]).toBe(seqsBefore);
+    expect(st.bySession[sid][2].content).toBe('追加内容');
+  });
+
+  it('WP-1.2：snapshot 省略 archived_until_seq 时保留已有 archivedUntil', () => {
+    const store = useSessionTimelineStore.getState();
+    store.hydrate(sid, [item(10)], { latestSeq: 10, archivedUntil: 9 });
+    useSessionTimelineStore.getState().applyFrame(sid, {
+      op: 'snapshot',
+      items: [item(11)],
+      latest_seq: 11,
+    } as SessionTimelineFrame);
+    expect(useSessionTimelineStore.getState().archivedUntil[sid]).toBe(9);
+  });
 });

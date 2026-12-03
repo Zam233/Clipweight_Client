@@ -39,4 +39,12 @@ describe('shouldPush — per-clip history coalescing', () => {
     endCoalesceWindow('B');
     expect(shouldPush('B', 20001)).toBe(true); // 窗口结束 → 下一次必新开
   });
+
+  it('WP-0.4: clearHistoryCoalesce 同时清空 openWindows', async () => {
+    const { isCoalesceWindowOpen } = await import('./historyCoalesce');
+    beginCoalesceWindow('clip_open');
+    expect(isCoalesceWindowOpen('clip_open')).toBe(true);
+    clearHistoryCoalesce();
+    expect(isCoalesceWindowOpen('clip_open')).toBe(false);
+  });
 });

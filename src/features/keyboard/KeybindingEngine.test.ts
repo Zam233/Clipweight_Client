@@ -110,3 +110,25 @@ describe('KeybindingEngine browser-reserved combos', () => {
     expect(evt.defaultPrevented).toBe(true);
   });
 });
+
+describe('M3 defaultBindings 冷启动可见性', () => {
+  it('未注册编辑器 handler 时 listAllWithDefaults 仍返回完整默认快捷键表', () => {
+    const engine = new KeybindingEngine();
+    const list = engine.listAllWithDefaults();
+    expect(list.length).toBeGreaterThan(20);
+    expect(list.some((b) => b.id === 'play' && b.combo === 'space')).toBe(true);
+  });
+});
+
+describe('WP-0.1 readOnly narrow viewport guard', () => {
+  it('allows Space playback and blocks Delete editing when readOnly=true', () => {
+    const engine = new KeybindingEngine();
+    const onPlay = registerShortcut(engine, 'space');
+    const onDel = registerShortcut(engine, 'delete');
+    engine.setReadOnly(true);
+    fireKeyDown(engine, 'DIV', ' ');
+    fireKeyDown(engine, 'DIV', 'Delete');
+    expect(onPlay).toHaveBeenCalledTimes(1);
+    expect(onDel).not.toHaveBeenCalled();
+  });
+});

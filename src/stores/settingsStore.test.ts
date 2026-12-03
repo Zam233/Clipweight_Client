@@ -137,3 +137,38 @@ describe('E-07 编辑器偏好持久化（autoSave / defaultFps / defaultResolut
     expect(s.defaultResolution.height).toBeLessThanOrEqual(7680);
   });
 });
+
+describe('M0 语言持久化、主题三态、保存间隔与恢复默认', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.resetModules());
+
+  it('setLanguage 动态加载并持久化 language，刷新后仍保持用户选择', async () => {
+    const { useSettingsStore } = await importFreshStore();
+    const ok = await useSettingsStore.getState().setLanguage('en');
+    expect(ok).toBe(true);
+    expect(useSettingsStore.getState().language).toBe('en');
+
+    const fresh = await importFreshStore();
+    expect(fresh.useSettingsStore.getState().language).toBe('en');
+  });
+
+  it('支持 theme=system/dark/light 三态持久化，以及 autoSaveIntervalSec 与 resetEditorPrefs', async () => {
+    const { useSettingsStore } = await importFreshStore();
+    useSettingsStore.getState().setApiBaseUrl('http://custom:8080');
+    useSettingsStore.getState().setAuthToken('mem-secret');
+    useSettingsStore.getState().setTheme('light');
+    useSettingsStore.getState().setAutoSaveIntervalSec(60);
+    useSettingsStore.getState().setDefaultFps(60);
+
+    const fresh = await importFreshStore();
+    expect(fresh.useSettingsStore.getState().theme).toBe('light');
+    expect(fresh.useSettingsStore.getState().autoSaveIntervalSec).toBe(60);
+
+    // resetEditorPrefs 重置编辑器偏好，不擦除 API 地址
+    fresh.useSettingsStore.getState().resetEditorPrefs();
+    expect(fresh.useSettingsStore.getState().theme).toBe('system');
+    expect(fresh.useSettingsStore.getState().autoSaveIntervalSec).toBe(30);
+    expect(fresh.useSettingsStore.getState().defaultFps).toBe(30);
+    expect(fresh.useSettingsStore.getState().apiBaseUrl).toBe('http://custom:8080');
+  });
+});

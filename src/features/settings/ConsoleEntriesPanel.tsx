@@ -1,4 +1,6 @@
 import { useNavigate } from '@tanstack/react-router';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { Slot } from '@/features/plugins/Slot';
 import { ChevronRight } from 'lucide-react';
 import { CONSOLE_NAV } from './consoleNav';
@@ -14,16 +16,16 @@ import { CONSOLE_NAV } from './consoleNav';
  * 分区，自己的偏好设置被挤到下面，这也是"设置页混乱"的来源之一。
  */
 export function ConsoleEntriesPanel() {
+  useTranslation();
   const navigate = useNavigate();
 
   return (
     <div className="space-y-6">
       <section>
         <div className="flex items-baseline gap-3 mb-3">
-          <h2 className="text-title-sm font-medium text-on-surface">系统控制台</h2>
+          <h2 className="text-title-sm font-medium text-on-surface">{i18nT('settingsPanels.k_8edd6567')}</h2>
           <p className="text-caption text-on-surface-variant">
-            顺序与控制台左栏一致 · 共 {CONSOLE_NAV.length} 项
-          </p>
+            {i18nT('settingsPanels.k_f0e5fcbb')} {CONSOLE_NAV.length} {i18nT('settingsPanels.k_64728a77')} </p>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           {CONSOLE_NAV.map((item) => {
@@ -61,6 +63,7 @@ export function ConsoleEntriesPanel() {
 
 /** 插件 Hook 进设置页的分区；没有插件贡献时不占位（避免空标题）。 */
 function PluginSettingsSections() {
+  useTranslation();
   return (
     <section>
       <Slot name="settings.section" />

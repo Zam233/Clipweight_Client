@@ -56,15 +56,18 @@ describe('E-06 线索 4：订阅计数行为', () => {
     const { rerender, unmount } = render(<><Probe sid="s1" /><Probe sid="s1" /></>);
     await vi.waitFor(() => expect(sse.connectSseStream).toHaveBeenCalledTimes(1));
 
-    // 卸载第一个消费者 → 只减计数，不重连（流仍活着）
+    // 卸载第一个消费者 → 只减计数，不重连且不关底层流（流仍活着）
+    const closeSpy = sse.connectSseStream.mock.results[0].value.close as ReturnType<typeof vi.fn>;
     rerender(<><Probe sid="s1" enabled={false} /><Probe sid="s1" /></>);
     await new Promise((r) => setTimeout(r, 10));
     expect(sse.connectSseStream).toHaveBeenCalledTimes(1);
+    expect(closeSpy).not.toHaveBeenCalled();
 
-    // 全部卸载 → 流关闭（下个消费者会重建，connectSseStream 再次被调用）
+    // 全部卸载 → 此时才关闭流（下个消费者会重建，connectSseStream 再次被调用）
     rerender(<><Probe sid="s1" enabled={false} /><Probe sid="s1" enabled={false} /></>);
     unmount();
     await new Promise((r) => setTimeout(r, 10));
+    expect(closeSpy).toHaveBeenCalledTimes(1);
 
     render(<Probe sid="s1" />);
     await vi.waitFor(() => expect(sse.connectSseStream).toHaveBeenCalledTimes(2));

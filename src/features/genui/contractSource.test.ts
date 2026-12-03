@@ -71,21 +71,21 @@ describe('contractsFromResponse', () => {
 
 describe('fetchDisplaySpecContracts', () => {
   it('成功时请求统一出口并组装契约', async () => {
-    mocks.get.mockResolvedValue(response);
+    mocks.get.mockResolvedValue({ data: response, status: 200 });
     const map = await fetchDisplaySpecContracts();
     expect(mocks.get).toHaveBeenCalledWith('/api/plugin/contributions?kind=display_spec');
     expect(map.size).toBe(2);
   });
 
   it('30s 内复用缓存（不再发请求）', async () => {
-    mocks.get.mockResolvedValue(response);
+    mocks.get.mockResolvedValue({ data: response, status: 200 });
     await fetchDisplaySpecContracts();
     await fetchDisplaySpecContracts();
     expect(mocks.get).toHaveBeenCalledTimes(1);
   });
 
   it('失效后重新请求', async () => {
-    mocks.get.mockResolvedValue(response);
+    mocks.get.mockResolvedValue({ data: response, status: 200 });
     await fetchDisplaySpecContracts();
     invalidateDisplaySpecContracts();
     await fetchDisplaySpecContracts();
@@ -96,6 +96,21 @@ describe('fetchDisplaySpecContracts', () => {
     mocks.get.mockRejectedValue(new Error('boom'));
     const map = await fetchDisplaySpecContracts();
     expect(map.size).toBe(0);
+  });
+
+  it("WP-0.2：在途请求期间插件失效 → 旧响应被代际锁丢弃，不污染缓存", async () => {
+    let resolveReq!: (v: unknown) => void;
+    mocks.get.mockReturnValueOnce(new Promise((r) => { resolveReq = r; }));
+    const pending = fetchDisplaySpecContracts();
+    invalidateDisplaySpecContracts();
+    resolveReq({ data: response, status: 200 });
+    const staleMap = await pending;
+    expect(staleMap.size).toBe(0);
+    // 失效后再次请求应重新拉取
+    mocks.get.mockResolvedValueOnce({ data: { contributions: [] }, status: 200 });
+    const fresh = await fetchDisplaySpecContracts();
+    expect(fresh.size).toBe(0);
+    expect(mocks.get).toHaveBeenCalledTimes(2);
   });
 });
 

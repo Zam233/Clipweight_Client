@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react';
-import { healthApi } from '@/services/api';
+import { useEffect } from 'react';
+import { t as i18nT } from '@/i18n';
 import type { HealthResponse } from '@/types/api';
-import { useSettingsStore } from '@/stores/settingsStore';
+import {
+  useHealthStore,
+  EXPECTED_CONTRACT_VERSION,
+  type BackendStatus,
+} from '@/stores/healthStore';
 
-export type BackendStatus = 'checking' | 'online' | 'offline';
+export { EXPECTED_CONTRACT_VERSION, type BackendStatus };
 
 /** 后端 `/health` 里各组件状态的自有字段（service/status 之外的部件）。 */
 export type BackendComponent = 'mongodb' | 'llm' | 'ffmpeg' | 'hyperframes' | 'queue';
@@ -16,59 +20,19 @@ export interface BackendHealthDetail {
   contractMismatch: boolean;
 }
 
-/** 前端实现的 AgentResult 合同版本（与后端 `/health.contract_version` 对齐）。 */
-export const EXPECTED_CONTRACT_VERSION = '2';
-
-// G5: 心跳轮询间隔（毫秒）——后端中途挂掉时前端能及时反映离线
-const POLL_INTERVAL_MS = 30_000;
-
 /**
- * 探测后端连接状态**与组件健康**：挂载时立即检查一次，随后每 30s 轮询一次（G5），
- * 让运行中后端离线也能被及时反映；apiBaseUrl 变化时重新探测。卸载时清除定时器。
- *
- * 为什么保留整份响应：`/health` 不只回 `status`——它还逐项报告 mongodb / llm /
- * ffmpeg / hyperframes / 队列积压。前端此前只读 `status`，等于把后端辛苦探测的
- * 组件信息全丢了（"连上了，但哪一部分不可用"看不见）。
+ * 探测后端连接状态**与组件健康**：底层由全局单例 `useHealthStore` 维护引用计数轮询（30s），
+ * 首页、侧栏、创作页与设置页共享同一份健康快照，切页不会重复探测或重置状态。
  */
 export function useBackendHealthDetail(): BackendHealthDetail {
-  const [state, setState] = useState<BackendHealthDetail>({
-    status: 'checking',
-    detail: null,
-    contractMismatch: false,
-  });
-  const apiBaseUrl = useSettingsStore((s) => s.apiBaseUrl);
+  const status = useHealthStore((s) => s.status);
+  const detail = useHealthStore((s) => s.detail);
+  const contractMismatch = useHealthStore((s) => s.contractMismatch);
+  const acquirePolling = useHealthStore((s) => s.acquirePolling);
 
-  useEffect(() => {
-    let alive = true;
-    let timer: ReturnType<typeof setInterval> | null = null;
+  useEffect(() => acquirePolling(), [acquirePolling]);
 
-    const check = () => {
-      healthApi
-        .check()
-        .then((data) => {
-          if (!alive) return;
-          const version = data?.contract_version;
-          setState({
-            status: 'online',
-            detail: data ?? null,
-            contractMismatch: Boolean(data) && version !== EXPECTED_CONTRACT_VERSION,
-          });
-        })
-        .catch(() => {
-          if (alive) setState({ status: 'offline', detail: null, contractMismatch: false });
-        });
-    };
-
-    check(); // 立即检查一次
-    timer = setInterval(check, POLL_INTERVAL_MS);
-
-    return () => {
-      alive = false;
-      if (timer) clearInterval(timer);
-    };
-  }, [apiBaseUrl]);
-
-  return state;
+  return { status, detail, contractMismatch };
 }
 
 /**
@@ -96,23 +60,23 @@ export interface HealthComponentChip {
 }
 
 const COMPONENT_LABELS: Record<BackendComponent, string> = {
-  mongodb: '数据库',
-  llm: '大模型',
+  get mongodb() { return i18nT('commonExtra.k_f4dbbc63'); },
+  get llm() { return i18nT('commonExtra.k_3401ed05'); },
   ffmpeg: 'FFmpeg',
-  hyperframes: 'HTML 渲染',
-  queue: '渲染队列',
+  get hyperframes() { return i18nT('commonExtra.k_b45f5a9b'); },
+  get queue() { return i18nT('export.k_154398b0'); },
 };
 
 const VALUE_LABELS: Record<string, string> = {
-  ok: '就绪',
-  ready: '就绪',
-  no_key: '未配密钥',
-  not_found: '未安装',
-  checking: '探测中',
-  disconnected: '未连接',
-  error: '异常',
-  idle: '空闲',
-  disabled: '已禁用',
+  get ok() { return i18nT('commonExtra.k_b796f2d4'); },
+  get ready() { return i18nT('commonExtra.k_b796f2d4'); },
+  get no_key() { return i18nT('commonExtra.k_8e5cdf84'); },
+  get not_found() { return i18nT('commonExtra.k_6f7dc945'); },
+  get checking() { return i18nT('commonExtra.k_34494f55'); },
+  get disconnected() { return i18nT('commonExtra.k_f2f3e980'); },
+  get error() { return i18nT('commonExtra.k_5caf2793'); },
+  get idle() { return i18nT('commonExtra.k_837e7a10'); },
+  get disabled() { return i18nT('common.disabled'); },
 };
 
 /**

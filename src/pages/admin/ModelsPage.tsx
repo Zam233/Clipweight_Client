@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading, StatusPill } from './ConsoleShell';
 import { getApiClient } from '@/services/api';
 import { Button } from '@/components/ui';
@@ -10,6 +12,7 @@ interface TestResult { status: 'idle' | 'running' | 'ok' | 'fail'; latencyMs?: n
  * ModelsPage — LLM / Embedding / Rerank connectivity & latency test console.
  */
 export function ModelsPage() {
+  useTranslation();
   const [llm, setLlm] = useState<TestResult>({ status: 'idle' });
   const [embed, setEmbed] = useState<TestResult>({ status: 'idle' });
   const [rerank, setRerank] = useState<TestResult>({ status: 'idle' });
@@ -42,22 +45,22 @@ export function ModelsPage() {
       // 演示配置，与真实配置混在一起，用户会以为这些模型已经配好。
       // 现在只说明"读不到"，不伪造任何模型名。
       setConfig({
-        note: '后端离线 — 无法读取当前配置（以下不是你已配置的模型）',
+        note: i18nT('admin_models.k_babe58ec'),
         offline: true,
       });
     }
   };
 
   const MODELS = [
-    { key: 'llm', label: 'LLM 推理', desc: '大语言模型 · 脚本/结构/质检', icon: Cpu, endpoint: '/api/test/llm', state: llm, set: setLlm, color: '#4F8CFF', body: { prompt: '你好，请回复 ping' } },
-    { key: 'embed', label: 'Embedding', desc: '向量化 · 素材语义检索', icon: Database, endpoint: '/api/test/embed', state: embed, set: setEmbed, color: '#A855F7', body: { text: '这是一个测试句子。' } },
-    { key: 'rerank', label: 'Rerank', desc: '重排序 · 检索结果精排', icon: Layers, endpoint: '/api/test/rerank', state: rerank, set: setRerank, color: '#34D399', body: { query: '测试', candidates: ['选项A', '选项B', '选项C'] } },
+    { key: 'llm', label: i18nT('admin_models.k_2d2c9d89'), desc: i18nT('admin_models.k_fcac4d59'), icon: Cpu, endpoint: '/api/test/llm', state: llm, set: setLlm, color: '#4F8CFF', body: { prompt: i18nT('admin_models.k_fec8d0f6') } },
+    { key: 'embed', label: 'Embedding', desc: i18nT('admin_models.k_4fb7ec1d'), icon: Database, endpoint: '/api/test/embed', state: embed, set: setEmbed, color: '#A855F7', body: { text: i18nT('admin_models.k_d271c0c7') } },
+    { key: 'rerank', label: 'Rerank', desc: i18nT('admin_models.k_fc71e37b'), icon: Layers, endpoint: '/api/test/rerank', state: rerank, set: setRerank, color: '#34D399', body: { query: i18nT('admin_models.k_0b5d7ed5'), candidates: [i18nT('admin_models.k_b4c4f170'), i18nT('admin_models.k_7e7abec0'), i18nT('admin_models.k_820fdc53')] } },
   ];
 
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Diagnostics / Models" title="模型测试"
-        desc="检测编排引擎所依赖的推理服务连通性与延迟。点击「测试」向对应端点发送探测请求。" />
+      <ConsoleHeading kicker="Diagnostics / Models" title={i18nT('nav.consoleModels')}
+        desc={i18nT('admin_models.k_e8c7a1fe')} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
         {MODELS.map((m) => (
@@ -84,7 +87,7 @@ export function ModelsPage() {
             <Button size="sm" variant="outline" className="w-full"
               onClick={() => runTest(m.endpoint, m.set, m.body)} disabled={m.state.status === 'running'}>
               {m.state.status === 'running' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-              {m.state.status === 'running' ? '探测中…' : '测试'}
+              {m.state.status === 'running' ? i18nT('admin_models.k_d02f3646') : i18nT('admin_models.k_0b5d7ed5')}
             </Button>
           </div>
         ))}
@@ -94,10 +97,10 @@ export function ModelsPage() {
       <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md overflow-hidden">
         <div className="flex items-center justify-between px-4 py-2.5 bg-surface-container-high border-b border-outline-variant/20">
           <span className="font-mono text-label-sm text-on-surface-variant tracking-wider">MODEL_CONFIG</span>
-          <Button size="sm" variant="ghost" onClick={loadConfig}>读取配置</Button>
+          <Button size="sm" variant="ghost" onClick={loadConfig}>{i18nT('admin_models.k_911d440c')}</Button>
         </div>
         <pre className="px-4 py-3 font-mono text-caption text-on-surface-variant leading-relaxed overflow-x-auto">
-          {config ? JSON.stringify(config, null, 2) : '// 点击「读取配置」查看当前模型配置'}
+          {config ? JSON.stringify(config, null, 2) : i18nT('admin_models.k_72dc5b71')}
         </pre>
       </div>
     </ConsoleShell>
@@ -109,7 +112,7 @@ function summarize(data: unknown): string {
     const d = data as Record<string, unknown>;
     // P5：后端现在会告知「生效来源」——角色绑定 or settings 兜底，避免误读
     const via = d.effective === 'provider_source'
-      ? `源=${String(d.source ?? '') || '已绑定'}`
+      ? i18nT('residual.modelSourceTag', { v0: String(d.source ?? '') || i18nT('admin_models.k_b3addb5e') })
       : (d.effective === 'settings' ? 'settings' : '');
     if (typeof d.model === 'string') {
       return [`model=${d.model}`, d.provider ? `provider=${d.provider}` : '', via]

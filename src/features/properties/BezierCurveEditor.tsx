@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import {
   BEZIER_PRESETS, bezierToCss, cubicBezierEase, DEFAULT_BEZIER,
   normalizeBezier, sampleBezier, type BezierHandles,
@@ -9,6 +11,8 @@ interface BezierCurveEditorProps {
   value?: BezierHandles | null;
   /** 拖拽/选预设后回调（实时，调用方自行防抖写历史） */
   onChange: (handles: BezierHandles) => void;
+  /** WP-3.3：拖拽结束（pointerup）提交回调，用于触发单次撤销快照 */
+  onCommit?: (handles: BezierHandles) => void;
   /** 快速预设按钮 */
   onPreset?: (handles: BezierHandles) => void;
   /** 当前关键帧所属区段名（展示用，如 "0.25s → 0.60s"） */
@@ -20,21 +24,23 @@ const SIZE = 132;
 const PAD = 14;
 
 /**
- * 关键帧缓动曲线编辑器（O-曲线编辑）。
+ * 关键帧缓动曲线编辑器（O-曲线编辑 + WP-3.3 pointerup 提交撤销点）。
  *
- * 拖两个控制点调整 `cubic-bezier(x1,y1,x2,y2)`；曲线与预览用**同一个求解器**
+ * 拖两个控制点调整 `cubic-bezier(x1,y1,x2,y2)`；曲线与预览用同一个求解器
  * （`cubicBezierEase`），所以这里看到的形状就是动画真正走的形状。
  * x 方向夹在 [0,1]（时间必须单调），y 方向允许越出 0-1（过冲/回弹）。
  */
 export function BezierCurveEditor({
-  value, onChange, onPreset, segmentLabel, size = SIZE,
+  value, onChange, onCommit, onPreset, segmentLabel, size = SIZE,
 }: BezierCurveEditorProps) {
+  useTranslation();
   const handles = normalizeBezier(value) ?? DEFAULT_BEZIER;
   const svgRef = useRef<SVGSVGElement>(null);
+  const latestRef = useRef<BezierHandles>(handles);
+  latestRef.current = handles;
   const [dragging, setDragging] = useState<'p1' | 'p2' | null>(null);
 
   const toSvg = useCallback((x: number, y: number): [number, number] => {
-    // 纵向留出过冲空间：y 的 [-0.4, 1.4] 映射到画布高度
     const inner = size - PAD * 2;
     const yMin = -0.4;
     const yMax = 1.4;
@@ -73,6 +79,7 @@ export function BezierCurveEditor({
     );
     const next: BezierHandles = { ...handles };
     if (which === 'p1') { next.x1 = x; next.y1 = y; } else { next.x2 = x; next.y2 = y; }
+    latestRef.current = next;
     onChange(next);
   }, [fromSvg, handles, onChange, size]);
 
@@ -82,7 +89,7 @@ export function BezierCurveEditor({
     <div className="space-y-1.5" data-testid="bezier-editor">
       <div className="flex items-center justify-between">
         <span className="text-caption text-on-surface-variant">
-          缓动曲线{segmentLabel ? ` · ${segmentLabel}` : ''}
+          {i18nT('feat_properties.k_66b85680')}{segmentLabel ? ` · ${segmentLabel}` : ''}
         </span>
         <span className="text-caption font-mono text-on-surface-variant/70">
           {bezierToCss(handles)}
@@ -98,11 +105,19 @@ export function BezierCurveEditor({
         data-testid="bezier-canvas"
         onPointerMove={(e) => { if (dragging) handlePointer(dragging)(e); }}
         onPointerUp={(e) => {
-          if (dragging) { e.currentTarget.releasePointerCapture?.(e.pointerId); setDragging(null); }
+          if (dragging) {
+            e.currentTarget.releasePointerCapture?.(e.pointerId);
+            setDragging(null);
+            onCommit?.(latestRef.current);
+          }
         }}
-        onPointerLeave={() => setDragging(null)}
+        onPointerLeave={() => {
+          if (dragging) {
+            setDragging(null);
+            onCommit?.(latestRef.current);
+          }
+        }}
       >
-        {/* 单位框与 0.5 参考线 */}
         <rect x={PAD} y={PAD} width={size - PAD * 2} height={size - PAD * 2}
               fill="none" stroke="rgba(141,141,153,0.35)" strokeDasharray="3 3" />
         {[0.25, 0.5, 0.75].map((g) => {
@@ -114,15 +129,11 @@ export function BezierCurveEditor({
             </g>
           );
         })}
-        {/* 控制线 */}
         <line x1={p0x} y1={p0y} x2={p1x} y2={p1y} stroke="#4F8CFF" strokeWidth="1" opacity="0.6" />
         <line x1={p3x} y1={p3y} x2={p2x} y2={p2y} stroke="#4F8CFF" strokeWidth="1" opacity="0.6" />
-        {/* 曲线本体 */}
         <path d={curve} fill="none" stroke="#4F8CFF" strokeWidth="2" />
-        {/* 端点 */}
         <circle cx={p0x} cy={p0y} r="3" fill="#8D8D99" />
         <circle cx={p3x} cy={p3y} r="3" fill="#8D8D99" />
-        {/* 控制点（可拖） */}
         <circle
           cx={p1x} cy={p1y} r="6" fill="#4F8CFF" stroke="#0E101A" strokeWidth="1.5"
           className="cursor-grab"
@@ -158,7 +169,7 @@ export function BezierCurveEditor({
         ))}
       </div>
       <p className="text-caption text-on-surface-variant/60">
-        中点进度 {Math.round(midEase * 100)}%（线性为 50%）；纵向可拖出 0-1 区间做过冲
+        {i18nT('feat_properties.k_2fe569d6')} {Math.round(midEase * 100)}{i18nT('feat_properties.k_310c20d9')}
       </p>
     </div>
   );

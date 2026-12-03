@@ -6,52 +6,53 @@
  */
 
 import type { Strategy } from '@/types/supervisor';
+import { t as i18nT } from '@/i18n';
 
 export const STAGE_CN: Record<string, string> = {
-  structure: '脚本结构',
-  material: '素材选材',
-  edit: '剪辑',
-  animation: '动画',
-  audio: '配音与音频',
-  quality: '质检',
-  postprocess: '成片后处理',
+  get structure() { return i18nT('feat_supervisor.k_c9a4640d'); },
+  get material() { return i18nT('feat_supervisor.k_9bb1ec0e'); },
+  get edit() { return i18nT('feat_agent.k_801f1d23'); },
+  get animation() { return i18nT('export.k_135f634f'); },
+  get audio() { return i18nT('feat_supervisor.k_7f10af4c'); },
+  get quality() { return i18nT('feat_agent.k_ba360761'); },
+  get postprocess() { return i18nT('feat_supervisor.k_2116ab48'); },
 };
 
 export function stageLabel(stage: string): string {
-  return STAGE_CN[stage] ?? (stage || '未知环节');
+  return STAGE_CN[stage] ?? (stage || i18nT('feat_supervisor.k_e3a8fac9'));
 }
 
 export const STRATEGY_CN: Record<string, string> = {
-  S1_same: '同参数再试一次',
-  S2_model: '换个模型再试',
-  S3_upstream: '回到上游重做',
-  S4_accept_degraded: '接受当前版本',
-  S5_new_path: '换一种做法',
-  S6_abort: '停止并转人工',
+  get S1_same() { return i18nT('feat_supervisor.k_0b7870ec'); },
+  get S2_model() { return i18nT('feat_supervisor.k_f5bb20e0'); },
+  get S3_upstream() { return i18nT('feat_supervisor.k_ea152f9d'); },
+  get S4_accept_degraded() { return i18nT('feat_supervisor.k_d8bdd4b5'); },
+  get S5_new_path() { return i18nT('feat_supervisor.k_5d068c15'); },
+  get S6_abort() { return i18nT('feat_supervisor.k_d7c752bd'); },
   /** 人工改派单（用户手填工单，不是调度器选的策略） */
-  manual: '人工改派',
+  get manual() { return i18nT('feat_supervisor.k_28b98918'); },
 };
 
 export function strategyLabel(strategy: Strategy | string): string {
-  return STRATEGY_CN[strategy] ?? String(strategy || '未知策略');
+  return STRATEGY_CN[strategy] ?? String(strategy || i18nT('feat_supervisor.k_ddd110f4'));
 }
 
 export const RISK_CN: Record<string, string> = {
-  low: '低',
-  med: '中',
-  high: '高',
-  critical: '极高',
+  get low() { return i18nT('persona.k_b9ee259b'); },
+  get med() { return i18nT('persona.k_0869071c'); },
+  get high() { return i18nT('persona.k_b096b3f5'); },
+  get critical() { return i18nT('persona.k_c34687da'); },
 };
 
 export function riskLabel(level: string): string {
-  return RISK_CN[level] ?? String(level || '未知');
+  return RISK_CN[level] ?? String(level || i18nT('common.unknown'));
 }
 
 export const DECISION_CN: Record<string, string> = {
-  pass: '通过',
-  fail: '失败',
-  cancelled: '已取消',
-  skipped: '已跳过',
+  get pass() { return i18nT('feat_supervisor.k_dcc42332'); },
+  get fail() { return i18nT('export.k_3e3c8068'); },
+  get cancelled() { return i18nT('export.k_a5ffdc95'); },
+  get skipped() { return i18nT('feat_supervisor.k_9f38afd4'); },
 };
 
 export function decisionLabel(decision: string): string {

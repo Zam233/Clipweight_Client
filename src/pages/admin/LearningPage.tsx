@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ConsoleShell, ConsoleHeading, StatusPill } from './ConsoleShell';
 import { learningApi } from '@/services/api';
 import type { DatasetInfo, LearningStatus, TrainingJob } from '@/services/api/learning';
@@ -17,6 +19,7 @@ const TERMINAL_STATUSES: Array<TrainingJob['status']> = ['completed', 'failed', 
  * jobs, and inspect finished models.
  */
 export function LearningPage() {
+  useTranslation();
   const [status, setStatus] = useState<LearningStatus | null>(null);
   const [datasets, setDatasets] = useState<DatasetInfo[]>([]);
   const [jobs, setJobs] = useState<TrainingJob[]>([]);
@@ -45,7 +48,7 @@ export function LearningPage() {
       const list = await learningApi.listDatasets();
       setDatasets(Array.isArray(list) ? list : []);
     } catch {
-      setNotice('数据集加载失败：后端不可达');
+      setNotice(i18nT('admin_learning.k_9408fb5b'));
     }
   };
 
@@ -54,7 +57,7 @@ export function LearningPage() {
       const list = await learningApi.listJobs();
       setJobs(Array.isArray(list) ? list : []);
     } catch {
-      setNotice('训练任务加载失败：后端不可达');
+      setNotice(i18nT('admin_learning.k_def32973'));
     }
   };
 
@@ -63,7 +66,7 @@ export function LearningPage() {
       const list = await learningApi.listModels();
       setModels(Array.isArray(list) ? list : []);
     } catch {
-      setNotice('模型列表加载失败：后端不可达');
+      setNotice(i18nT('admin_learning.k_d80afbab'));
     }
   };
 
@@ -109,18 +112,18 @@ export function LearningPage() {
       setNotice('');
       await reloadDatasets();
     } catch {
-      setNotice('创建数据集失败：后端不可达');
+      setNotice(i18nT('admin_learning.k_16f3d1a8'));
     }
   };
 
   const deleteDataset = async (id: string) => {
-    if (!window.confirm('确认删除该数据集？删除后无法找回。')) return; // P2-28
+    if (!window.confirm(i18nT('admin_learning.k_8378572b'))) return; // P2-28
     setBusyId(`ds_${id}`);
     try {
       await learningApi.deleteDataset(id);
       setDatasets((ds) => ds.filter((d) => d.dataset_id !== id));
     } catch {
-      setNotice('删除数据集失败：后端不可达');
+      setNotice(i18nT('admin_learning.k_998bf571'));
     }
     setBusyId(null);
   };
@@ -138,7 +141,7 @@ export function LearningPage() {
       setNotice('');
       await reloadJobs();
     } catch {
-      setNotice('创建训练任务失败：后端不可达');
+      setNotice(i18nT('admin_learning.k_619d9689'));
     }
   };
 
@@ -148,7 +151,7 @@ export function LearningPage() {
       await learningApi.startJob(id);
       await reloadJobs();
     } catch {
-      setNotice('启动任务失败：后端不可达');
+      setNotice(i18nT('admin_learning.k_aef18fcc'));
     }
     setBusyId(null);
   };
@@ -159,19 +162,19 @@ export function LearningPage() {
       await learningApi.cancelJob(id);
       await reloadJobs();
     } catch {
-      setNotice('取消任务失败：后端不可达');
+      setNotice(i18nT('admin_learning.k_2e65c3c2'));
     }
     setBusyId(null);
   };
 
   const deleteJob = async (id: string) => {
-    if (!window.confirm('确认删除该学习任务？')) return; // P2-28
+    if (!window.confirm(i18nT('admin_learning.k_50a7f40b'))) return; // P2-28
     setBusyId(`del_${id}`);
     try {
       await learningApi.deleteJob(id);
       setJobs((js) => js.filter((j) => j.job_id !== id));
     } catch {
-      setNotice('删除任务失败：后端不可达');
+      setNotice(i18nT('admin_learning.k_7baf3790'));
     }
     setBusyId(null);
   };
@@ -180,8 +183,8 @@ export function LearningPage() {
 
   return (
     <ConsoleShell>
-      <ConsoleHeading kicker="Training / Learning" title="学习训练"
-        desc="LoRA 微调管线控制台：数据集管理、训练任务队列与已训练模型检视。训练在后端 GPU 上异步执行。" />
+      <ConsoleHeading kicker="Training / Learning" title={i18nT('nav.consoleLearning')}
+        desc={i18nT('admin_learning.k_cff76272')} />
 
       {notice && (
         <div className="flex items-center gap-2 bg-error/10 border border-error/30 rounded-cw-sm px-3.5 py-2 mb-4 max-w-[960px]">
@@ -200,35 +203,31 @@ export function LearningPage() {
             </span>
             {trainingActive && (
               <span className="font-mono text-caption text-track-audio animate-pulse flex items-center gap-1">
-                <Gauge className="w-3 h-3" /> 训练进行中…
-              </span>
+                <Gauge className="w-3 h-3" /> {i18nT('admin_learning.k_56511796')} </span>
             )}
           </>
         )}
         <Button size="sm" variant="outline" onClick={refreshAll} className="ml-auto">
-          <RefreshCw className="w-3.5 h-3.5" /> 刷新
-        </Button>
+          <RefreshCw className="w-3.5 h-3.5" /> {i18nT('common.refresh')} </Button>
       </div>
 
       {/* datasets */}
       <section className="mb-9 max-w-[960px]">
         <h3 className="flex items-center gap-2 text-title-sm font-semibold text-on-surface mb-4">
-          <Database className="w-4 h-4 text-primary" /> 训练数据集
-          <span className="font-mono text-caption text-on-surface-variant font-normal">{datasets.length}</span>
+          <Database className="w-4 h-4 text-primary" /> {i18nT('admin_learning.k_1faf6b87')} <span className="font-mono text-caption text-on-surface-variant font-normal">{datasets.length}</span>
         </h3>
 
         <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-4 mb-4">
           <p className="flex items-center gap-2 text-label font-medium text-on-surface-variant uppercase tracking-wide mb-3">
-            <Plus className="w-3.5 h-3.5" /> 新建数据集
-          </p>
+            <Plus className="w-3.5 h-3.5" /> {i18nT('admin_learning.k_e78bd5fa')} </p>
           <div className="flex flex-wrap gap-2">
             <input value={newDsName} onChange={(e) => setNewDsName(e.target.value)}
-              placeholder="数据集名称"
+              placeholder={i18nT('admin_learning.k_5aa625bf')}
               className="flex-1 min-w-[160px] bg-surface rounded-cw-sm px-3 py-2 text-body-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/40" />
             <input value={newDsDesc} onChange={(e) => setNewDsDesc(e.target.value)}
-              placeholder="描述（可选）"
+              placeholder={i18nT('admin_learning.k_552d7f37')}
               className="flex-1 min-w-[160px] bg-surface rounded-cw-sm px-3 py-2 text-body-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/40" />
-            <Button size="sm" onClick={createDataset} disabled={!newDsName.trim()}>创建</Button>
+            <Button size="sm" onClick={createDataset} disabled={!newDsName.trim()}>{i18nT('admin_learning.k_fcbd0932')}</Button>
           </div>
         </div>
 
@@ -239,7 +238,7 @@ export function LearningPage() {
         ) : datasets.length === 0 ? (
           <div className="bg-surface-container border border-dashed border-outline-variant/40 rounded-cw-md p-8 text-center">
             <Database className="w-7 h-7 text-on-surface-variant/40 mx-auto mb-2" />
-            <p className="text-body-sm text-on-surface-variant">暂无数据集</p>
+            <p className="text-body-sm text-on-surface-variant">{i18nT('admin_learning.k_c46e035d')}</p>
           </div>
         ) : (
           datasets.map((d) => (
@@ -253,11 +252,11 @@ export function LearningPage() {
                 <p className="text-body-sm font-semibold text-on-surface truncate">{d.name}</p>
                 <p className="font-mono text-caption text-on-surface-variant mt-0.5 truncate">
                   {d.dataset_id}
-                  {d.sample_count > 0 && ` · ${d.sample_count} 样本`}
+                  {d.sample_count > 0 && i18nT('admin_learning.k_5d0afdcb', { v0: d.sample_count })}
                   {d.total_duration_sec > 0 && ` · ${d.total_duration_sec.toFixed(1)}s`}
                 </p>
               </div>
-              <button onClick={() => deleteDataset(d.dataset_id)} disabled={busyId === `ds_${d.dataset_id}`} title="删除数据集"
+              <button onClick={() => deleteDataset(d.dataset_id)} disabled={busyId === `ds_${d.dataset_id}`} title={i18nT('admin_learning.k_87510d58')}
                 className="p-2 rounded-cw-xs text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors cursor-pointer disabled:opacity-50">
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -269,32 +268,30 @@ export function LearningPage() {
       {/* training jobs */}
       <section className="mb-9 max-w-[960px]">
         <h3 className="flex items-center gap-2 text-title-sm font-semibold text-on-surface mb-4">
-          <GraduationCap className="w-4 h-4 text-primary" /> 训练任务
-          <span className="font-mono text-caption text-on-surface-variant font-normal">{jobs.length}</span>
+          <GraduationCap className="w-4 h-4 text-primary" /> {i18nT('admin_learning.k_d5decf6e')} <span className="font-mono text-caption text-on-surface-variant font-normal">{jobs.length}</span>
         </h3>
 
         <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-4 mb-4">
           <p className="flex items-center gap-2 text-label font-medium text-on-surface-variant uppercase tracking-wide mb-3">
-            <Plus className="w-3.5 h-3.5" /> 新建训练任务
-          </p>
+            <Plus className="w-3.5 h-3.5" /> {i18nT('admin_learning.k_4569029c')} </p>
           <div className="flex flex-wrap gap-2 mb-3">
             <input value={newJobName} onChange={(e) => setNewJobName(e.target.value)}
-              placeholder="任务名称"
+              placeholder={i18nT('admin_learning.k_2e304698')}
               className="flex-1 min-w-[140px] bg-surface rounded-cw-sm px-3 py-2 text-body-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/40" />
             <select value={newJobDataset} onChange={(e) => setNewJobDataset(e.target.value)}
               className="flex-1 min-w-[140px] bg-surface rounded-cw-sm px-3 py-2 text-body-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary">
-              <option value="">选择数据集…</option>
+              <option value="">{i18nT('admin_learning.k_530a1414')}</option>
               {datasets.map((d) => (
                 <option key={d.dataset_id} value={d.dataset_id}>{d.name}</option>
               ))}
             </select>
             <input value={newJobBaseModel} onChange={(e) => setNewJobBaseModel(e.target.value)}
-              placeholder="基座模型"
+              placeholder={i18nT('admin_learning.k_b4e8ce22')}
               className="flex-1 min-w-[140px] bg-surface rounded-cw-sm px-3 py-2 text-body-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/40" />
             <input value={newJobEpochs} onChange={(e) => setNewJobEpochs(e.target.value)}
               placeholder="Epochs"
               className="w-20 bg-surface rounded-cw-sm px-3 py-2 text-body-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/40" />
-            <Button size="sm" onClick={createJob} disabled={!newJobName.trim() || !newJobDataset}>创建</Button>
+            <Button size="sm" onClick={createJob} disabled={!newJobName.trim() || !newJobDataset}>{i18nT('admin_learning.k_fcbd0932')}</Button>
           </div>
         </div>
 
@@ -305,7 +302,7 @@ export function LearningPage() {
         ) : jobs.length === 0 ? (
           <div className="bg-surface-container border border-dashed border-outline-variant/40 rounded-cw-md p-8 text-center">
             <GraduationCap className="w-7 h-7 text-on-surface-variant/40 mx-auto mb-2" />
-            <p className="text-body-sm text-on-surface-variant">暂无训练任务</p>
+            <p className="text-body-sm text-on-surface-variant">{i18nT('admin_learning.k_44cf01ac')}</p>
           </div>
         ) : (
           jobs.map((j) => (
@@ -323,7 +320,7 @@ export function LearningPage() {
                     <Badge variant={jobStatusVariant(j.status)}>{jobStatusLabel(j.status)}</Badge>
                   </p>
                   <p className="font-mono text-caption text-on-surface-variant mt-0.5 truncate">
-                    {j.job_id} · {j.base_model || '无基座模型'}
+                    {j.job_id} · {j.base_model || i18nT('admin_learning.k_06ea4405')}
                     {j.total_epochs > 0 && ` · Epoch ${j.current_epoch}/${j.total_epochs}`}
                   </p>
                   {j.error && (
@@ -333,14 +330,14 @@ export function LearningPage() {
                 <div className="flex items-center gap-1.5 shrink-0">
                   {TERMINAL_STATUSES.includes(j.status) ? (
                     <Button size="sm" variant="outline" onClick={() => startJob(j.job_id)} disabled={busyId === `start_${j.job_id}`}>
-                      <Play className="w-3.5 h-3.5" /> {busyId === `start_${j.job_id}` ? '启动中' : '启动'}
+                      <Play className="w-3.5 h-3.5" /> {busyId === `start_${j.job_id}` ? i18nT('admin_learning.k_7e0798ca') : i18nT('admin_learning.k_ebd26da4')}
                     </Button>
                   ) : (
                     <Button size="sm" variant="outline" onClick={() => cancelJob(j.job_id)} disabled={busyId === `cancel_${j.job_id}`}>
-                      <Square className="w-3.5 h-3.5" /> {busyId === `cancel_${j.job_id}` ? '取消中' : '取消'}
+                      <Square className="w-3.5 h-3.5" /> {busyId === `cancel_${j.job_id}` ? i18nT('admin_learning.k_733d8ca1') : i18nT('common.cancel')}
                     </Button>
                   )}
-                  <button onClick={() => deleteJob(j.job_id)} disabled={busyId === `del_${j.job_id}`} title="删除记录"
+                  <button onClick={() => deleteJob(j.job_id)} disabled={busyId === `del_${j.job_id}`} title={i18nT('admin_learning.k_8f22c990')}
                     className="p-2 rounded-cw-xs text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors cursor-pointer disabled:opacity-50">
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -362,8 +359,7 @@ export function LearningPage() {
       {/* trained models */}
       <section className="max-w-[960px]">
         <h3 className="flex items-center gap-2 text-title-sm font-semibold text-on-surface mb-4">
-          <Boxes className="w-4 h-4 text-primary" /> 已训练模型
-          <span className="font-mono text-caption text-on-surface-variant font-normal">{models.length}</span>
+          <Boxes className="w-4 h-4 text-primary" /> {i18nT('admin_learning.k_8f4a9b59')} <span className="font-mono text-caption text-on-surface-variant font-normal">{models.length}</span>
         </h3>
         {modelsLoading ? (
           Array.from({ length: 2 }).map((_, i) => (
@@ -372,7 +368,7 @@ export function LearningPage() {
         ) : models.length === 0 ? (
           <div className="bg-surface-container border border-dashed border-outline-variant/40 rounded-cw-md p-8 text-center">
             <Boxes className="w-7 h-7 text-on-surface-variant/40 mx-auto mb-2" />
-            <p className="text-body-sm text-on-surface-variant">暂无已训练模型</p>
+            <p className="text-body-sm text-on-surface-variant">{i18nT('admin_learning.k_15e3dede')}</p>
           </div>
         ) : (
           models.map((m, i) => {
@@ -408,13 +404,13 @@ function isProgressing(s: TrainingJob['status']): boolean {
 
 function jobStatusLabel(s: TrainingJob['status']): string {
   return ({
-    pending: '排队中',
-    preparing: '准备中',
-    training: '训练中',
-    evaluating: '评估中',
-    completed: '已完成',
-    failed: '失败',
-    cancelled: '已取消',
+    pending: i18nT('admin_learning.k_4dcbbcfa'),
+    preparing: i18nT('admin_learning.k_4f1f8aa3'),
+    training: i18nT('admin_learning.k_ecbec284'),
+    evaluating: i18nT('admin_learning.k_76d68421'),
+    completed: i18nT('admin_learning.k_e99b48a2'),
+    failed: i18nT('export.k_3e3c8068'),
+    cancelled: i18nT('export.k_a5ffdc95'),
   } as Record<TrainingJob['status'], string>)[s] ?? s;
 }
 

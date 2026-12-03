@@ -1,12 +1,11 @@
 /**
- * 任务事件订阅（路线 C / C4）。
+ * 任务事件订阅（路线 C / C4 / WP-1.2 / WP-1.4）。
  *
- * 复用 `connectSseStream`（一次性 token + 退避重连），但**换了一条流**：
- * `/api/task/{id}/events/stream`。事件形状与管线 trace 不同——是 typed TaskEvent，
- * 所以这里不做"detail→data"的搬运，直接进 taskStore。
- *
- * 纪律：一条任务只订阅一条流。C3 的双轨期如果 off 模式还在用 trace 流，
- * 由页面决定挂哪个 hook，绝不同时挂两条（否则事件重复、成本翻倍）。
+ * WP-1.4 升级：
+ * - S5：收到 `task_end` 后触发保序 `refreshAfterTaskEnd(taskId)` 补水 `usage/closeout/escrow`；
+ * - S6：`_terminal()` 跳过 `resume` 前已见过的旧 `task_end` seq，使恢复运行后立即重连；
+ * - S7：全部 SSE 回调严格校验 `activeTaskId === taskId`，防止后台子 Agent Tab 覆写主任务连接态；
+ * - S10：建连前保持 `'loading'`，待 `onOpen` 或首帧确认再转 `'live'`。
  */
 
 import { useEffect } from 'react';
@@ -22,8 +21,6 @@ export function toTaskEvent(raw: unknown): TaskEvent | null {
   if (!raw || typeof raw !== 'object') return null;
   const ev = raw as Partial<TaskEvent>;
   if (typeof ev.seq !== 'number' || typeof ev.type !== 'string') return null;
-  // B12/N6：causation_id 是「结果事件指回调用事件」的唯一可靠线索（`seq:<n>`）。
-  // 旧实现靠工具名配对，同名工具并发时会串台。
   const causation = typeof ev.causation_id === 'string' ? ev.causation_id : '';
   return {
     seq: ev.seq,
@@ -38,90 +35,122 @@ export function toTaskEvent(raw: unknown): TaskEvent | null {
   };
 }
 
-/**
- * 同一 taskId 的共享流。**引用计数与连接必须放在同一条记录里**：
- * 旧实现只计 refs，首个订阅者卸载时无条件 close——即使还有别的组件在看，
- * 剩余那些就永久失联了。
- */
 interface TaskSub {
   refs: number;
   handle: SseStreamHandle | null;
   closed: boolean;
+  reconnectTick: number;
 }
 
 const _taskSubs = new Map<string, TaskSub>();
 
 function _terminal(): boolean {
   const st = useTaskStore.getState();
-  if (st.task && ['done', 'failed', 'cancelled', 'unknown_terminal'].includes(st.task.status)) {
+  if (st.task && ['done', 'failed', 'cancelled', 'capped', 'unknown_terminal'].includes(st.task.status)) {
     return true;
   }
-  return st.events[st.events.length - 1]?.type === 'task_end';
+  const lastEv = st.events[st.events.length - 1];
+  // S6：resume 后忽略旧 task_end，仅对 seq > ignoreEndUpToSeq 的新 task_end 视作终态
+  return Boolean(lastEv && lastEv.type === 'task_end' && lastEv.seq > st.ignoreEndUpToSeq);
 }
 
 export function useTaskEvents(taskId: string | null, enabled = true): void {
   const applyEvent = useTaskStore((s) => s.applyEvent);
   const hydrateEvents = useTaskStore((s) => s.hydrateEvents);
+  const setStreamLink = useTaskStore((s) => s.setStreamLink);
+  const refreshAfterTaskEnd = useTaskStore((s) => s.refreshAfterTaskEnd);
+  const reconnectTick = useTaskStore((s) => s.streamReconnectTick);
 
   useEffect(() => {
     if (!taskId || !enabled) return;
     let entry = _taskSubs.get(taskId);
+    const isManualReconnect = Boolean(entry && entry.reconnectTick !== reconnectTick);
     if (!entry) {
-      entry = { refs: 0, handle: null, closed: false };
+      entry = { refs: 0, handle: null, closed: false, reconnectTick };
       _taskSubs.set(taskId, entry);
     }
     entry.refs += 1;
+    const sub = entry;
+
+    const isActive = () => useTaskStore.getState().activeTaskId === taskId;
 
     const close = () => {
-      entry!.closed = true;
-      entry!.handle?.close();
-      entry!.handle = null;
+      sub.closed = true;
+      sub.handle?.close();
+      sub.handle = null;
     };
 
-    /**
-     * 顺序很重要（PRD §7.2）：
-     * 1. **先** REST 水合（把刷新/断线期间漏掉的历史补齐）；
-     * 2. **再** 订 SSE（从 `lastSeq` 继续，不重放整段历史）；
-     * 3. SSE 断开时用 store 的 `lastSeq` 再补一段，然后重连。
-     */
     const start = async () => {
-      if (entry!.refs <= 0 || entry!.closed) return;
+      sub.closed = false;
+      sub.reconnectTick = reconnectTick;
+      sub.handle?.close();
+      sub.handle = null;
+      if (sub.refs <= 0) return;
+
+      const curActive = useTaskStore.getState().activeTaskId;
+      if (curActive && curActive !== taskId) return;
+
+      if (isActive() || !curActive) {
+        setStreamLink('loading', { retryCount: 0, error: '' });
+      }
       await hydrateEvents(taskId, { sinceSeq: 0, limit: 2000 });
-      if (entry!.closed || entry!.refs <= 0) return;
-      if (useTaskStore.getState().activeTaskId !== taskId) return;
-      // 终态任务不再建立实时流：后端发完 task_end 就 EOF，前端若仍重连会形成
-      // “回放 → EOF → 重连”的死循环（实测无限请求）。
+      if (sub.closed || sub.refs <= 0) return;
+      if (!isActive()) return;
       if (_terminal()) {
+        setStreamLink('ended', { retryCount: 0, error: '' });
         close();
         return;
       }
-      const since = useTaskStore.getState().lastSeq;
-      entry!.handle = connectSseStream({
-        url: taskApi.eventsStreamUrl(taskId, since),
+      // S10：建连前保持 'loading'，待 onOpen 或首条有效事件再置 'live'
+      sub.handle = connectSseStream({
+        url: () => taskApi.eventsStreamUrl(taskId, useTaskStore.getState().lastSeq),
+        onOpen: () => {
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
+          setStreamLink('live', { retryCount: 0, error: '' });
+        },
         onMessage: (raw) => {
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
           const event = toTaskEvent(raw);
           if (!event) return;
           applyEvent(event, taskId);
-          if (event.type === 'task_end') close();
+          if (event.type === 'task_end') {
+            setStreamLink('ended', { retryCount: 0, error: '' });
+            close();
+            // S5：补水任务终态的 usage / closeout / escrow / blocker_code
+            void refreshAfterTaskEnd(taskId);
+          } else if (useTaskStore.getState().streamLink !== 'live') {
+            setStreamLink('live', { retryCount: 0, error: '' });
+          }
         },
-        // 每次重连**前**补一段：EventSource 重连只会从"新消息"开始发，
-        // 断开那段时间的事件必须靠 REST 补回来（PRD §7.2）。
-        onRetry: () => {
-          if (entry!.closed) return;
+        onRetry: (attempt) => {
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
+          setStreamLink('retry', { retryCount: attempt });
           const last = useTaskStore.getState().lastSeq;
           void hydrateEvents(taskId, { sinceSeq: last, limit: 2000 });
+        },
+        onStall: () => {
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
+          setStreamLink('stalled');
+        },
+        onAuthError: () => {
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
+          setStreamLink('down', { error: 'HTTP 401' });
+        },
+        onGiveUp: () => {
+          if (sub.closed || sub.refs <= 0 || !isActive()) return;
+          setStreamLink('down');
         },
       });
     };
 
-    if (entry.refs === 1) void start();
+    if (sub.refs === 1 || isManualReconnect) void start();
 
     return () => {
-      entry!.refs -= 1;
-      if (entry!.refs <= 0) {
+      sub.refs -= 1;
+      if (sub.refs <= 0) {
         close();
-        _taskSubs.delete(taskId);
+        if (_taskSubs.get(taskId) === sub) _taskSubs.delete(taskId);
       }
     };
-  }, [taskId, enabled, applyEvent, hydrateEvents]);
+  }, [taskId, enabled, applyEvent, hydrateEvents, setStreamLink, refreshAfterTaskEnd, reconnectTick]);
 }

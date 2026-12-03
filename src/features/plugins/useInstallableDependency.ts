@@ -14,6 +14,7 @@
  * **不认识任何具体依赖**（chrome / ffmpeg / 模型权重都一样能跑）。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t as i18nT } from '@/i18n';
 
 import { asRecord, pickPath, probeEndpoint, triggerEndpoint } from './overlayActions';
 import { authorizePluginCall } from './pluginApiGuard';
@@ -21,13 +22,6 @@ import type { SlotContribution } from './slots';
 
 export interface InstallableDependencyPayload {
   kind: 'installable-dependency';
-  /**
-   * 一次性提示（用户 2026-10-29：「不要任何界面都弹，启动一次后端只弹一次」）。
-   * - `scope: 'backend-boot'`：以 probe 响应里的 `bootIdField` 为去重键，
-   *   同一后端进程只自动弹一次（localStorage 记已提示），刷新页面不重弹，
-   *   后端重启后 boot_id 变化才重新提示一次；
-   * - 不声明 = 每次挂载都按缺失状态决定（插件自己负责收敛频率）。
-   */
   once?: { scope?: 'backend-boot'; bootIdField?: string };
   probe: {
     endpoint: string;
@@ -117,7 +111,6 @@ function readOnce(contributionId: string, bootId: string): boolean {
 function markOnce(contributionId: string, bootId: string): void {
   if (!bootId) return;
   try {
-    // 顺手清掉更早启动的键，避免 localStorage 无限增长
     const prefix = `cw:overlay-shown:${contributionId}:`;
     for (let i = localStorage.length - 1; i >= 0; i -= 1) {
       const key = localStorage.key(i);
@@ -161,7 +154,6 @@ export function useInstallableDependency(
   const [state, setState] = useState<DependencyState>(EMPTY);
   const [snoozed, setSnoozed] = useState<boolean>(() => readSnooze(contribution.id));
   const [showSuccess, setShowSuccess] = useState(false);
-  // 一次性提示：本次后端启动是否已经自动提示过（跨刷新持久，后端重启才复位）
   const [bootId, setBootId] = useState('');
   const [onceBlocked, setOnceBlocked] = useState(false);
   const alive = useRef(true);
@@ -182,17 +174,27 @@ export function useInstallableDependency(
     };
   }, []);
 
+  // P17：拆出原始字符串/布尔依赖，防止新 payload 对象引用引发重复 probe 循环
+  const probeEndpointUrl = payload.probe.endpoint;
+  const probePath = payload.probe.path;
+  const probeInstalledField = payload.probe.installedField ?? 'installed';
+  const probeInstallingField = payload.probe.installingField ?? 'installing';
+  const probeVersionField = payload.probe.versionField ?? 'version';
+  const probeResultField = payload.probe.resultField ?? 'last_result';
+  const hasOnce = Boolean(payload.once);
+  const onceBootIdField = payload.once?.bootIdField ?? 'boot_id';
+  const installEndpointUrl = payload.install.endpoint;
+  const installMethod = payload.install.method ?? 'POST';
+
   const refresh = useCallback(async () => {
     try {
-      const raw = await probeEndpoint(payload.probe.endpoint, contribution.owner ?? '', contribution.id);
+      const raw = await probeEndpoint(probeEndpointUrl, contribution.owner ?? '', contribution.id);
       if (!alive.current) return;
-      const node = asRecord(pickPath(raw, payload.probe.path));
-      const installed = Boolean(node[payload.probe.installedField ?? 'installed']);
-      const result = asRecord(node[payload.probe.resultField ?? 'last_result']);
-      // 一次性提示去重：boot_id 由 probe 响应顶层给出（声明式，不认具体依赖）
-      if (payload.once) {
-        const bootField = payload.once.bootIdField ?? 'boot_id';
-        const id = String(raw[bootField] ?? '');
+      const node = asRecord(pickPath(raw, probePath));
+      const installed = Boolean(node[probeInstalledField]);
+      const result = asRecord(node[probeResultField]);
+      if (hasOnce) {
+        const id = String(raw[onceBootIdField] ?? '');
         setBootId(id);
         setOnceBlocked(readOnce(contribution.id, id));
       }
@@ -201,8 +203,8 @@ export function useInstallableDependency(
         return {
           loaded: true,
           installed,
-          installing: Boolean(node[payload.probe.installingField ?? 'installing']),
-          version: String(node[payload.probe.versionField ?? 'version'] ?? ''),
+          installing: Boolean(node[probeInstallingField]),
+          version: String(node[probeVersionField] ?? ''),
           message: String(result.message ?? ''),
           failed: result.ok === false,
           cancelled: false,
@@ -211,10 +213,21 @@ export function useInstallableDependency(
       });
       if (installed) stopPolling();
     } catch {
-      // 端点不可达（后端未启动 / 老版本没有该能力）：静默，绝不弹框打断
       if (alive.current) setState((prev) => (prev.loaded ? prev : { ...EMPTY, loaded: true }));
     }
-  }, [contribution.id, contribution.owner, payload.once, payload.probe, stopPolling]);
+  }, [
+    contribution.id,
+    contribution.owner,
+    probeEndpointUrl,
+    probePath,
+    probeInstalledField,
+    probeInstallingField,
+    probeVersionField,
+    probeResultField,
+    hasOnce,
+    onceBootIdField,
+    stopPolling,
+  ]);
 
   useEffect(() => {
     void refresh();
@@ -223,13 +236,11 @@ export function useInstallableDependency(
   const visible =
     state.loaded && !state.installed && !snoozed && !onceBlocked;
 
-  // 一旦真的弹出，立刻记「本次后端启动已提示」——刷新/切页都不再自动弹
   useEffect(() => {
-    if (!visible || !payload.once || !bootId) return;
+    if (!visible || !hasOnce || !bootId) return;
     markOnce(contribution.id, bootId);
-  }, [visible, payload.once, bootId, contribution.id]);
+  }, [visible, hasOnce, bootId, contribution.id]);
 
-  // 安装中：轮询 + 计时
   useEffect(() => {
     if (!state.installing || state.installed) {
       stopPolling();
@@ -250,13 +261,12 @@ export function useInstallableDependency(
     setState((prev) => ({ ...prev, installing: true, failed: false, message: '', waitedSec: 0 }));
     try {
       const res = await triggerEndpoint(
-        payload.install.endpoint,
-        payload.install.method ?? 'POST',
+        installEndpointUrl,
+        installMethod,
         contribution.owner ?? '',
         contribution.id,
       );
       if (res.ok === false) {
-        // 用户取消不是失败：回到未安装状态即可，别显示“安装没成功”。
         if (res.cancelled === true) {
           setState((prev) => ({
             ...prev, installing: false, failed: false, cancelled: true, message: '',
@@ -268,7 +278,7 @@ export function useInstallableDependency(
           installing: false,
           failed: true,
           cancelled: false,
-          message: String(res.message ?? '安装未启动'),
+          message: String(res.message ?? i18nT('feat_plugins.k_62a76b64')),
         }));
         return;
       }
@@ -278,12 +288,12 @@ export function useInstallableDependency(
         ...prev,
         installing: false,
         failed: true,
-        message: e instanceof Error ? e.message : '安装请求失败',
+        message: e instanceof Error ? e.message : i18nT('feat_plugins.k_9ba47ba4'),
       }));
       return;
     }
     await refresh();
-  }, [contribution.id, contribution.owner, payload.install, refresh]);
+  }, [contribution.id, contribution.owner, installEndpointUrl, installMethod, refresh]);
 
   const snooze = useCallback(() => {
     try {

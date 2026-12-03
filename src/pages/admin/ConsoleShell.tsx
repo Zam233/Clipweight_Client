@@ -1,141 +1,33 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, useLocation } from '@tanstack/react-router';
-import { usePluginSlots } from '@/features/plugins/usePluginSlots';
-import { safePluginPath, usableContributions } from '@/features/plugins/slots';
-import { CONSOLE_NAV } from '@/features/settings/consoleNav';
-import { healthApi } from '@/services/api';
+import { useContext } from 'react';
 import { cn } from '@/lib/utils';
-import {
-  ArrowLeft, Activity, Puzzle, Sparkles, Type, Film, Captions,
-  Terminal, SlidersHorizontal, Wrench,
-} from 'lucide-react';
+import { InsideSettingsLayoutContext } from '@/layouts/SettingsLayout';
 
 /**
- * ConsoleShell — the shared "system control room" for all admin pages.
- * Left rail navigation, live backend status, and a monospace telemetry strip.
+ * ConsoleShell — 兼容适配层（M1）。
+ *
+ * 所有控制台子页现由路由级持久外壳 `SettingsLayout` 统一承载：
+ * - 在 `SettingsLayout` 内运行时直接透传 `children`（零重复顶栏、零重复侧栏、零重复健康轮询、切页不卸载）；
+ * - 独立单测直接 `render(<SomeAdminPage />)` 时提供轻量容器，保证既有测试 100% 兼容。
  */
 export function ConsoleShell({ children }: { children: React.ReactNode }) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [backend, setBackend] = useState<'checking' | 'online' | 'offline'>('checking');
-  const [uptime, setUptime] = useState(0);
-
-  useEffect(() => {
-    healthApi.check().then(() => setBackend('online')).catch(() => setBackend('offline'));
-    const t = setInterval(() => setUptime((u) => u + 1), 1000);
-    return () => clearInterval(t);
-  }, []);
-
-  // D-3a：插件贡献的管理导航项（nav.settings）追加在内核导航之后
-  // C4：与其他入口同一可见性集合——to 非法或 visibleWhen=false 不渲染。
-  const pluginNav = usableContributions(
-    usePluginSlots('nav.settings'),
-    {},
-    (c) => safePluginPath((c.payload as { to?: unknown } | undefined)?.to) !== null,
-  );
-
-  const PLUGIN_NAV_ICONS: Record<string, typeof Puzzle> = {
-    Activity, Wrench, SlidersHorizontal, Puzzle, Sparkles, Type, Film, Captions,
-  };
-
-  // 内核导航顺序来自 CONSOLE_NAV（设置页的入口列表用同一份，避免两边顺序漂移）
-  const NAV = [
-    ...CONSOLE_NAV.map((item) => ({ ...item })),
-    // 插件导航项：payload.to 为路径（D-3a 契约 {to,label,icon}）；
-    // icon 走白名单（slots.ts 校验），此处仅按名取已导入图标，未知则回退 Puzzle
-    ...pluginNav
-      .map((c) => ({
-        to: safePluginPath((c.payload as { to?: unknown } | undefined)?.to), // B9 白名单
-        label: c.title,
-        icon: PLUGIN_NAV_ICONS[c.icon ?? ''] ?? Puzzle,
-        code: 'PLUGIN',
-      }))
-      .filter((item): item is { to: string; label: string; icon: typeof Puzzle; code: string } => !!item.to),
-  ];
-
+  const insideSettings = useContext(InsideSettingsLayoutContext);
+  if (insideSettings) {
+    return <>{children}</>;
+  }
   return (
-    <div className="h-full flex flex-col bg-surface overflow-hidden relative">
-      {/* ambient console backdrop */}
-      <div className="absolute inset-0 pointer-events-none" aria-hidden>
-        <div className="absolute inset-0 opacity-[0.04]" style={{
-          backgroundImage: 'linear-gradient(to right, #8D8D99 1px, transparent 1px)',
-          backgroundSize: '48px 100%',
-        }} />
-        <div className="absolute -top-40 right-0 w-[500px] h-[400px] rounded-full opacity-[0.07]"
-          style={{ background: 'radial-gradient(circle, #4F6BED 0%, transparent 65%)' }} />
-      </div>
-
-      {/* console header */}
-      <header className="relative z-10 flex items-center gap-3 px-5 py-3 border-b border-outline-variant/30 bg-surface-dim/80 shrink-0">
-        <button onClick={() => navigate({ to: '/settings' })}
-          className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-        <span className="w-8 h-8 rounded-cw-sm bg-primary-container flex items-center justify-center">
-          <Terminal className="w-4 h-4 text-on-primary-container" />
-        </span>
-        <div className="leading-tight">
-          <h1 className="text-title-sm font-bold text-on-surface tracking-wide">系统控制台</h1>
-          <p className="font-mono text-caption text-on-surface-variant tracking-[0.2em]">CLIPWRIGHT · CONTROL ROOM</p>
-        </div>
-
-        {/* telemetry strip */}
-        <div className="ml-auto flex items-center gap-4 font-mono text-caption text-on-surface-variant">
-          <span className="hidden md:flex items-center gap-1.5">
-            <i className={cn('w-1.5 h-1.5 rounded-full',
-              backend === 'online' ? 'bg-track-audio animate-pulse' : backend === 'offline' ? 'bg-error' : 'bg-track-text animate-pulse')} />
-            {backend === 'online' ? 'ENGINE:OK' : backend === 'offline' ? 'ENGINE:OFFLINE' : 'ENGINE:…'}
-          </span>
-          <span className="hidden lg:inline">SESSION {formatUptime(uptime)}</span>
-          <span className="text-primary">v0.1.0</span>
-        </div>
-      </header>
-
-      <div className="relative z-10 flex flex-1 overflow-hidden">
-        {/* nav rail */}
-        <nav className="w-[190px] shrink-0 border-r border-outline-variant/25 py-3 px-2 overflow-y-auto">
-          {NAV.map(({ to, label, icon: Icon, code }) => {
-            const active = location.pathname === to;
-            return (
-              <button
-                key={to}
-                onClick={() => navigate({ to })}
-                className={cn(
-                  'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-cw-sm mb-0.5 text-left transition-all duration-short3 cursor-pointer group',
-                  active ? 'bg-primary/12 text-primary border border-primary/30'
-                    : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container border border-transparent',
-                )}
-              >
-                <Icon className={cn('w-4 h-4 shrink-0', active ? 'text-primary' : 'text-on-surface-variant group-hover:text-on-surface')} />
-                <span className="text-body-sm font-medium flex-1">{label}</span>
-                <span className={cn('font-mono text-caption', active ? 'text-primary/70' : 'text-on-surface-variant/40')}>{code}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* content */}
-        <main className="flex-1 overflow-y-auto p-6 min-w-0">
-          {children}
-        </main>
-      </div>
+    <div className="h-full flex flex-col bg-surface overflow-y-auto p-6">
+      <div className="max-w-5xl w-full mx-auto">{children}</div>
     </div>
   );
-}
-
-function formatUptime(s: number): string {
-  const m = Math.floor(s / 60);
-  const ss = s % 60;
-  return `${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
 }
 
 /** Shared console section header. */
 export function ConsoleHeading({ kicker, title, desc }: { kicker: string; title: string; desc?: string }) {
   return (
     <div className="mb-6">
-      <p className="font-mono text-label-sm tracking-[0.3em] text-primary uppercase mb-1">{kicker}</p>
-      <h2 className="text-headline font-bold text-on-surface">{title}</h2>
-      {desc && <p className="text-body text-on-surface-variant mt-1 max-w-[560px]">{desc}</p>}
+      <p className="font-mono text-label-sm tracking-[0.22em] text-primary uppercase mb-1">{kicker}</p>
+      <h2 className="text-headline font-bold text-on-surface tracking-tight">{title}</h2>
+      {desc && <p className="text-body-sm text-on-surface-variant mt-1 max-w-[600px] leading-relaxed">{desc}</p>}
     </div>
   );
 }

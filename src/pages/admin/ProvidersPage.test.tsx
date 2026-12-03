@@ -177,26 +177,25 @@ describe('ProvidersPage（模型提供商）', () => {
 
   it('删除模型调 deleteModel（PL-06：需用户确认，取消则不删）', async () => {
     mocks.deleteModel.mockResolvedValue({ models: [] });
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<ProvidersPage />);
     await screen.findByTestId('source-src_a');
     fireEvent.click(screen.getByTestId('source-src_a'));
     fireEvent.click(screen.getByLabelText('删除模型 deepseek-chat'));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('confirm-dialog-confirm'));
     await waitFor(() => expect(mocks.deleteModel).toHaveBeenCalledWith('src_a', 'deepseek-chat'));
-    expect(confirmSpy).toHaveBeenCalled();
-    confirmSpy.mockRestore();
   });
 
   it('PL-06：删除确认被取消时不发 DELETE', async () => {
     mocks.deleteModel.mockClear();
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<ProvidersPage />);
     await screen.findByTestId('source-src_a');
     fireEvent.click(screen.getByTestId('source-src_a'));
     fireEvent.click(screen.getByLabelText('删除模型 deepseek-chat'));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('confirm-dialog-cancel'));
     await new Promise((r) => setTimeout(r, 20));
     expect(mocks.deleteModel).not.toHaveBeenCalled();
-    confirmSpy.mockRestore();
   });
 
   it('自定义模型走 upsertModel', async () => {
@@ -384,5 +383,88 @@ describe('ProvidersPage 角色模型选择与源测试', () => {
     fireEvent.click(await screen.findByTestId('source-src_a'));
     expect(screen.getByText(/覆盖/)).toBeTruthy();
     expect(screen.getByText(/第一条为当前使用/)).toBeTruthy();
+  });
+});
+
+describe("WP-0.1 Provider P0 回归（B1/B2/B3）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockApi();
+  });
+
+  it("B1：模型重命名点击确认按钮提交修改后的新名称而非旧名称", async () => {
+    mocks.upsertModel.mockResolvedValue({ ...SOURCES[0], models: [{ id: "deepseek-chat", name: "新名字", enabled: true }] });
+    render(<ProvidersPage />);
+    fireEvent.click(await screen.findByTestId("source-src_a"));
+    fireEvent.click(screen.getByLabelText(/deepseek-chat/i, { selector: "button[aria-label*='编辑']" }));
+    const input = screen.getByTestId("rename-deepseek-chat") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "  新名字  " } });
+    fireEvent.click(screen.getByLabelText(/保存|确认/));
+    await waitFor(() => expect(mocks.upsertModel).toHaveBeenCalledWith(
+      "src_a",
+      expect.objectContaining({ id: "deepseek-chat", name: "新名字" }),
+    ));
+  });
+
+  it("B2：切换类型 Tab（LLM → 语音 TTS）自动初始化目标 Tab 的首个 provider", async () => {
+    render(<ProvidersPage />);
+    await screen.findByTestId("source-src_a");
+    fireEvent.click(screen.getByRole("button", { name: "语音 TTS" }));
+    const select = screen.getByTestId("f-provider") as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe("qwen-tts"));
+  });
+
+  it("B3：角色绑定切到含启用模型的源时，自动回退选中首个启用模型", async () => {
+    mocks.setRole.mockResolvedValue({});
+    render(<ProvidersPage />);
+    await screen.findByTestId("source-src_a");
+    fireEvent.change(screen.getByTestId("role-flash"), { target: { value: "src_a" } });
+    await waitFor(() => expect(mocks.setRole).toHaveBeenCalledWith("flash", "src_a", "deepseek-chat"));
+  });
+});
+
+describe('WP-2.1 Provider UX 焕新（脏态守卫 / 模型搜索 / B14 孤儿绑定告警）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockApi({ main: { source_id: 'src_a', model: 'deepseek-reasoner' } });
+  });
+
+  it('首屏默认选中当前 Tab 首个源；编辑未保存时切源弹出 ConfirmDialog 并提供保存并测试', async () => {
+    render(<ProvidersPage />);
+    await screen.findByTestId('source-src_a');
+    await waitFor(() => expect((screen.getByTestId('f-name') as HTMLInputElement).value).toBe('Deepseek'));
+
+    // 修改名称触发脏态
+    fireEvent.change(screen.getByTestId('f-name'), { target: { value: 'Deepseek Pro' } });
+    expect(screen.getByTestId('dirty-indicator')).toBeTruthy();
+    expect(screen.getByTestId('save-and-test')).toBeTruthy();
+
+    // 切源弹出未保存确认框，取消保留修改，确认则切换
+    fireEvent.click(screen.getByTestId('source-src_b'));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('confirm-dialog-cancel'));
+    expect((screen.getByTestId('f-name') as HTMLInputElement).value).toBe('Deepseek Pro');
+
+    fireEvent.click(screen.getByTestId('source-src_b'));
+    fireEvent.click(await screen.findByTestId('confirm-dialog-confirm'));
+    await waitFor(() => expect((screen.getByTestId('f-name') as HTMLInputElement).value).toBe('本地 Ollama'));
+  });
+
+  it('B14：角色绑定指向已停用模型时显式展示告警并保留原值', async () => {
+    render(<ProvidersPage />);
+    await screen.findByTestId('source-src_a');
+    expect(await screen.findByTestId('role-orphan-main')).toBeTruthy();
+    const modelSel = screen.getByTestId('role-model-main') as HTMLSelectElement;
+    expect(modelSel.value).toBe('deepseek-reasoner');
+  });
+
+  it('模型目录支持实时搜索过滤', async () => {
+    render(<ProvidersPage />);
+    await screen.findByTestId('source-src_a');
+    const search = await screen.findByTestId('model-search');
+    fireEvent.change(search, { target: { value: 'reasoner' } });
+    const list = screen.getByTestId('model-list');
+    expect(list.textContent).toContain('deepseek-reasoner');
+    expect(list.textContent).not.toContain('deepseek-chat');
   });
 });

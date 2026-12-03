@@ -6,6 +6,9 @@
  * 一份有序日志**——`seq` 单调唯一，前端只按 seq 渲染，不排序、不推断、不合并。
  */
 
+/** 每会话前端保留的条目上限（独立于 store 导出，避免单测 mock store 时缺常量）。 */
+export const MAX_ITEMS_PER_SESSION = 3000;
+
 export type SessionItemType =
   | 'thinking'
   | 'content'

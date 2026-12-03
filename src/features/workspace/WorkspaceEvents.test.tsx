@@ -42,9 +42,10 @@ vi.mock('@/services/api', () => ({
 }));
 
 vi.mock('@/services/api/sseStream', () => ({
-  connectSseStream: (opts: { url: string; onMessage: (d: unknown) => void }) => {
+  connectSseStream: (opts: { url: string | (() => string); onMessage: (d: unknown) => void }) => {
     mocks.lastOnMessage = opts.onMessage;
-    mocks.connect(opts.url);
+    const resolved = typeof opts.url === 'function' ? opts.url() : opts.url;
+    mocks.connect(resolved);
     return { close: mocks.close, reconnect: vi.fn() };
   },
 }));

@@ -1,3 +1,4 @@
+import { t as i18nT } from '@/i18n';
 /**
  * 历史条目的可读名称（O3）。
  *
@@ -8,43 +9,54 @@
 
 /** 动作键 → 显示名 */
 export const HISTORY_LABELS: Record<string, string> = {
-  edit: '编辑',
-  property: '调整属性',
-  move: '移动片段',
-  trim: '裁剪',
-  split: '分割',
-  delete: '删除',
-  'ripple-delete': '波纹删除',
-  cut: '剪切',
-  paste: '粘贴',
-  'paste-attrs': '粘贴属性',
-  duplicate: '复制片段',
-  nudge: '微移一帧',
-  slip: '滑移素材',
-  slide: '滑动片段',
-  group: '编组',
-  ungroup: '解组',
-  gain: '调整音量',
-  drop: '拖入素材',
-  'add-track': '新增轨道',
-  'remove-track': '删除轨道',
-  'add-asset': '添加素材',
-  'ai-match': 'AI 匹配素材',
-  'add-dub': '添加配音',
-  'import srt': '导入字幕',
-  'import-json': '导入时间线 JSON',
-  import: '导入',
-  transcribe: '语音转写',
-  'proxy-switch': '切换代理',
-  'add-keyframe': '添加关键帧',
-  'edit-text': '编辑文字',
-  'accept-agent': '采纳 Agent 时间线',
-  'merge-agent': '合并 Agent 时间线',
+  get edit() { return i18nT('persona.k_a7f814c0'); },
+  get property() { return i18nT('feat_history.k_9f63ddad'); },
+  get move() { return i18nT('admin_videoEditor.k_60fe8382'); },
+  get trim() { return i18nT('export.k_f06f360f'); },
+  get split() { return i18nT('admin_videoEditor.k_8c7deaff'); },
+  get delete() { return i18nT('common.delete'); },
+  get 'ripple-delete'() { return i18nT('feat_history.k_78f0222b'); },
+  get cut() { return i18nT('feat_history.k_29b653b4'); },
+  get paste() { return i18nT('feat_history.k_de7fb7d3'); },
+  get 'paste-attrs'() { return i18nT('feat_history.k_8f96bfaf'); },
+  get duplicate() { return i18nT('feat_history.k_3ddc9c48'); },
+  get nudge() { return i18nT('feat_history.k_972056c0'); },
+  get slip() { return i18nT('feat_history.k_408b99b0'); },
+  get slide() { return i18nT('feat_history.k_7c2f9fc9'); },
+  get group() { return i18nT('feat_history.k_01f736cc'); },
+  get ungroup() { return i18nT('feat_history.k_a82172e6'); },
+  get gain() { return i18nT('feat_history.k_36d4db13'); },
+  get drop() { return i18nT('feat_history.k_770b5002'); },
+  get 'add-track'() { return i18nT('feat_history.k_cf06e2e1'); },
+  get 'remove-track'() { return i18nT('feat_history.k_e32aa16c'); },
+  get 'add-asset'() { return i18nT('feat_history.k_50b65497'); },
+  get 'ai-match'() { return i18nT('feat_history.k_b1710887'); },
+  get 'add-dub'() { return i18nT('feat_history.k_2917036b'); },
+  get 'import srt'() { return i18nT('feat_history.k_b86bd5e3'); },
+  get 'import-json'() { return i18nT('feat_history.k_7d5427a3'); },
+  get import() { return i18nT('settingsPanels.k_60e2bcad'); },
+  get transcribe() { return i18nT('feat_history.k_eb8a287b'); },
+  get 'proxy-switch'() { return i18nT('feat_history.k_a466de91'); },
+  get 'add-keyframe'() { return i18nT('feat_history.k_56961270'); },
+  get 'edit-text'() { return i18nT('feat_history.k_6528fc46'); },
+  get 'accept-agent'() { return i18nT('feat_history.k_db9e43d8'); },
+  get 'merge-agent'() { return i18nT('feat_history.k_912e3494'); },
+  // WP-2.3 补齐缺失动作标签
+  get transform() { return i18nT('feat_history.transform'); },
+  get animation() { return i18nT('feat_history.animation'); },
+  get keyframe() { return i18nT('feat_history.keyframe'); },
+  get 'motion keyframe'() { return i18nT('feat_history.motionKeyframe'); },
+  get 'delete keyframe'() { return i18nT('feat_history.deleteKeyframe'); },
+  get 'restore version'() { return i18nT('feat_history.restoreVersion'); },
+  get 'track-state'() { return i18nT('feat_history.trackState'); },
+  get 'canvas-meta'() { return i18nT('feat_history.canvasMeta'); },
+  get markers() { return i18nT('feat_history.markers'); },
+  get 'toggle-enabled'() { return i18nT('feat_history.toggleEnabled'); },
 };
 
 /** 前缀规则（动态标签，如 `import edl` / `import fcpxml`） */
 const PREFIX_LABELS: [string, string][] = [
-  ['import ', '导入'],
+  ['import ', i18nT('residual.historyImport')],
 ];
 
 /**
@@ -55,7 +67,7 @@ const PREFIX_LABELS: [string, string][] = [
  */
 export function historyLabel(raw: string | undefined | null): string {
   const key = (raw ?? '').trim();
-  if (!key) return '编辑';
+  if (!key) return i18nT('persona.k_a7f814c0');
   const direct = HISTORY_LABELS[key];
   if (direct) return direct;
   for (const [prefix, name] of PREFIX_LABELS) {
@@ -87,11 +99,11 @@ export function historyIconKey(raw: string | undefined | null): string {
 export function relativeTime(timestamp: number, now: number = Date.now()): string {
   const delta = Math.max(0, now - timestamp);
   const sec = Math.floor(delta / 1000);
-  if (sec < 5) return '刚刚';
-  if (sec < 60) return `${sec} 秒前`;
+  if (sec < 5) return i18nT('feat_history.k_9e636642');
+  if (sec < 60) return i18nT('feat_history.k_f79885c2', { v0: sec });
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min} 分钟前`;
+  if (min < 60) return i18nT('feat_history.k_7de43be8', { v0: min });
   const hour = Math.floor(min / 60);
-  if (hour < 24) return `${hour} 小时前`;
-  return `${Math.floor(hour / 24)} 天前`;
+  if (hour < 24) return i18nT('feat_history.k_8ae6f191', { v0: hour });
+  return i18nT('feat_history.k_7eb3aff4', { v0: Math.floor(hour / 24) });
 }

@@ -5,6 +5,8 @@
  */
 
 import { useState } from 'react';
+import { t as i18nT } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
 
 import { Badge, Button } from '@/components/ui';
@@ -12,11 +14,11 @@ import { cn } from '@/lib/utils';
 import type { SubagentNode } from '@/types/supervisor';
 
 const STATUS_CN: Record<string, string> = {
-  pending: '待审核',
-  running: '运行中',
-  done: '已完成',
-  failed: '失败',
-  cancelled: '已取消',
+  get pending() { return i18nT('feat_supervisor.k_f53b6800'); },
+  get running() { return i18nT('admin_pipelineAdmin.k_59424970'); },
+  get done() { return i18nT('admin_learning.k_e99b48a2'); },
+  get failed() { return i18nT('export.k_3e3c8068'); },
+  get cancelled() { return i18nT('export.k_a5ffdc95'); },
 };
 
 const STATUS_VARIANT: Record<string, 'default' | 'success' | 'warning' | 'error' | 'info'> = {
@@ -34,15 +36,15 @@ interface Props {
 }
 
 export function SubagentTree({ nodes, onCancel, className }: Props) {
+  useTranslation();
   if (nodes.length === 0) {
     return (
       <p className={cn('text-caption text-on-surface-variant py-4', className)}>
-        本次运行没有派生子代理。
-      </p>
+        {i18nT('feat_supervisor.k_2e243b65')} </p>
     );
   }
   return (
-    <ul className={cn('space-y-1.5', className)} aria-label="子代理树">
+    <ul className={cn('space-y-1.5', className)} aria-label={i18nT('feat_supervisor.k_544fa682')}>
       {nodes.map((node) => (
         <SubagentRow key={node.id} node={node} depth={0} onCancel={onCancel} />
       ))}
@@ -59,6 +61,7 @@ function SubagentRow({
   depth: number;
   onCancel?: (node: SubagentNode) => void;
 }) {
+  useTranslation();
   const [open, setOpen] = useState(depth === 0);
   const children = node.children ?? [];
   const hasChildren = children.length > 0;
@@ -74,7 +77,7 @@ function SubagentRow({
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          aria-label={hasChildren ? '展开子代理' : '子代理详情'}
+          aria-label={hasChildren ? i18nT('feat_supervisor.k_fbbf4cb5') : i18nT('feat_supervisor.k_2e35b805')}
           className="text-on-surface-variant"
           disabled={!hasChildren}
         >
@@ -97,9 +100,9 @@ function SubagentRow({
             size="sm"
             variant="outline"
             onClick={() => {
-              if (window.confirm('取消后该子代理已产生的成本不退还，确认取消？')) onCancel(node);
+              if (window.confirm(i18nT('feat_supervisor.k_8280587c'))) onCancel(node);
             }}
-            aria-label={`取消 ${node.role}`}
+            aria-label={i18nT('feat_supervisor.k_ea9daa7f', { v0: node.role })}
           >
             <X className="w-3 h-3" />
           </Button>

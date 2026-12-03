@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { t as i18nT } from '@/i18n';
 import type { AxiosInstance } from 'axios';
 import { useSettingsStore } from '@/stores/settingsStore';
 
@@ -36,12 +37,12 @@ export function getApiClient(): AxiosInstance {
         if (err.response?.status === 401) {
           console.warn('[API] Unauthorized (401) — 请检查设置中的 API 令牌');
           (err as { userMessage?: string }).userMessage =
-            '未授权（401）：请检查「设置 → 后端连接」中的 API 令牌是否与后端一致';
+            i18nT('runtime.k_f24a2c7b');
         }
         if (err.response?.status === 503) {
           console.warn('[API] Service busy, retry later');
           (err as { userMessage?: string }).userMessage =
-            '服务暂时不可用（503），请稍后重试';
+            i18nT('runtime.k_fb729751');
         }
         // 422：FastAPI 校验错误，detail 可能是字符串或 [{loc, msg, type}] 数组。
         // PL-08：旧实现只取 detail[0].msg，丢掉字段路径与其它错误。现在逐条拼
@@ -61,15 +62,15 @@ export function getApiClient(): AxiosInstance {
                 : [];
               return {
                 loc,
-                msg: typeof item.msg === 'string' ? item.msg : String(item.msg ?? '校验失败'),
+                msg: typeof item.msg === 'string' ? item.msg : String(item.msg ?? i18nT('admin_typeDetail.k_2da7449d')),
               };
             });
             (err as { errorDetails?: unknown }).errorDetails = entries;
             friendly = entries.slice(0, 3)
               .map((e) => (e.loc.length ? `${e.loc.join('.')}: ${e.msg}` : e.msg))
-              .join('；') || '请求参数校验失败（422）';
+              .join('；') || i18nT('runtime.k_da58fe4e');
           } else if (detail !== undefined && detail !== null) {
-            friendly = '请求参数校验失败（422）';
+            friendly = i18nT('runtime.k_da58fe4e');
           }
           if (friendly) (err as { userMessage?: string }).userMessage = friendly;
         }
