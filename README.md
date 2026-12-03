@@ -128,6 +128,11 @@ Open <http://localhost:5173>. The Vite dev server proxies `/api` to the engine (
 | Preview | Canvas compositing + keyframe interpolation |
 | Realtime | SSE (task events / session timeline / render progress / agent stream) |
 
+## Roadmap
+
+- **Frontend Future Plan**: [docs/future-plan-frontend-2026-12-03.md](docs/future-plan-frontend-2026-12-03.md) — prioritized roadmap covering visual direction review, type bundles, scene subagent team UI, Copilot upgrades, subtitle batch editing & pluggable slots, animation preview upgrades, and full-surface plugin injection (SlotRegistry v2).
+- **Backend Future Plan**: [Clipwright_Enigine · future-plan-backend-2026-12-03.md](https://github.com/Zam233/Clipwright_Enigine/blob/doc/zam_future_plan/docs/future-plan-backend-2026-12-03.md) ([`main`](https://github.com/Zam233/Clipwright_Enigine/blob/main/docs/future-plan-backend-2026-12-03.md)).
+
 ## License
 
 [Mozilla Public License 2.0](LICENSE) © Clipwright contributors.
