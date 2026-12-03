@@ -106,15 +106,12 @@ function maxWidthForViewport(
     return hardMax;
   }
   const vw = window.innerWidth;
-  const dualRight = vw >= 1440;
   let otherWidth = 12;
   if (panel !== 'assets' && panels.assets) {
     otherWidth += widths.assets;
   }
-  if (dualRight) {
-    if (panel !== 'properties' && panels.properties) otherWidth += widths.properties;
-    if (panel !== 'agent' && panels.agent) otherWidth += widths.agent;
-  } else if (panel === 'assets' && (panels.properties || panels.agent)) {
+  // 全桌面端统一右侧单栏双 Tab：仅在调整左侧 assets 宽度时扣除当前右侧活跃栏宽度
+  if (panel === 'assets' && (panels.properties || panels.agent)) {
     otherWidth += widths[rightActiveTab];
   }
   const budget = vw - otherWidth - CENTER_MIN_WIDTH;

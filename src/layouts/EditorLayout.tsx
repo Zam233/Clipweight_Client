@@ -35,11 +35,10 @@ import { secondsToFrame } from '@/lib/mediaTime';
 import { useEditorAiBadge } from '@/pages/editor/useEditorAiRuntime';
 
 /**
- * EditorLayout — Adaptive Premiere-style layout (WP-0.1 / D2)
+ * EditorLayout — Adaptive Premiere-style layout
  * - <768px: read-only preview (toolbar keeps navigation/playback; timeline gestures blocked)
  * - 768–1023px: overlay drawers for side panels
- * - 1024–1439px: single right rail with Properties / AI Copilot dual tabs
- * - >=1440px: dual right rails (Properties + Copilot) with >=480px center protection
+ * - >=1024px: unified single right rail with Properties / AI Copilot dual tabs + >=480px center protection
  */
 export function EditorLayout() {
   useTranslation();
@@ -50,9 +49,8 @@ export function EditorLayout() {
   const openRightTab = useWorkspaceStore((s) => s.openRightTab);
 
   const isDesktop = useMediaQuery('(min-width: 1024px)');
-  const isDualRight = useMediaQuery('(min-width: 1440px)');
   const isNarrow = !useMediaQuery('(min-width: 768px)');
-  const showUnifiedRight = isDesktop && !isDualRight && (panels.properties || panels.agent);
+  const showUnifiedRight = isDesktop && (panels.properties || panels.agent);
   const effectiveRightTab: RightDockTab =
     panels.properties && panels.agent
       ? rightActiveTab
@@ -308,7 +306,7 @@ export function EditorLayout() {
           )}
         </div>
 
-        {/* Right: D2 1024–1439px 单栏合并停靠（属性 / AI 副驾驶双 Tab，CSS hidden 保活） */}
+        {/* Right: 全桌面端（>=1024px）统一单栏合并停靠（属性 / AI 副驾驶双 Tab，CSS hidden 保活） */}
         {showUnifiedRight && (
           <>
             <div
@@ -367,24 +365,6 @@ export function EditorLayout() {
           </>
         )}
 
-        {/* Right: >=1440px 宽屏双栏停靠（Properties + Agent） */}
-        {panels.properties && isDualRight && (
-          <>
-            <div
-              className={cn('panel-divider shrink-0', dragging === 'properties' && 'bg-primary')}
-              onMouseDown={(e) => handleDividerMouseDown('properties', e)}
-              onPointerDown={(e) => handleDividerPointerDown('properties', e)}
-            />
-            <div
-              className="h-full overflow-hidden shrink-0 flex flex-col"
-              style={{ width: panelWidths.properties }}
-            >
-              <ErrorBoundary region={i18nT('feat_properties.k_7d3c35c2')}><PropertiesPanel /></ErrorBoundary>
-              <AnimationContextMount />
-            </div>
-          </>
-        )}
-
         {rightItems.length > 0 && isDesktop && (
           <>
             <div className="panel-divider shrink-0" />
@@ -395,22 +375,6 @@ export function EditorLayout() {
               <div className="h-full overflow-y-auto p-3 space-y-3">
                 <Slot name="editor.right-panel" context={panelContext} />
               </div>
-            </div>
-          </>
-        )}
-
-        {panels.agent && isDualRight && (
-          <>
-            <div
-              className={cn('panel-divider shrink-0', dragging === 'agent' && 'bg-primary')}
-              onMouseDown={(e) => handleDividerMouseDown('agent', e)}
-              onPointerDown={(e) => handleDividerPointerDown('agent', e)}
-            />
-            <div
-              className="h-full overflow-hidden shrink-0"
-              style={{ width: panelWidths.agent }}
-            >
-              <CopilotDock />
             </div>
           </>
         )}

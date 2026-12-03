@@ -106,23 +106,24 @@ function dragDivider(divider: HTMLElement, startX: number, endX: number) {
 describe('EditorLayout 面板分隔条方向（BUG2 回归）', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.rightActiveTab = 'agent';
   });
 
   it('Agent 面板：向右拖 divider（dx>0）→ 面板收窄（w - dx）', () => {
     const { container } = render(<EditorLayout />);
     const dividers = container.querySelectorAll('.panel-divider');
-    // 顺序：assets divider, properties divider, agent divider（timeline 是 panel-divider-h）
-    expect(dividers.length).toBe(3);
-    const agentDivider = dividers[2];
-    dragDivider(agentDivider as HTMLElement, 500, 560); // dx = +60
+    // 全桌面端统一右侧单栏双 Tab：assets divider + unified right divider（timeline 是 panel-divider-h）
+    expect(dividers.length).toBe(2);
+    const rightDivider = dividers[1];
+    dragDivider(rightDivider as HTMLElement, 500, 560); // dx = +60
     expect(mocks.setPanelWidth).toHaveBeenCalledWith('agent', 300 - 60); // 240，收窄
   });
 
   it('Agent 面板：向左拖 divider（dx<0）→ 面板加宽（w - dx）', () => {
     const { container } = render(<EditorLayout />);
     const dividers = container.querySelectorAll('.panel-divider');
-    const agentDivider = dividers[2];
-    dragDivider(agentDivider as HTMLElement, 500, 440); // dx = -60
+    const rightDivider = dividers[1];
+    dragDivider(rightDivider as HTMLElement, 500, 440); // dx = -60
     expect(mocks.setPanelWidth).toHaveBeenCalledWith('agent', 300 + 60); // 360，加宽
   });
 
@@ -134,6 +135,7 @@ describe('EditorLayout 面板分隔条方向（BUG2 回归）', () => {
   });
 
   it('Properties 面板：向右拖 → 收窄（w - dx，divider 在左侧）', () => {
+    mocks.rightActiveTab = 'properties';
     const { container } = render(<EditorLayout />);
     const dividers = container.querySelectorAll('.panel-divider');
     dragDivider(dividers[1] as HTMLElement, 400, 460); // dx = +60
@@ -212,7 +214,7 @@ describe('轮69: 响应式 3b 折叠抽屉', () => {
     expect(getByLabelText('时间线只读提示')).toBeTruthy();
   });
 
-  it('≥lg 视口（matchMedia 匹配）：抽屉不渲染，docked 恢复', () => {
+  it('≥lg 视口（matchMedia 匹配）：抽屉不渲染，统一右侧单栏双 Tab 停靠', () => {
     vi.stubGlobal('matchMedia', (q: string) => ({
       matches: true,
       media: q,
@@ -224,14 +226,15 @@ describe('轮69: 响应式 3b 折叠抽屉', () => {
       dispatchEvent: vi.fn(),
     }));
     mocks.mobilePanel = 'agent';
-    const { container } = render(<EditorLayout />);
+    const { container, getByTestId } = render(<EditorLayout />);
     expect(container.querySelector('[role="dialog"]')).toBeNull();
-    expect(container.querySelectorAll('.panel-divider').length).toBe(3);
+    expect(container.querySelectorAll('.panel-divider').length).toBe(2);
+    expect(getByTestId('right-unified-dock')).toBeTruthy();
   });
 
-  it('WP-0.1 / D2: 1024–1439px 视口合并右侧单栏双 Tab，属性面板不再消失且支持切换', () => {
+  it('全桌面端（≥1024px，含 1440px+）统一合并右侧单栏双 Tab，支持属性与 AI 副驾驶切换', () => {
     vi.stubGlobal('matchMedia', (q: string) => ({
-      matches: q.includes('768') || q.includes('1024'),
+      matches: q.includes('768') || q.includes('1024') || q.includes('1440'),
       media: q,
       onchange: null,
       addEventListener: vi.fn(),

@@ -22,12 +22,12 @@ describe('workspaceStore WP-0.1 viewport clamping & D2 right tab', () => {
     expect(w).toBeGreaterThanOrEqual(240);
   });
 
-  it('clamps agent width on 1440px dual-right viewport considering both assets and properties', () => {
+  it('clamps agent width on 1440px unified single-right viewport without double-subtracting properties', () => {
     Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
-    // Dual right: assets=260, properties=280, dividers=12 → max agent = 1440 - 260 - 280 - 12 - 480 = 408
+    // Unified single right dock: assets=260, dividers=12 → max agent = 1440 - 260 - 12 - 480 = 688
     useWorkspaceStore.getState().setPanelWidth('agent', 900);
     const w = useWorkspaceStore.getState().panelWidths.agent;
-    expect(w).toBe(1440 - 260 - 280 - 12 - CENTER_MIN_WIDTH);
+    expect(w).toBe(1440 - 260 - 12 - CENTER_MIN_WIDTH);
   });
 
   it('openRightTab switches active tab and guarantees panel visibility', () => {

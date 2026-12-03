@@ -133,14 +133,13 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
   const rightActiveTab = useWorkspaceStore((s) => s.rightActiveTab ?? 'agent');
   const setRightActiveTab = useWorkspaceStore((s) => s.setRightActiveTab);
   const openRightTab = useWorkspaceStore((s) => s.openRightTab);
-  // 轮69 响应式 3b + WP-0.1 D2：<1024 折叠抽屉；1024–1439 右侧单栏双 Tab；>=1440 双右栏
+  // 响应式策略：<1024 折叠抽屉；>=1024 全桌面端统一右侧单栏双 Tab（属性 / AI 副驾驶）
   const mobilePanel = useWorkspaceStore((s) => s.mobilePanel);
   const setMobilePanel = useWorkspaceStore((s) => s.setMobilePanel);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
-  const isDualRight = useMediaQuery('(min-width: 1440px)');
   const panelActive = (p: 'assets' | 'properties' | 'agent' | 'timeline') => {
     if (!isDesktop && p !== 'timeline') return mobilePanel === p;
-    if (isDesktop && !isDualRight && (p === 'properties' || p === 'agent')) {
+    if (isDesktop && (p === 'properties' || p === 'agent')) {
       const rightOpen = panels.properties || panels.agent;
       const effectiveTab = panels.properties && panels.agent
         ? rightActiveTab
@@ -158,7 +157,7 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
       setMobilePanel(mobilePanel === p ? null : p);
       return;
     }
-    if (!isDualRight && (p === 'properties' || p === 'agent')) {
+    if (p === 'properties' || p === 'agent') {
       const rightOpen = panels.properties || panels.agent;
       const effectiveTab = panels.properties && panels.agent
         ? rightActiveTab
