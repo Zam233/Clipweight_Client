@@ -121,6 +121,11 @@ npm run dev
 | 预览 | Canvas 合成 + 关键帧插值 |
 | 实时 | SSE（任务事件 / 会话时间线 / 渲染进度 / Agent 流） |
 
+## 未来规划
+
+- **前端演进规划**：[docs/future-plan-frontend-2026-12-03.md](docs/future-plan-frontend-2026-12-03.md) — 涵盖规划书视觉细化、视频类型集合化、场景级 Subagent 团队透出、Copilot 升级、字幕批量编辑与可插拔化、动效预览升级与全域插件插槽化（SlotRegistry v2）。
+- **后端演进规划**：[Clipwright_Enigine · 后端未来演进规划（2026-12-03）](https://github.com/Zam233/Clipwright_Enigine/blob/doc/zam_future_plan/docs/future-plan-backend-2026-12-03.md)（[`main`](https://github.com/Zam233/Clipwright_Enigine/blob/main/docs/future-plan-backend-2026-12-03.md)）。
+
 ## 许可证
 
 [Mozilla Public License 2.0](LICENSE) © Clipwright contributors。
