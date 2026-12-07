@@ -343,5 +343,57 @@ export const workspaceApi = {
     );
     return data;
   },
+
+  /** M1-FE-1：上传预览框选批注双帧图（整帧标注图 + 框选裁剪图）落盘至 `materials/annotations/` */
+  async uploadAnnotationFrames(
+    projectId: string,
+    commentId: string,
+    annotatedFrame: Blob,
+    cropFrame?: Blob | null,
+  ): Promise<{
+    project_id: string;
+    comment_id: string;
+    annotated_frame_path: string;
+    crop_frame_path: string;
+    annotated_bytes: number;
+    crop_bytes: number;
+  }> {
+    const form = new FormData();
+    form.append('comment_id', commentId);
+    form.append('annotated_frame', annotatedFrame, `${commentId}_full.jpg`);
+    if (cropFrame) {
+      form.append('crop_frame', cropFrame, `${commentId}_crop.jpg`);
+    }
+    const { data } = await getApiClient().post(
+      `/api/workspace/${encodeURIComponent(projectId)}/annotations/frame`,
+      form,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+    return data;
+  },
+
+  /** M1/M3：批量持久化上传本地素材至工作区 `materials/<subdir>/` */
+  async uploadMaterialsBatch(
+    projectId: string,
+    files: File[],
+    subdir = 'user_uploads',
+  ): Promise<{
+    project_id: string;
+    count: number;
+    paths: string[];
+    items: Array<{ filename: string; kind: string; path: string; bytes: number }>;
+  }> {
+    const form = new FormData();
+    form.append('subdir', subdir);
+    for (const file of files) {
+      form.append('files', file, file.name);
+    }
+    const { data } = await getApiClient().post(
+      `/api/workspace/${encodeURIComponent(projectId)}/materials/batch`,
+      form,
+      { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300_000 },
+    );
+    return data;
+  },
 };
 

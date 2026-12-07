@@ -5,15 +5,19 @@
  * - 选区片段胶囊 + In/Out 范围胶囊 + 显式「选区编辑 / 普通对话」模式切换
  * - 附件上传、Enter / 点击发送均重置 textarea 高度、运行中提供停止按钮
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
-import { Paperclip, Send, Square, X } from 'lucide-react';
+import { MessageSquare, Paperclip, Send, Square, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { AnchoredPortal } from '@/components/ui/AnchoredPortal';
 import { useAgentStore } from '@/stores/agentStore';
+import { usePreviewStore } from '@/stores/previewStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useTimelineStore } from '@/stores/timelineStore';
+import { useVisualCommentStore } from '@/stores/visualCommentStore';
+import { asText } from '@/lib/render';
 import { toast } from '@/stores/toastStore';
 import type { Clip, ClipKind } from '@/types/timeline';
 import { buildSelectionSnapshot, selectionHint, type SelectionSnapshot } from './selectionSnapshot';
@@ -86,23 +90,31 @@ export function ComposerBar({
   const [forceChatMode, setForceChatMode] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const commentPillRef = useRef<HTMLButtonElement>(null);
+  const [commentsOpen, setCommentsOpen] = useState(false);
 
   const reasoningEffort = useProjectStore((s) => s.reasoningEffort);
   const setReasoningEffort = useProjectStore((s) => s.setReasoningEffort);
   const selectedClipIds = useSelectionStore((s) => s.selectedClipIds);
   const rangeStart = useSelectionStore((s) => s.rangeStart);
   const rangeEnd = useSelectionStore((s) => s.rangeEnd);
+  const commentDrafts = useVisualCommentStore((s) => s.drafts);
 
   const effectiveEditMode = selectedClips.length > 0 && !forceChatMode;
 
   const submitMessage = () => {
     const sid = useAgentStore.getState().requirementsSessionId;
-    if (!input.trim() || !sid || busy) return;
-    const message = input;
+    const hasDraftComments = useVisualCommentStore.getState().drafts.length > 0;
+    if ((!input.trim() && !hasDraftComments) || !sid || busy) return;
+    const message = input.trim() || i18nT('visualComment.defaultSendMessage', {
+      v0: useVisualCommentStore.getState().drafts.length,
+    });
     setInput('');
+    setCommentsOpen(false);
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
 
-    if (forceChatMode) {
+    // 有预览框选批注时优先走对话/续跑流，将全部批注帧图与坐标交给主 Agent 定向处理
+    if (hasDraftComments || forceChatMode) {
       onSendChat(sid, message);
       return;
     }
@@ -122,6 +134,26 @@ export function ComposerBar({
       onSendChat(sid, message);
     }
   };
+
+  // M1-FE-3：监听预览画布弹窗里的「立即发送」快捷事件
+  useEffect(() => {
+    const handler = () => {
+      const sid = useAgentStore.getState().requirementsSessionId;
+      const count = useVisualCommentStore.getState().drafts.length;
+      if (!sid || busy || count === 0) return;
+      const msg = input.trim() || i18nT('visualComment.defaultSendMessage', { v0: count });
+      setInput('');
+      setCommentsOpen(false);
+      onSendChat(sid, msg);
+    };
+    window.addEventListener('clipwright:send-visual-comments', handler);
+    return () => window.removeEventListener('clipwright:send-visual-comments', handler);
+  }, [busy, input, onSendChat]);
+
+  const hasContextPills =
+    selectedClips.length > 0
+    || (rangeStart != null && rangeEnd != null)
+    || commentDrafts.length > 0;
 
   return (
     <div className="p-3 border-t border-outline-variant/20 shrink-0" data-testid="composer-bar">
@@ -189,9 +221,99 @@ export function ComposerBar({
         </div>
       )}
 
-      {/* 选中片段 / In-Out 范围胶囊 */}
-      {(selectedClips.length > 0 || (rangeStart != null && rangeEnd != null)) && (
+      {/* 选中片段 / In-Out 范围 / 预览框选批注胶囊 */}
+      {hasContextPills && (
         <div className="flex flex-wrap items-center gap-1.5 mb-2">
+          {commentDrafts.length > 0 && (
+            <>
+              <button
+                ref={commentPillRef}
+                type="button"
+                data-testid="composer-comment-pill"
+                onClick={() => setCommentsOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-cw-full bg-error/15 border border-error/40 text-caption font-medium text-error hover:bg-error/20 cursor-pointer transition-colors"
+              >
+                <MessageSquare className="w-3 h-3" />
+                <span>{i18nT('visualComment.pillCount', { v0: commentDrafts.length })}</span>
+              </button>
+              <AnchoredPortal
+                open={commentsOpen}
+                onClose={() => setCommentsOpen(false)}
+                anchorRef={commentPillRef}
+                width={320}
+                estimatedHeight={280}
+                testId="composer-comment-popover"
+                ariaLabel={i18nT('visualComment.pillCount', { v0: commentDrafts.length })}
+                className="bg-surface-container-high border border-outline-variant/60 rounded-cw-md shadow-2xl p-2.5 text-on-surface"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-label font-semibold">
+                    {i18nT('visualComment.pillCount', { v0: commentDrafts.length })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      useVisualCommentStore.getState().clearDrafts();
+                      setCommentsOpen(false);
+                    }}
+                    className="text-caption text-on-surface-variant hover:text-error cursor-pointer"
+                  >
+                    {i18nT('visualComment.clearAll')}
+                  </button>
+                </div>
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {commentDrafts.map((d, i) => (
+                    <div
+                      key={d.comment_id}
+                      className="flex items-start gap-2 p-1.5 rounded-cw-xs bg-surface-container hover:bg-surface-container-highest transition-colors"
+                    >
+                      {d.cropPreviewUrl ? (
+                        <img
+                          src={d.cropPreviewUrl}
+                          alt={d.timecode}
+                          className="w-12 h-9 object-cover rounded-cw-xs border border-outline-variant/40 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-9 rounded-cw-xs bg-surface-container-high border border-outline-variant/40 flex items-center justify-center text-[10px] font-mono text-on-surface-variant shrink-0">
+                          #{i + 1}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          usePreviewStore.getState().setPlaying(false);
+                          usePreviewStore.getState().setCurrentTime(d.time_sec);
+                          useVisualCommentStore.getState().setHighlightedCommentId(d.comment_id);
+                        }}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1 text-[11px] font-mono text-on-surface-variant">
+                          <span>#{i + 1}</span>
+                          <span>{d.timecode}</span>
+                          {d.scene_id && (
+                            <span className="px-1 rounded bg-primary/15 text-primary font-sans">
+                              {asText(d.scene_id)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-caption text-on-surface line-clamp-2 break-words">
+                          {asText(d.comment)}
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => useVisualCommentStore.getState().removeDraft(d.comment_id)}
+                        className="p-1 text-on-surface-variant hover:text-error cursor-pointer shrink-0"
+                        aria-label={i18nT('common.delete')}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </AnchoredPortal>
+            </>
+          )}
           {selectedClips.length > 0 && (
             <>
               <span className="text-caption text-on-surface-variant/60">{i18nT('feat_agent.k_63e8c5f8')}</span>
@@ -302,7 +424,7 @@ export function ComposerBar({
           <Button
             size="icon"
             onClick={submitMessage}
-            disabled={!input.trim()}
+            disabled={!input.trim() && commentDrafts.length === 0}
           >
             <Send className="w-3.5 h-3.5" />
           </Button>

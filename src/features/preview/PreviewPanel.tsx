@@ -15,9 +15,11 @@ import { MotionSpecOverlay } from './motionSpecOverlay/MotionSpecOverlay';
 import { useOverlayStore } from './motionSpecOverlay/overlayStore';
 import { computePreviewFrameRect, xToScrubTime, type FrameRect } from './frameGeometry';
 import { mediaManager } from '@/services/media/mediaManager';
-import { Minimize, Volume2, VolumeX, ZoomIn, ZoomOut, Play, Pause } from 'lucide-react';
+import { Minimize, Volume2, VolumeX, ZoomIn, ZoomOut, Play, Pause, MessageSquarePlus } from 'lucide-react';
 import { Tooltip } from '@/components/ui';
 import { PreviewControls } from './components/PreviewControls';
+import { PreviewCommentOverlay } from './components/PreviewCommentOverlay';
+import { useVisualCommentStore } from '@/stores/visualCommentStore';
 import { toast } from '@/stores/toastStore';
 import { resolveCanvasClickAction } from './canvasClickAction';
 import { getPreviewLayerCache } from './layerCache';
@@ -90,6 +92,16 @@ export function PreviewPanel() {
   const mgFidelityCount = useMgFidelityStore((s) => s.clipCount);
   const fidelityLabels = useMgFidelityStore((s) => s.labels);
   const selectedClipIds = useSelectionStore((s) => s.selectedClipIds);
+  const commentMode = useVisualCommentStore((s) => s.mode);
+  const commentDraftCount = useVisualCommentStore((s) => s.drafts.length);
+  const toggleCommentMode = useCallback(() => {
+    const vc = useVisualCommentStore.getState();
+    const next = vc.mode === 'comment' ? 'select' : 'comment';
+    if (next === 'comment' && usePreviewStore.getState().isPlaying) {
+      usePreviewStore.getState().setPlaying(false);
+    }
+    vc.setMode(next);
+  }, []);
 
   const [editingText, setEditingText] = useState<{ clipId: string; text: string; x: number; y: number } | null>(null);
   const editTextRef = useRef<HTMLTextAreaElement>(null);
@@ -98,6 +110,7 @@ export function PreviewPanel() {
   const scheduleDrawRef = useRef<(() => void) | null>(null);
 
   const handleDoubleClick = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (useVisualCommentStore.getState().mode === 'comment') return;
     scrubRef.current.lastUpWasDouble = true;
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
@@ -241,6 +254,7 @@ export function PreviewPanel() {
   }, []);
 
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (useVisualCommentStore.getState().mode === 'comment') return;
     if (e.button !== 0) return;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture unavailable */ }
     scrubRef.current.lastUpWasDouble = false;
@@ -376,6 +390,7 @@ export function PreviewPanel() {
         hitsText: !!hit,
         isDouble: s.lastUpWasDouble === true,
         dragging: false,
+        mode: useVisualCommentStore.getState().mode,
       });
       // WP-2.2：单击画布按 z 序命中选片或点空白取消选中
       if (res.action === 'select' && hit) {
@@ -605,6 +620,31 @@ export function PreviewPanel() {
           </span>
         </div>
         <div className="flex items-center gap-1">
+          <Tooltip content={i18nT('visualComment.toolbarTooltip')}>
+            <button
+              type="button"
+              data-testid="preview-comment-toggle"
+              aria-pressed={commentMode === 'comment'}
+              onClick={toggleCommentMode}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-cw-xs text-caption font-medium transition-colors cursor-pointer ${
+                commentMode === 'comment'
+                  ? 'bg-primary text-on-primary shadow-sm'
+                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
+              }`}
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{i18nT('visualComment.toolbarButton')}</span>
+              {commentDraftCount > 0 && (
+                <span
+                  data-testid="preview-comment-draft-badge"
+                  className="ml-0.5 px-1 rounded-cw-full bg-error text-white text-[10px] leading-4 font-semibold"
+                >
+                  {commentDraftCount}
+                </span>
+              )}
+            </button>
+          </Tooltip>
+          <span className="w-px h-3.5 bg-outline-variant/40 mx-0.5" aria-hidden="true" />
           <Tooltip content={i18nT('feat_preview.k_1e18de1f')}>
             <button onClick={() => setZoomLevel(Math.max(0.25, zoomLevel - 0.25))}
               className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
@@ -636,6 +676,7 @@ export function PreviewPanel() {
           onDoubleClick={handleDoubleClick}
         />
         <MotionSpecOverlay wrapRef={wrapRef} />
+        <PreviewCommentOverlay wrapRef={wrapRef} canvasRef={canvasRef} />
         {editingText && (
           <div className="absolute z-20" style={{ left: editingText.x, top: editingText.y, transform: 'translate(-50%, -50%)' }}>
             <textarea

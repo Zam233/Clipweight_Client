@@ -145,6 +145,10 @@ export interface Clip {
 
   /** M2: 编组 ID — 同组片段一起移动/删除 */
   group_id?: string | null;
+
+  /** M1: 一等幕/场景归属（预览框选批注、单幕增量重录与幕矩阵映射） */
+  scene_id?: string | null;
+  shot_id?: string | null;
 }
 
 /** A timeline track */
@@ -172,6 +176,8 @@ export interface Timeline {
   tracks: Track[];
   /** M8: 时间轴标记（持久化 + 命名） */
   markers?: TimelineMarker[];
+  /** M1: 一等幕/场景区间列表 */
+  scenes?: TimelineSceneSpan[];
   /** P2-03: 时间线级元数据（后端消费：loudnorm 响度开关 / soft_subtitle 等） */
   metadata?: Record<string, unknown>;
 }
@@ -180,6 +186,20 @@ export interface Timeline {
 export interface TimelineMarker {
   time: number;
   name?: string;
+}
+
+/** M1: 时间轴幕/场景分区 */
+export interface TimelineSceneSpan {
+  scene_id: string;
+  act_index: number;
+  title: string;
+  chapter_id?: string;
+  start_sec: number;
+  end_sec: number;
+  shot_count?: number;
+  status?: string;
+  render_hash?: string;
+  segment_path?: string;
 }
 
 /** Create an empty timeline with defaults (P2-02: 可传入设置项，不再只硬编 1080p30) */

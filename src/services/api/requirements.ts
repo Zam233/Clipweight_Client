@@ -5,6 +5,7 @@ import { streamPostSse } from './ssePost';
 import type { RequirementsInitRequest, RequirementsChatRequest } from '@/types/api';
 import type { TaskEvent, TaskQuestionItem } from '@/types/task';
 import type { SessionTimelineItem } from '@/features/sessionTimeline/types';
+import type { VisualComment, VisualCommentStatus } from '@/types/visualComment';
 
 export const requirementsApi = {
   /** Initialize a requirements session */
@@ -43,6 +44,10 @@ export const requirementsApi = {
     onChunk?: (chunk: { type: string; data: unknown }) => void,
     signal?: AbortSignal,
     projectId?: string,
+    opts?: {
+      visualComments?: VisualComment[];
+      attachedMaterialPaths?: string[];
+    },
   ): Promise<Record<string, unknown>> {
     const base = apiBase();
     const form = new URLSearchParams();
@@ -50,6 +55,12 @@ export const requirementsApi = {
     // 带上项目 id：中止后「续跑」要靠它定位原工作区，否则会新建一个工作区,
     // docs/ 与成片都写不到当前项目里。
     if (projectId) form.append('project_id', projectId);
+    if (opts?.visualComments && opts.visualComments.length > 0) {
+      form.append('visual_comments_json', JSON.stringify(opts.visualComments));
+    }
+    if (opts?.attachedMaterialPaths && opts.attachedMaterialPaths.length > 0) {
+      form.append('attached_material_paths_json', JSON.stringify(opts.attachedMaterialPaths));
+    }
     // S16：透传 signal 且不静默吞掉 401/网络异常
     const token = await fetchSseToken({ throwOnAuthOrNetwork: true, signal });
     // P1-36：一次性 SSE token 走 query（后端 _consume_sse_token 只消费 qtok）
@@ -333,6 +344,61 @@ export const requirementsApi = {
       extra_params: extraParams,
     }, { timeout: 300_000, signal });
     return data;
+  },
+
+  /** M1-FE-1：查询当前会话的预览框选批注列表 */
+  async listComments(sessionId: string, projectId = '') {
+    const { data } = await getApiClient().get(
+      `/api/requirements/${encodeURIComponent(sessionId)}/comments`,
+      { params: projectId ? { project_id: projectId } : undefined },
+    );
+    return data as { session_id: string; project_id: string; count: number; comments: VisualComment[] };
+  },
+
+  /** M1-FE-1：批量提交预览框选批注 */
+  async submitComments(
+    sessionId: string,
+    body: { project_id?: string; message?: string; comments: VisualComment[]; trigger_agent?: boolean },
+  ) {
+    const { data } = await getApiClient().post(
+      `/api/requirements/${encodeURIComponent(sessionId)}/comments`,
+      body,
+      { timeout: 300_000 },
+    );
+    return data as {
+      session_id: string;
+      project_id: string;
+      count: number;
+      comments: VisualComment[];
+      chat_result?: Record<string, unknown>;
+    };
+  },
+
+  /** M1-FE-1：局部更新单条批注 */
+  async patchComment(
+    sessionId: string,
+    commentId: string,
+    patch: {
+      project_id?: string;
+      comment?: string;
+      status?: VisualCommentStatus;
+      resolution_note?: string;
+    },
+  ) {
+    const { data } = await getApiClient().patch(
+      `/api/requirements/${encodeURIComponent(sessionId)}/comments/${encodeURIComponent(commentId)}`,
+      patch,
+    );
+    return data as { session_id: string; comment: VisualComment };
+  },
+
+  /** M1-FE-1：删除单条批注 */
+  async deleteComment(sessionId: string, commentId: string, projectId = '') {
+    const { data } = await getApiClient().delete(
+      `/api/requirements/${encodeURIComponent(sessionId)}/comments/${encodeURIComponent(commentId)}`,
+      { params: projectId ? { project_id: projectId } : undefined },
+    );
+    return data as { session_id: string; comment_id: string; deleted: boolean };
   },
 };
 

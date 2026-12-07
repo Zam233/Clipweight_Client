@@ -19,6 +19,8 @@ export interface CanvasClickInput {
   dragging?: boolean;
   /** 按下时命中的是变换手柄（拖拽生命周期由 transformDragRef 管理） */
   hitHandle?: boolean;
+  /** M1-FE-2：预览交互模式；comment 模式下画布点击/双击完全让位给框选层 */
+  mode?: 'select' | 'comment';
 }
 
 export type CanvasClickAction =
@@ -27,6 +29,7 @@ export type CanvasClickAction =
   | { action: 'none'; togglePlay: false };
 
 export function resolveCanvasClickAction(input: CanvasClickInput): CanvasClickAction {
+  if (input.mode === 'comment') return { action: 'none', togglePlay: false };
   // 拖拽/手柄拖动不是"点击"，交给各自的拖拽生命周期
   if (input.dragging || input.hitHandle) return { action: 'none', togglePlay: false };
   if (input.isDouble) {

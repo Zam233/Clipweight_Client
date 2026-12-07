@@ -3564,7 +3564,8 @@
     "moveClipUp": "Move Track Up",
     "moveClipDown": "Move Track Down",
     "addKeyframe": "Add Keyframe at Playhead",
-    "redoAlt": "Redo (Ctrl+Y)"
+    "redoAlt": "Redo (Ctrl+Y)",
+    "previewComment": "Preview region comment mode"
   },
   "httpError": {
     "s400": "Invalid request parameters",
@@ -3628,5 +3629,25 @@
     "roleBoundToast": "{{v0}} → {{v1}} (model {{v2}})",
     "webhookSendFailed": "Send failed: {{v0}}",
     "ragIndexStatus": "Index status: {{v0}} · {{v1}} docs"
+  },
+  "visualComment": {
+    "toolbarButton": "Comment",
+    "toolbarTooltip": "Draw a region on the preview to annotate (Shift+C)",
+    "bannerHint": "Draw a region to comment · {{v0}}",
+    "exitMode": "Exit (Esc)",
+    "popoverTitle": "Add Preview Comment",
+    "placeholder": "Describe what to fix (e.g. swap asset, fix typo, move position)… Enter to queue, Ctrl+Enter to send",
+    "chipReplaceMedia": "Swap media",
+    "chipFixText": "Fix text/typo",
+    "chipAdjustLayout": "Adjust layout",
+    "chipChangeAnim": "Change motion",
+    "chipRemoveElement": "Remove element",
+    "attachRef": "Attach ref",
+    "attachRefTitle": "Attach 1–3 local replacement images",
+    "addDraft": "Add draft",
+    "sendNow": "Send now",
+    "pillCount": "{{v0}} comments",
+    "clearAll": "Clear all",
+    "defaultSendMessage": "Please update the targeted scenes and assets based on the {{v0}} attached preview comments."
   }
 }
