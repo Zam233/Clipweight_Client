@@ -252,4 +252,92 @@ export const taskApi = {
     });
     return data as TaskToolCalls;
   },
+
+  /** M2-FE-1：列出任务创建的全部持久 Subagent（running/idle/failed） */
+  async listSubagents(taskId: string) {
+    const { data } = await getApiClient().get(`/api/task/${encodeURIComponent(taskId)}/subagents`);
+    return data as {
+      task_id: string;
+      count: number;
+      subagents: Array<{
+        subagent_id: string;
+        task_id: string;
+        kind: string;
+        role: string;
+        stage: string;
+        scene_id: string;
+        aliases: string[];
+        state: string;
+        latest_run_id: string;
+        total_attempts: number;
+        total_cost_usd: number;
+        output_full_path: string;
+        output_bytes: number;
+      }>;
+    };
+  },
+
+  /** M2-FE-1：获取单个 Subagent 的完整无截断输出与分页对话历史 */
+  async getSubagent(
+    taskId: string,
+    subagentId: string,
+    opts: { includeMessages?: boolean; messageOffset?: number; messageLimit?: number } = {},
+  ) {
+    const { data } = await getApiClient().get(
+      `/api/task/${encodeURIComponent(taskId)}/subagents/${encodeURIComponent(subagentId)}`,
+      {
+        params: {
+          include_messages: opts.includeMessages ?? false,
+          message_offset: opts.messageOffset ?? 0,
+          message_limit: opts.messageLimit ?? 100,
+        },
+      },
+    );
+    return data as {
+      task_id: string;
+      session: Record<string, unknown>;
+      output_full: string;
+      output_bytes: number;
+      result_latest: Record<string, unknown>;
+      state: Record<string, unknown>;
+      messages?: Array<{ role: string; content: string; run_id?: string; ts?: number }>;
+      messages_total?: number;
+    };
+  },
+
+  /** M2-FE-1：通用复活接口——向已结束/休眠的子 Agent 发送提示词继续工作 */
+  async sendSubagentMessage(
+    taskId: string,
+    subagentId: string,
+    message: string,
+    attachments: string[] = [],
+  ) {
+    const { data } = await getApiClient().post(
+      `/api/task/${encodeURIComponent(taskId)}/subagents/${encodeURIComponent(subagentId)}/message`,
+      { message, attachments },
+      { timeout: 300_000 },
+    );
+    return data as { task_id: string; subagent_id: string; result: Record<string, unknown> };
+  },
+
+  /** M2-FE-1：按幕分组的 Subagent 团队状态汇总 */
+  async team(taskId: string) {
+    const { data } = await getApiClient().get(`/api/task/${encodeURIComponent(taskId)}/team`);
+    return data as {
+      task_id: string;
+      total: number;
+      completed: number;
+      running: number;
+      failed: number;
+      total_cost_usd: number;
+      scenes: Array<{
+        subagent_id: string;
+        scene_id: string;
+        role: string;
+        state: string;
+        total_attempts: number;
+        total_cost_usd: number;
+      }>;
+    };
+  },
 };

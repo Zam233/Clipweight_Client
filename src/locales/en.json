@@ -3649,5 +3649,22 @@
     "pillCount": "{{v0}} comments",
     "clearAll": "Clear all",
     "defaultSendMessage": "Please update the targeted scenes and assets based on the {{v0}} attached preview comments."
+  },
+  "sceneTeam": {
+    "title": "Scene Team",
+    "runningCount": "{{v0}} running",
+    "failedCount": "{{v0}} failed"
+  },
+  "subagentRevive": {
+    "title": "Revive Subagent with Follow-up Message",
+    "placeholder": "Send follow-up instructions (keeps full history)…",
+    "send": "Send",
+    "sending": "Running…",
+    "sentSuccess": "Subagent revived and completed turn",
+    "sentFailed": "Failed to revive subagent"
+  },
+  "toolGroup": {
+    "summary": "Grouped {{v0}} operations ({{v1}} tools · {{v2}} subagents · {{v3}} skills)",
+    "running": "Running"
   }
 }

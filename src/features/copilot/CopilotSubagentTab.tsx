@@ -7,7 +7,8 @@
 import React from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
-import { supervisorApi } from '@/services/api';
+import { supervisorApi, taskApi } from '@/services/api';
+import { toast } from '@/stores/toastStore';
 import { useTaskStore } from '@/stores/taskStore';
 import { useTaskEvents } from '@/features/task/useTaskEvents';
 import { handleArtifactClick } from './artifactOpen';
@@ -72,7 +73,49 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
   const runEvents = useTaskStore((s) => s.runEvents);
   const allEvents = useTaskStore((s) => s.events);
   const [snapshot, setSnapshot] = React.useState<Node | null>(null);
+  const [fullOutput, setFullOutput] = React.useState<string>('');
+  const [sessionAttempts, setSessionAttempts] = React.useState<number>(0);
+  const [reviveInput, setReviveInput] = React.useState('');
+  const [reviving, setReviving] = React.useState(false);
   const [error, setError] = React.useState('');
+
+  React.useEffect(() => {
+    let alive = true;
+    setFullOutput('');
+    setSessionAttempts(0);
+    if (!taskId || !subagentId) return undefined;
+    void (async () => {
+      try {
+        const res = await taskApi.getSubagent(taskId, subagentId, { includeMessages: false });
+        if (!alive) return;
+        if (typeof res.output_full === 'string') setFullOutput(res.output_full);
+        const attempts = Number((res.session as { total_attempts?: number })?.total_attempts ?? 0);
+        if (Number.isFinite(attempts)) setSessionAttempts(attempts);
+      } catch {
+        /* 老任务无持久 subagent 会话时静默回退到事件/快照视图 */
+      }
+    })();
+    return () => { alive = false; };
+  }, [taskId, subagentId]);
+
+  const handleReviveSend = React.useCallback(async () => {
+    const msg = reviveInput.trim();
+    if (!taskId || !subagentId || !msg || reviving) return;
+    setReviving(true);
+    try {
+      const res = await taskApi.sendSubagentMessage(taskId, subagentId, msg);
+      setReviveInput('');
+      const out = asText((res.result as { output?: unknown })?.output);
+      if (out) setFullOutput(out);
+      const nextAtt = Number((res.result as { attempt?: number })?.attempt ?? sessionAttempts + 1);
+      if (Number.isFinite(nextAtt)) setSessionAttempts(nextAtt);
+      toast(i18nT('subagentRevive.sentSuccess'), 'success');
+    } catch (e) {
+      toast(asText((e as Error)?.message || e) || i18nT('subagentRevive.sentFailed'), 'error');
+    } finally {
+      setReviving(false);
+    }
+  }, [reviveInput, reviving, sessionAttempts, subagentId, taskId]);
 
   // 仅当 activeTaskId 匹配（或未设）时消费 store 中的 runEvents，避免跨任务串台
   const taskMatches = !activeTaskId || activeTaskId === taskId;
@@ -190,17 +233,59 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
             </ul>
           </div>
         )}
-        {run.summary && (
+        {(fullOutput || run.summary) && (
           <>
-            <p className="text-on-surface-variant/70">{i18nT('feat_copilot.k_32b3f16d')}</p>
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-cw-sm bg-surface-container p-2">
-              {asText(run.summary)}
+            <p className="text-on-surface-variant/70">
+              {i18nT('feat_copilot.k_32b3f16d')}
+              {fullOutput && (
+                <span className="ml-1.5 font-mono text-[10px] text-primary">
+                  ({fullOutput.length} chars)
+                </span>
+              )}
+            </p>
+            <pre
+              data-testid="subagent-full-output"
+              className="max-h-72 overflow-auto whitespace-pre-wrap rounded-cw-sm bg-surface-container p-2"
+            >
+              {asText(fullOutput || run.summary)}
             </pre>
           </>
         )}
-        {!run.summary && run.status === 'running' && (
+        {!fullOutput && !run.summary && run.status === 'running' && (
           <p className="text-on-surface-variant/70">{i18nT('feat_copilot.k_1b5c5efa')}</p>
         )}
+        {/* M2-FE-1：通用 Subagent 复活追问框 */}
+        <div className="pt-2 border-t border-outline-variant/30 space-y-1.5" data-testid="subagent-revive-box">
+          <p className="text-[11px] text-on-surface-variant">
+            {i18nT('subagentRevive.title')}
+            {sessionAttempts > 0 ? ` · #${sessionAttempts}` : ''}
+          </p>
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              data-testid="subagent-revive-input"
+              value={reviveInput}
+              onChange={(e) => setReviveInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void handleReviveSend();
+                }
+              }}
+              placeholder={i18nT('subagentRevive.placeholder')}
+              className="flex-1 min-w-0 rounded-cw-xs border border-outline-variant/50 bg-surface-container px-2 py-1 text-caption text-on-surface outline-none focus:border-primary"
+            />
+            <button
+              type="button"
+              data-testid="subagent-revive-send"
+              disabled={!reviveInput.trim() || reviving}
+              onClick={() => void handleReviveSend()}
+              className="px-2.5 py-1 rounded-cw-xs bg-primary text-on-primary text-caption font-medium disabled:opacity-40 cursor-pointer shrink-0"
+            >
+              {reviving ? i18nT('subagentRevive.sending') : i18nT('subagentRevive.send')}
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

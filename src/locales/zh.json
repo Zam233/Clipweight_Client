@@ -3649,5 +3649,22 @@
     "pillCount": "{{v0}} 条批注",
     "clearAll": "清空全部",
     "defaultSendMessage": "请根据附带的 {{v0}} 条预览画布框选批注定向修改对应场景与素材。"
+  },
+  "sceneTeam": {
+    "title": "幕并发团队",
+    "runningCount": "{{v0}} 运行中",
+    "failedCount": "{{v0}} 失败"
+  },
+  "subagentRevive": {
+    "title": "发送指令复活该子 Agent 继续工作",
+    "placeholder": "输入追问或修改要求（继承完整历史上下文）…",
+    "send": "复活发送",
+    "sending": "执行中…",
+    "sentSuccess": "已唤醒子 Agent 并完成本轮执行",
+    "sentFailed": "唤醒子 Agent 失败"
+  },
+  "toolGroup": {
+    "summary": "已折叠 {{v0}} 项连续操作（工具 {{v1}} · 子 Agent {{v2}} · 技能 {{v3}}）",
+    "running": "执行中"
   }
 }

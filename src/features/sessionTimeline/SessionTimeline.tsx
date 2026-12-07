@@ -23,6 +23,7 @@ import { asText, textList } from '@/lib/render';
 import { handleArtifactClick } from '@/features/copilot/artifactOpen';
 import { ExecPermissionDialog } from '@/features/supervisor/ExecPermissionDialog';
 import { LiveStreamBanner } from '@/features/copilot/LiveStreamBanner';
+import { groupConsecutiveToolItems } from './groupToolItems';
 import type { PendingExecApproval } from '@/types/supervisor';
 import {
   EMPTY_BUCKET,
@@ -396,6 +397,65 @@ function QuestionActions({
       ) : null}
       </>}
       {note && !done && <span className="text-on-surface-variant/80">{note}</span>}
+    </div>
+  );
+}
+
+function ToolGroupRow({
+  group,
+  answeredQids,
+  onAnswer,
+  submitted,
+  onSubmitted,
+}: {
+  group: Extract<ReturnType<typeof groupConsecutiveToolItems>[number], { kind: 'tool-group' }>;
+  answeredQids: Set<string>;
+  onAnswer?: (a: { questionId: string; optionId?: string | null; text?: string | null }) => Promise<void>;
+  submitted: SubmittedMap;
+  onSubmitted: OnSubmitted;
+}) {
+  const [expanded, setExpanded] = React.useState(false);
+  return (
+    <div
+      className="my-1 rounded-cw-xs border border-outline-variant/30 bg-surface-container/60"
+      data-testid="session-tool-group"
+      data-count={group.items.length}
+    >
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="w-full flex items-center gap-1.5 px-2 py-1 text-caption text-on-surface-variant hover:text-on-surface cursor-pointer"
+      >
+        {expanded ? <ChevronDown className="w-3 h-3 shrink-0" /> : <ChevronRight className="w-3 h-3 shrink-0" />}
+        <Wrench className="w-3 h-3 shrink-0 text-on-surface-variant/70" />
+        <span className="truncate">
+          {i18nT('toolGroup.summary', {
+            v0: group.items.length,
+            v1: group.toolCount,
+            v2: group.subagentCount,
+            v3: group.skillCount,
+          })}
+        </span>
+        {group.hasRunning && (
+          <span className="ml-auto px-1.5 rounded-cw-full bg-primary/15 text-primary text-[10px] shrink-0">
+            {i18nT('toolGroup.running')}
+          </span>
+        )}
+      </button>
+      {expanded && (
+        <div className="border-t border-outline-variant/20 py-0.5">
+          {group.items.map((it) => (
+            <Row
+              key={it.seq}
+              item={it}
+              answeredQids={answeredQids}
+              onAnswer={onAnswer}
+              submitted={submitted}
+              onSubmitted={onSubmitted}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -824,7 +884,20 @@ export function SessionTimeline({
               : i18nT('residual.loadEarlierHidden', { v0: hidden, v1: hasMore ? i18nT('feat_sessionTimeline.k_402f4f6c') : '' })}
         </button>
       )}
-      {shown.map((item) => {
+      {groupConsecutiveToolItems(shown, 3).map((entry) => {
+        if (entry.kind === 'tool-group') {
+          return (
+            <ToolGroupRow
+              key={`${sessionId}:${entry.id}`}
+              group={entry}
+              answeredQids={answeredQids}
+              onAnswer={onAnswerQuestion}
+              submitted={submitted}
+              onSubmitted={onSubmitted}
+            />
+          );
+        }
+        const item = entry.item;
         const key = `${sessionId}:${item.seq}`;
         if (item.type === 'content' && renderContent) {
           return <React.Fragment key={key}>{renderContent(item)}</React.Fragment>;
