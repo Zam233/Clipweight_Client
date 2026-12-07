@@ -27,12 +27,45 @@ import type { TaskEvent } from '@/types/task';
 import { supervisorApi } from '@/services/api';
 import { ThinkingDisclosure } from './ThinkingDisclosure';
 import { RunningSubagents } from './RunningSubagents';
+import { SceneTeamBoard } from './SceneTeamBoard';
 import { LiveStreamBanner } from './LiveStreamBanner';
 import { CopilotSimpleRunView } from './CopilotSimpleRunView';
 import { useCopilotStore } from '@/stores/copilotStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { ExecPermissionDialog } from '@/features/supervisor/ExecPermissionDialog';
 import type { PendingExecApproval } from '@/types/supervisor';
+
+function SceneTeamBoardSection({ taskId }: { taskId: string }) {
+  const sceneStatusById = useTaskStore((s) => s.sceneStatusById);
+  const openTab = useCopilotStore((s) => s.openTab);
+  const scenes = React.useMemo(
+    () =>
+      Object.values(sceneStatusById).map((s) => ({
+        subagent_id: s.subagent_id || `scene:${s.scene_id}`,
+        scene_id: s.scene_id,
+        state: s.status === 'done' ? 'idle' : s.status,
+        total_attempts: s.attempts,
+      })),
+    [sceneStatusById],
+  );
+  if (!taskId || scenes.length === 0) return null;
+  return (
+    <div className="border-t border-outline-variant/20 px-2.5 py-2 shrink-0">
+      <SceneTeamBoard
+        scenes={scenes}
+        onSelectSubagent={(subagentId, sceneId) => {
+          openTab({
+            id: `subagent:${taskId}:${subagentId}`,
+            kind: 'subagent',
+            title: sceneId ? `${sceneId} · ${subagentId.slice(0, 8)}` : subagentId,
+            closable: true,
+            payload: { taskId, subagentId },
+          });
+        }}
+      />
+    </div>
+  );
+}
 
 function StageRows({
   events,
@@ -1059,6 +1092,7 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
         </div>
       )}
 
+      <SceneTeamBoardSection taskId={effectiveTaskId} />
       <RunningSubagents taskId={effectiveTaskId} active={!terminal} />
       <div ref={artifactsRef}>
         <TaskArtifacts taskId={effectiveTaskId} enabled={terminal} />

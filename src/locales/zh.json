@@ -3564,7 +3564,8 @@
     "moveClipUp": "上移轨道",
     "moveClipDown": "下移轨道",
     "addKeyframe": "在播放头添加关键帧",
-    "redoAlt": "重做 (Ctrl+Y)"
+    "redoAlt": "重做 (Ctrl+Y)",
+    "previewComment": "预览框选批注模式"
   },
   "httpError": {
     "s400": "请求参数不合法",
@@ -3628,5 +3629,97 @@
     "roleBoundToast": "{{v0}} → {{v1}}（模型 {{v2}}）",
     "webhookSendFailed": "发送失败：{{v0}}",
     "ragIndexStatus": "索引状态：{{v0}} · 文档 {{v1}} 篇"
+  },
+  "visualComment": {
+    "toolbarButton": "批注",
+    "toolbarTooltip": "框选预览画面并添加批注（Shift+C）",
+    "bannerHint": "框选画面添加批注 · {{v0}}",
+    "exitMode": "退出 (Esc)",
+    "popoverTitle": "添加预览批注",
+    "placeholder": "描述要修改的内容（如：换素材、去掉 \\n 错字、挪动位置）… Enter 加入草稿，Ctrl+Enter 立即发送",
+    "chipReplaceMedia": "换素材",
+    "chipFixText": "改文字/错字",
+    "chipAdjustLayout": "调位置/大小",
+    "chipChangeAnim": "改动画效果",
+    "chipRemoveElement": "删除该元素",
+    "attachRef": "附参考图",
+    "attachRefTitle": "附带 1–3 张本地替换素材",
+    "addDraft": "加入批注",
+    "sendNow": "立即发送",
+    "pillCount": "{{v0}} 条批注",
+    "clearAll": "清空全部",
+    "defaultSendMessage": "请根据附带的 {{v0}} 条预览画布框选批注定向修改对应场景与素材。",
+    "statusResolving": "批注处理中",
+    "statusResolved": "批注已修复",
+    "statusNeedsInput": "批注待确认"
+  },
+  "sceneTeam": {
+    "title": "幕并发团队",
+    "runningCount": "{{v0}} 运行中",
+    "failedCount": "{{v0}} 失败"
+  },
+  "subagentRevive": {
+    "title": "发送指令复活该子 Agent 继续工作",
+    "placeholder": "输入追问或修改要求（继承完整历史上下文）…",
+    "send": "复活发送",
+    "sending": "执行中…",
+    "sentSuccess": "已唤醒子 Agent 并完成本轮执行",
+    "sentFailed": "唤醒子 Agent 失败"
+  },
+  "toolGroup": {
+    "summary": "已折叠 {{v0}} 项连续操作（工具 {{v1}} · 子 Agent {{v2}} · 技能 {{v3}}）",
+    "running": "执行中"
+  },
+  "planReview": {
+    "savePatch": "保存修订",
+    "patchSaved": "规划书修订已保存",
+    "patchFailed": "保存规划书修订失败",
+    "quoteTitle": "执行前预估",
+    "quoteCounts": "{{v0}} 幕 · {{v1}} 镜",
+    "quoteWall": "预计 {{v0}}–{{v1}} 分钟",
+    "quoteCostUnknown": "插件未声明单价",
+    "quoteUnknownItems": "以下能力单价未知（未计入金额）：{{v0}}",
+    "visualDirectionTitle": "视觉与动效总纲",
+    "animationStyle": "动画风格",
+    "motionIntensity": "动效强度",
+    "transitionPref": "转场偏好",
+    "primaryColor": "主色",
+    "accentColor": "强调色",
+    "headingFont": "标题字体"
+  },
+  "composer": {
+    "stagedImagesCount": "已暂存 {{v0}} 张参考/素材图（发送时自动归幕）",
+    "defaultImagesMessage": "请将附带的 {{v0}} 张素材按语义分配到对应幕并更新画面。",
+    "batchUploadFailed": "批量上传图片失败，请重试"
+  },
+  "deliverySummary": {
+    "title": "成片交付摘要",
+    "scenesUnit": "幕",
+    "hitRate": "素材命中 {{v0}}/{{v1}}",
+    "judgeSummary": "VLM 体检 {{v0}}/{{v1}} 通过",
+    "jumpToTime": "跳转到该幕时间码",
+    "unassignedTitle": "未采用素材（{{v0}} 项，如实说明）",
+    "animationArtifactsTitle": "两阶段动画产物溯源（只读）"
+  },
+  "artifactStage": {
+    "stageAPlan": "Stage A 蓝图",
+    "stageBPrompt": "Stage B 提示词"
+  },
+  "diffScene": {
+    "allScenes": "全部幕",
+    "toggleSceneBatch": "按幕全选/取消勾选"
+  },
+  "questionGroup": {
+    "submitAll": "提交全部回答",
+    "submitMulti": "提交已选项",
+    "submittedBatch": "已提交 {{v0}} 项回答"
+  },
+  "eventLabels": {
+    "visualCommentStatus": "预览批注状态",
+    "subagentStateChange": "子 Agent 状态",
+    "sceneTeamInit": "幕团队初始化",
+    "sceneStatusUpdate": "幕进度更新",
+    "sceneTeamMerge": "幕补丁合入",
+    "deliverySummary": "交付摘要"
   }
 }

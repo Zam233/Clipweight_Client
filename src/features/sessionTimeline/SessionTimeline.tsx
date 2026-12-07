@@ -23,6 +23,10 @@ import { asText, textList } from '@/lib/render';
 import { handleArtifactClick } from '@/features/copilot/artifactOpen';
 import { ExecPermissionDialog } from '@/features/supervisor/ExecPermissionDialog';
 import { LiveStreamBanner } from '@/features/copilot/LiveStreamBanner';
+import { DeliverySummaryCard, type DeliverySummaryData } from '@/features/copilot/DeliverySummaryCard';
+import { usePreviewStore } from '@/stores/previewStore';
+import { useVisualCommentStore } from '@/stores/visualCommentStore';
+import { groupConsecutiveToolItems } from './groupToolItems';
 import type { PendingExecApproval } from '@/types/supervisor';
 import {
   EMPTY_BUCKET,
@@ -400,6 +404,65 @@ function QuestionActions({
   );
 }
 
+function ToolGroupRow({
+  group,
+  answeredQids,
+  onAnswer,
+  submitted,
+  onSubmitted,
+}: {
+  group: Extract<ReturnType<typeof groupConsecutiveToolItems>[number], { kind: 'tool-group' }>;
+  answeredQids: Set<string>;
+  onAnswer?: (a: { questionId: string; optionId?: string | null; text?: string | null }) => Promise<void>;
+  submitted: SubmittedMap;
+  onSubmitted: OnSubmitted;
+}) {
+  const [expanded, setExpanded] = React.useState(false);
+  return (
+    <div
+      className="my-1 rounded-cw-xs border border-outline-variant/30 bg-surface-container/60"
+      data-testid="session-tool-group"
+      data-count={group.items.length}
+    >
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="w-full flex items-center gap-1.5 px-2 py-1 text-caption text-on-surface-variant hover:text-on-surface cursor-pointer"
+      >
+        {expanded ? <ChevronDown className="w-3 h-3 shrink-0" /> : <ChevronRight className="w-3 h-3 shrink-0" />}
+        <Wrench className="w-3 h-3 shrink-0 text-on-surface-variant/70" />
+        <span className="truncate">
+          {i18nT('toolGroup.summary', {
+            v0: group.items.length,
+            v1: group.toolCount,
+            v2: group.subagentCount,
+            v3: group.skillCount,
+          })}
+        </span>
+        {group.hasRunning && (
+          <span className="ml-auto px-1.5 rounded-cw-full bg-primary/15 text-primary text-[10px] shrink-0">
+            {i18nT('toolGroup.running')}
+          </span>
+        )}
+      </button>
+      {expanded && (
+        <div className="border-t border-outline-variant/20 py-0.5">
+          {group.items.map((it) => (
+            <Row
+              key={it.seq}
+              item={it}
+              answeredQids={answeredQids}
+              onAnswer={onAnswer}
+              submitted={submitted}
+              onSubmitted={onSubmitted}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Row({
   item, answeredQids, onAnswer, submitted, onSubmitted,
 }: {
@@ -555,6 +618,70 @@ function Row({
       );
     }
     default: {
+      // M1-FE-3：预览框选批注状态/回执卡（支持点击一键跳帧核验）
+      const evType = asText(item.meta?.event_type) || item.type;
+      if (evType === 'visual_comment_status' || evType === 'comment_receipt') {
+        const cid = asText(item.meta?.comment_id);
+        const statusRaw = asText(item.meta?.status) || 'resolving';
+        const sceneId = asText(item.meta?.scene_id);
+        const tc = asText(item.meta?.timecode);
+        const timeSec = typeof item.meta?.time_sec === 'number' ? item.meta.time_sec : null;
+        const note = asText(item.meta?.resolution_note) || itemText(item);
+        const commentTxt = asText(item.meta?.comment);
+        const badgeCls = statusRaw === 'resolved'
+          ? 'bg-primary/15 text-primary'
+          : statusRaw === 'needs_user_input'
+            ? 'bg-warning/15 text-warning'
+            : 'bg-surface-container-high text-on-surface-variant';
+        return (
+          <div
+            className="mx-2 my-1 rounded-cw-sm border border-outline-variant/30 bg-surface-container px-2.5 py-1.5 text-caption space-y-1"
+            data-testid="session-item-comment-receipt"
+            data-seq={item.seq}
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={cn('rounded-cw-xs px-1.5 py-0.5 text-[10px] font-medium', badgeCls)}>
+                {statusRaw === 'resolved'
+                  ? i18nT('visualComment.statusResolved')
+                  : statusRaw === 'needs_user_input'
+                    ? i18nT('visualComment.statusNeedsInput')
+                    : i18nT('visualComment.statusResolving')}
+              </span>
+              {sceneId && (
+                <span className="rounded bg-primary/10 px-1 font-mono text-[10px] text-primary">
+                  {sceneId}
+                </span>
+              )}
+              {timeSec !== null && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    usePreviewStore.getState().setPlaying(false);
+                    usePreviewStore.getState().setCurrentTime(timeSec);
+                    if (cid) useVisualCommentStore.getState().setHighlightedCommentId(cid);
+                  }}
+                  className="font-mono text-[10px] text-primary underline decoration-dotted hover:opacity-80 cursor-pointer"
+                >
+                  {tc || `${timeSec.toFixed(1)}s`}
+                </button>
+              )}
+            </div>
+            {commentTxt && <p className="text-on-surface break-words">{commentTxt}</p>}
+            {note && <p className="text-on-surface-variant break-words">{note}</p>}
+          </div>
+        );
+      }
+
+      // M3-FE-2 / M4-FE-1：成片交付摘要卡（挂载到聊天流）
+      const summaryRaw = item.meta?.delivery_summary ?? (evType === 'delivery_summary' ? itemObject(item) : null);
+      if (summaryRaw && typeof summaryRaw === 'object' && Array.isArray((summaryRaw as DeliverySummaryData).scenes)) {
+        return (
+          <div className="mx-2 my-1" data-testid="session-item-delivery-summary" data-seq={item.seq}>
+            <DeliverySummaryCard data={summaryRaw as DeliverySummaryData} />
+          </div>
+        );
+      }
+
       // content / report / plan 之外的兜底：宁可平铺，也不要"条目消失"
       const text = itemText(item);
       const type = enumLabel(item.type, TYPE_CN);
@@ -824,7 +951,20 @@ export function SessionTimeline({
               : i18nT('residual.loadEarlierHidden', { v0: hidden, v1: hasMore ? i18nT('feat_sessionTimeline.k_402f4f6c') : '' })}
         </button>
       )}
-      {shown.map((item) => {
+      {groupConsecutiveToolItems(shown, 3).map((entry) => {
+        if (entry.kind === 'tool-group') {
+          return (
+            <ToolGroupRow
+              key={`${sessionId}:${entry.id}`}
+              group={entry}
+              answeredQids={answeredQids}
+              onAnswer={onAnswerQuestion}
+              submitted={submitted}
+              onSubmitted={onSubmitted}
+            />
+          );
+        }
+        const item = entry.item;
         const key = `${sessionId}:${item.seq}`;
         if (item.type === 'content' && renderContent) {
           return <React.Fragment key={key}>{renderContent(item)}</React.Fragment>;

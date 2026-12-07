@@ -15,7 +15,17 @@ import { t as i18nT } from '@/i18n';
 import { taskApi } from '@/services/api/task';
 import { toTaskEvent } from '@/features/task/useTaskEvents';
 import { MAX_THINKING_CHARS } from '@/features/task/thinkingLimit';
+import { useVisualCommentStore } from '@/stores/visualCommentStore';
+import type { VisualCommentStatus } from '@/types/visualComment';
 import type { PlanStep, Task, TaskEvent, TaskListItem } from '@/types/task';
+
+export interface SceneStatusEntry {
+  scene_id: string;
+  title?: string;
+  status: 'pending' | 'running' | 'done' | 'failed';
+  subagent_id?: string;
+  attempts?: number;
+}
 
 export const MAX_TASK_EVENTS = 400;
 /** 用户手动展开更早历史后提高窗口上限，避免实时事件到达立刻把翻出的历史挤掉 */
@@ -201,6 +211,9 @@ export interface TaskState {
   ignoreEndUpToSeq: number;
   /** WP-3.1 (S14)：O(1) 增量徽标摘要 */
   badgeSummary: TaskBadgeSummary;
+  /** M2-FE-1：按幕并发团队与通用子 Agent O(1) 实时状态索引（随 rAF 折叠更新） */
+  sceneStatusById: Record<string, SceneStatusEntry>;
+  subagentsById: Record<string, Record<string, unknown>>;
 
   createTask: (body: Parameters<typeof taskApi.create>[0]) => Promise<Task | null>;
   load: (taskId: string) => Promise<void>;
@@ -248,6 +261,8 @@ const EMPTY = {
   streamReconnectTick: 0,
   ignoreEndUpToSeq: 0,
   badgeSummary: EMPTY_TASK_BADGE,
+  sceneStatusById: {} as Record<string, SceneStatusEntry>,
+  subagentsById: {} as Record<string, Record<string, unknown>>,
 };
 
 let _taskEpoch = 0;
@@ -378,6 +393,8 @@ interface FoldDraft {
   historyExpanded: boolean;
   task: Task | null;
   badgeSummary: TaskBadgeSummary;
+  sceneStatusById?: Record<string, SceneStatusEntry>;
+  subagentsById?: Record<string, Record<string, unknown>>;
 }
 
 function _foldOneEvent(draft: FoldDraft, event: TaskEvent): boolean {
@@ -457,6 +474,61 @@ function _foldOneEvent(draft: FoldDraft, event: TaskEvent): boolean {
     draft.task = nextTask;
   }
 
+  // M1/M2：在 O(1) 折叠热路径更新幕团队索引、子会话索引与批注回执状态
+  const d = (event.detail || {}) as Record<string, unknown>;
+  if (event.type === 'scene_team_init' && Array.isArray(d.scenes)) {
+    const nextMap: Record<string, SceneStatusEntry> = { ...(draft.sceneStatusById || {}) };
+    for (const raw of d.scenes) {
+      if (!raw || typeof raw !== 'object') continue;
+      const r = raw as Record<string, unknown>;
+      const sid = String(r.scene_id || '').trim();
+      if (!sid) continue;
+      nextMap[sid] = {
+        scene_id: sid,
+        title: typeof r.title === 'string' ? r.title : undefined,
+        status: (r.status as SceneStatusEntry['status']) || 'pending',
+        subagent_id: typeof r.subagent_id === 'string' ? r.subagent_id : undefined,
+      };
+    }
+    draft.sceneStatusById = nextMap;
+  } else if (event.type === 'scene_status_update') {
+    const sid = String(d.scene_id || '').trim();
+    if (sid) {
+      const prev = draft.sceneStatusById?.[sid];
+      const stRaw = String(d.status || prev?.status || 'running');
+      const normStatus: SceneStatusEntry['status'] =
+        stRaw === 'done' || stRaw === 'failed' || stRaw === 'running' ? stRaw : 'pending';
+      draft.sceneStatusById = {
+        ...(draft.sceneStatusById || {}),
+        [sid]: {
+          scene_id: sid,
+          title: typeof d.title === 'string' ? d.title : prev?.title,
+          status: normStatus,
+          subagent_id: typeof d.subagent_id === 'string' ? d.subagent_id : prev?.subagent_id,
+          attempts: typeof d.attempts === 'number' ? d.attempts : prev?.attempts,
+        },
+      };
+    }
+  } else if (event.type === 'subagent_state_change') {
+    const subId = String(d.subagent_id || '').trim();
+    if (subId) {
+      draft.subagentsById = {
+        ...(draft.subagentsById || {}),
+        [subId]: { ...(draft.subagentsById?.[subId] || {}), ...d, subagent_id: subId },
+      };
+    }
+  } else if (event.type === 'visual_comment_status') {
+    const cid = String(d.comment_id || '').trim();
+    const st = String(d.status || '').trim() as VisualCommentStatus;
+    if (cid && (st === 'resolving' || st === 'resolved' || st === 'needs_user_input' || st === 'submitted')) {
+      useVisualCommentStore.getState().applyServerStatus(
+        cid,
+        st,
+        typeof d.resolution_note === 'string' ? d.resolution_note : undefined,
+      );
+    }
+  }
+
   draft.badgeSummary = _foldTaskBadgeOne(draft.badgeSummary, event);
   draft.lastSeq = event.seq;
   return true;
@@ -486,6 +558,8 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         streamRetryCount: 0,
         streamError: '',
         badgeSummary: EMPTY_TASK_BADGE,
+        sceneStatusById: {},
+        subagentsById: {},
         loading: false,
       });
       return res.task;
@@ -527,6 +601,8 @@ export const useTaskStore = create<TaskState>((set, get) => ({
           streamError: '',
           ignoreEndUpToSeq: 0,
           badgeSummary: EMPTY_TASK_BADGE,
+          sceneStatusById: {},
+          subagentsById: {},
         }
         : {}),
     });
@@ -758,6 +834,8 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       historyExpanded: state.historyExpanded,
       task: state.task,
       badgeSummary: state.badgeSummary,
+      sceneStatusById: state.sceneStatusById,
+      subagentsById: state.subagentsById,
     };
     if (!_foldOneEvent(draft, event)) return;
     set({
@@ -769,6 +847,8 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       hasEarlierEvents: draft.hasEarlierEvents,
       seqGap: liveGap,
       badgeSummary: draft.badgeSummary,
+      ...(draft.sceneStatusById !== state.sceneStatusById ? { sceneStatusById: draft.sceneStatusById } : {}),
+      ...(draft.subagentsById !== state.subagentsById ? { subagentsById: draft.subagentsById } : {}),
     });
   },
 

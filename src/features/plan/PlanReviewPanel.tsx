@@ -57,6 +57,8 @@ interface Props {
   plan: PlanView;
   brief?: BriefView;
   onConfirm?: (plan: PlanView) => void;
+  /** M3-FE-1：段落时间或内容变更时回调给外层 ReviewPanel，以便通过 PATCH /plan 持久化 */
+  onChange?: (plan: PlanView) => void;
   onBack?: () => void;
   /** 只读模式（例如 legacy 规划或已确认后的回看） */
   readOnly?: boolean;
@@ -73,7 +75,7 @@ interface Props {
  * 2. 自定义维度缺 `reason` → **禁止确认**（PRD §II.13.5）；
  * 3. 段落时间可编辑，但确认时把编辑后的 plan 交回去（不在组件里偷偷改源数据）。
  */
-export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly, hideConfirm }: Props) {
+export function PlanReviewPanel({ plan, brief, onConfirm, onChange, onBack, readOnly, hideConfirm }: Props) {
   useTranslation();
   const [draft, setDraft] = useState<PlanView>(() => ({
     ...plan,
@@ -94,12 +96,16 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onBack, readOnly, hide
   );
 
   const updateSection = (index: number, patch: Partial<PlanSectionView>) => {
-    setDraft((current) => ({
-      ...current,
-      sections: (current.sections ?? []).map((section, i) =>
-        i === index ? { ...section, ...patch } : section,
-      ),
-    }));
+    setDraft((current) => {
+      const next: PlanView = {
+        ...current,
+        sections: (current.sections ?? []).map((section, i) =>
+          i === index ? { ...section, ...patch } : section,
+        ),
+      };
+      onChange?.(next);
+      return next;
+    });
   };
 
   const confirm = () => {

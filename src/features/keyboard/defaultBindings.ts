@@ -52,6 +52,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingMeta[] = [
   binding('tool-select', 'v', 'keybindings.toolSelect', 'keybindings.catTools'),
   binding('tool-razor', 'c', 'keybindings.toolRazor', 'keybindings.catTools'),
   binding('tool-range', 'r', 'keybindings.toolRange', 'keybindings.catTools'),
+  binding('preview-comment', 'shift+c', 'keybindings.previewComment', 'keybindings.catTools'),
   binding('toggle-snap', 'alt+s', 'keybindings.toggleSnap', 'keybindings.catTimeline'),
   binding('zoom-fit', 'f', 'keybindings.zoomFit', 'keybindings.catTimeline'),
   binding('timeline-zoom-in', '=', 'shortcuts.zoomIn', 'keybindings.catTimeline'),

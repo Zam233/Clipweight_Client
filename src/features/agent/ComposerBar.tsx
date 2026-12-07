@@ -5,15 +5,19 @@
  * - 选区片段胶囊 + In/Out 范围胶囊 + 显式「选区编辑 / 普通对话」模式切换
  * - 附件上传、Enter / 点击发送均重置 textarea 高度、运行中提供停止按钮
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
-import { Paperclip, Send, Square, X } from 'lucide-react';
+import { MessageSquare, Paperclip, Send, Square, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { AnchoredPortal } from '@/components/ui/AnchoredPortal';
 import { useAgentStore } from '@/stores/agentStore';
+import { usePreviewStore } from '@/stores/previewStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useTimelineStore } from '@/stores/timelineStore';
+import { useVisualCommentStore } from '@/stores/visualCommentStore';
+import { asText } from '@/lib/render';
 import { toast } from '@/stores/toastStore';
 import type { Clip, ClipKind } from '@/types/timeline';
 import { buildSelectionSnapshot, selectionHint, type SelectionSnapshot } from './selectionSnapshot';
@@ -63,7 +67,7 @@ export interface ComposerBarProps {
   intentPending: PendingIntentState | null;
   onConfirmIntent: (pending: PendingIntentState, answers: Record<string, string>) => void;
   onCancelIntent: () => void;
-  onSendChat: (sessionId: string, message: string) => void;
+  onSendChat: (sessionId: string, message: string, attachedFiles?: File[]) => void;
   onSendEdit: (sessionId: string, message: string) => void;
   onCancelInFlight: () => void;
   onUploadFile: (file: File) => void;
@@ -86,24 +90,77 @@ export function ComposerBar({
   const [forceChatMode, setForceChatMode] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const commentPillRef = useRef<HTMLButtonElement>(null);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  // M3-FE-2：多图批量暂存队列（支持多选、拖拽、Ctrl+V 粘贴）
+  const [stagedImages, setStagedImages] = useState<Array<{ id: string; file: File; previewUrl: string }>>([]);
+  const [dragActive, setDragActive] = useState(false);
+  const stagedRef = useRef(stagedImages);
+  stagedRef.current = stagedImages;
+
+  useEffect(() => {
+    return () => {
+      stagedRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+    };
+  }, []);
+
+  const stageImageFiles = (files: File[]) => {
+    const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+    if (imgs.length === 0) return;
+    setStagedImages((prev) => {
+      const remaining = Math.max(0, 20 - prev.length);
+      const next = imgs.slice(0, remaining).map((file, idx) => ({
+        id: `${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+      }));
+      return [...prev, ...next];
+    });
+  };
+
+  const removeStagedImage = (id: string) => {
+    setStagedImages((prev) => {
+      const target = prev.find((x) => x.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((x) => x.id !== id);
+    });
+  };
+
+  const clearStagedImages = () => {
+    setStagedImages((prev) => {
+      prev.forEach((x) => URL.revokeObjectURL(x.previewUrl));
+      return [];
+    });
+  };
 
   const reasoningEffort = useProjectStore((s) => s.reasoningEffort);
   const setReasoningEffort = useProjectStore((s) => s.setReasoningEffort);
   const selectedClipIds = useSelectionStore((s) => s.selectedClipIds);
   const rangeStart = useSelectionStore((s) => s.rangeStart);
   const rangeEnd = useSelectionStore((s) => s.rangeEnd);
+  const commentDrafts = useVisualCommentStore((s) => s.drafts);
 
   const effectiveEditMode = selectedClips.length > 0 && !forceChatMode;
 
   const submitMessage = () => {
     const sid = useAgentStore.getState().requirementsSessionId;
-    if (!input.trim() || !sid || busy) return;
-    const message = input;
+    const hasDraftComments = useVisualCommentStore.getState().drafts.length > 0;
+    const filesToSend = stagedImages.map((x) => x.file);
+    if ((!input.trim() && !hasDraftComments && filesToSend.length === 0) || !sid || busy) return;
+    const message = input.trim()
+      || (hasDraftComments
+        ? i18nT('visualComment.defaultSendMessage', {
+          v0: useVisualCommentStore.getState().drafts.length,
+        })
+        : i18nT('composer.defaultImagesMessage', { v0: filesToSend.length }));
     setInput('');
+    setCommentsOpen(false);
+    clearStagedImages();
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
 
-    if (forceChatMode) {
-      onSendChat(sid, message);
+    // 有预览框选批注或批量待归幕图片时优先走对话/续跑流
+    if (hasDraftComments || filesToSend.length > 0 || forceChatMode) {
+      onSendChat(sid, message, filesToSend.length > 0 ? filesToSend : undefined);
       return;
     }
 
@@ -123,8 +180,49 @@ export function ComposerBar({
     }
   };
 
+  // M1-FE-3：监听预览画布弹窗里的「立即发送」快捷事件
+  useEffect(() => {
+    const handler = () => {
+      const sid = useAgentStore.getState().requirementsSessionId;
+      const count = useVisualCommentStore.getState().drafts.length;
+      if (!sid || busy || count === 0) return;
+      const msg = input.trim() || i18nT('visualComment.defaultSendMessage', { v0: count });
+      setInput('');
+      setCommentsOpen(false);
+      onSendChat(sid, msg);
+    };
+    window.addEventListener('clipwright:send-visual-comments', handler);
+    return () => window.removeEventListener('clipwright:send-visual-comments', handler);
+  }, [busy, input, onSendChat]);
+
+  const hasContextPills =
+    selectedClips.length > 0
+    || (rangeStart != null && rangeEnd != null)
+    || commentDrafts.length > 0;
+
   return (
-    <div className="p-3 border-t border-outline-variant/20 shrink-0" data-testid="composer-bar">
+    <div
+      className={`p-3 border-t shrink-0 transition-colors ${
+        dragActive ? 'border-primary bg-primary/5' : 'border-outline-variant/20'
+      }`}
+      data-testid="composer-bar"
+      onDragOver={(e) => {
+        if (busy) return;
+        e.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragActive(false);
+        if (busy) return;
+        const dropped = Array.from(e.dataTransfer?.files || []);
+        const imgs = dropped.filter((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+        const others = dropped.filter((f) => !imgs.includes(f));
+        if (imgs.length > 0) stageImageFiles(imgs);
+        if (others.length > 0) onUploadFile(others[0]);
+      }}
+    >
       {/* B5：推理强度入口 */}
       <div className="mb-2 flex items-center gap-2 flex-wrap">
         <label className="text-caption text-on-surface-variant/70" htmlFor="reasoning-effort">
@@ -189,9 +287,99 @@ export function ComposerBar({
         </div>
       )}
 
-      {/* 选中片段 / In-Out 范围胶囊 */}
-      {(selectedClips.length > 0 || (rangeStart != null && rangeEnd != null)) && (
+      {/* 选中片段 / In-Out 范围 / 预览框选批注胶囊 */}
+      {hasContextPills && (
         <div className="flex flex-wrap items-center gap-1.5 mb-2">
+          {commentDrafts.length > 0 && (
+            <>
+              <button
+                ref={commentPillRef}
+                type="button"
+                data-testid="composer-comment-pill"
+                onClick={() => setCommentsOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-cw-full bg-error/15 border border-error/40 text-caption font-medium text-error hover:bg-error/20 cursor-pointer transition-colors"
+              >
+                <MessageSquare className="w-3 h-3" />
+                <span>{i18nT('visualComment.pillCount', { v0: commentDrafts.length })}</span>
+              </button>
+              <AnchoredPortal
+                open={commentsOpen}
+                onClose={() => setCommentsOpen(false)}
+                anchorRef={commentPillRef}
+                width={320}
+                estimatedHeight={280}
+                testId="composer-comment-popover"
+                ariaLabel={i18nT('visualComment.pillCount', { v0: commentDrafts.length })}
+                className="bg-surface-container-high border border-outline-variant/60 rounded-cw-md shadow-2xl p-2.5 text-on-surface"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-label font-semibold">
+                    {i18nT('visualComment.pillCount', { v0: commentDrafts.length })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      useVisualCommentStore.getState().clearDrafts();
+                      setCommentsOpen(false);
+                    }}
+                    className="text-caption text-on-surface-variant hover:text-error cursor-pointer"
+                  >
+                    {i18nT('visualComment.clearAll')}
+                  </button>
+                </div>
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {commentDrafts.map((d, i) => (
+                    <div
+                      key={d.comment_id}
+                      className="flex items-start gap-2 p-1.5 rounded-cw-xs bg-surface-container hover:bg-surface-container-highest transition-colors"
+                    >
+                      {d.cropPreviewUrl ? (
+                        <img
+                          src={d.cropPreviewUrl}
+                          alt={d.timecode}
+                          className="w-12 h-9 object-cover rounded-cw-xs border border-outline-variant/40 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-9 rounded-cw-xs bg-surface-container-high border border-outline-variant/40 flex items-center justify-center text-[10px] font-mono text-on-surface-variant shrink-0">
+                          #{i + 1}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          usePreviewStore.getState().setPlaying(false);
+                          usePreviewStore.getState().setCurrentTime(d.time_sec);
+                          useVisualCommentStore.getState().setHighlightedCommentId(d.comment_id);
+                        }}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1 text-[11px] font-mono text-on-surface-variant">
+                          <span>#{i + 1}</span>
+                          <span>{d.timecode}</span>
+                          {d.scene_id && (
+                            <span className="px-1 rounded bg-primary/15 text-primary font-sans">
+                              {asText(d.scene_id)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-caption text-on-surface line-clamp-2 break-words">
+                          {asText(d.comment)}
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => useVisualCommentStore.getState().removeDraft(d.comment_id)}
+                        className="p-1 text-on-surface-variant hover:text-error cursor-pointer shrink-0"
+                        aria-label={i18nT('common.delete')}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </AnchoredPortal>
+            </>
+          )}
           {selectedClips.length > 0 && (
             <>
               <span className="text-caption text-on-surface-variant/60">{i18nT('feat_agent.k_63e8c5f8')}</span>
@@ -244,15 +432,61 @@ export function ComposerBar({
         </div>
       )}
 
+      {stagedImages.length > 0 && (
+        <div
+          data-testid="composer-staged-images"
+          className="mb-2 rounded-cw-sm border border-outline-variant/30 bg-surface-container p-2"
+        >
+          <div className="mb-1.5 flex items-center justify-between text-caption">
+            <span className="text-on-surface-variant">
+              {i18nT('composer.stagedImagesCount', { v0: stagedImages.length })}
+            </span>
+            <button
+              type="button"
+              onClick={clearStagedImages}
+              className="text-on-surface-variant hover:text-error cursor-pointer"
+            >
+              {i18nT('visualComment.clearAll')}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {stagedImages.map((img) => (
+              <div
+                key={img.id}
+                className="relative h-12 w-12 overflow-hidden rounded-cw-xs border border-outline-variant/40 bg-surface"
+              >
+                <img
+                  src={img.previewUrl}
+                  alt={img.file.name}
+                  className="h-full w-full object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeStagedImage(img.id)}
+                  aria-label={i18nT('common.delete')}
+                  className="absolute right-0.5 top-0.5 rounded-full bg-surface/85 p-0.5 text-on-surface hover:text-error cursor-pointer"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="flex gap-2">
         <input
           ref={uploadInputRef}
           type="file"
+          multiple
           accept=".txt,.md,.pdf,.docx,.png,.jpg,.jpeg,.webp,.gif,.srt"
           hidden
           onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onUploadFile(f);
+            const list = Array.from(e.target.files || []);
+            const imgs = list.filter((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+            const others = list.filter((f) => !imgs.includes(f));
+            if (imgs.length > 0) stageImageFiles(imgs);
+            if (others.length > 0) onUploadFile(others[0]);
             e.target.value = '';
           }}
         />
@@ -269,6 +503,20 @@ export function ComposerBar({
           ref={textareaRef}
           value={input}
           rows={1}
+          onPaste={(e) => {
+            const items = Array.from(e.clipboardData?.items || []);
+            const pastedFiles: File[] = [];
+            for (const item of items) {
+              if (item.kind === 'file' && item.type.startsWith('image/')) {
+                const file = item.getAsFile();
+                if (file) pastedFiles.push(file);
+              }
+            }
+            if (pastedFiles.length > 0) {
+              e.preventDefault();
+              stageImageFiles(pastedFiles);
+            }
+          }}
           onChange={(e) => {
             setInput(e.target.value);
             e.target.style.height = 'auto';
@@ -302,7 +550,7 @@ export function ComposerBar({
           <Button
             size="icon"
             onClick={submitMessage}
-            disabled={!input.trim()}
+            disabled={!input.trim() && commentDrafts.length === 0 && stagedImages.length === 0}
           >
             <Send className="w-3.5 h-3.5" />
           </Button>

@@ -16,7 +16,9 @@ import { useTimelineStore } from '@/stores/timelineStore';
 import { useTaskStore } from '@/stores/taskStore';
 import { useSessionTimelineStore } from '@/stores/sessionTimelineStore';
 import { toast } from '@/stores/toastStore';
-import { requirementsApi, taskApi } from '@/services/api';
+import { requirementsApi, taskApi, workspaceApi } from '@/services/api';
+import { useVisualCommentStore } from '@/stores/visualCommentStore';
+import type { VisualComment } from '@/types/visualComment';
 import { StreamTimeoutError } from '@/services/api/ssePost';
 import { isSessionTimelineEnabled } from '@/features/sessionTimeline/flag';
 import { uid } from '@/lib/utils';
@@ -180,7 +182,7 @@ export function useRequirementsActions(params: {
     }
   }, [stopping, setStatus, addMessage, pushLocal, refreshQuestions]);
 
-  const sendChat = useCallback(async (sessionId: string, message: string) => {
+  const sendChat = useCallback(async (sessionId: string, message: string, attachedFiles?: File[]) => {
     addMessage({ id: uid('m'), role: 'user', content: message, timestamp: new Date().toISOString() });
     setBusy(true);
     setLiveReasoning('');
@@ -223,7 +225,82 @@ export function useRequirementsActions(params: {
         status?: unknown;
       } = {};
       const _pid = useProjectStore.getState().projectId || '';
+      // M1-FE-3：若存在待发送的预览画布框选批注草稿，先并发落盘双帧图与附件再随流发送
+      const vcStore = useVisualCommentStore.getState();
+      const pendingDrafts = vcStore.drafts.slice();
+      const uploadedComments: VisualComment[] = [];
+      if (pendingDrafts.length > 0) {
+        vcStore.setSubmitting(true);
+        try {
+          for (const d of pendingDrafts) {
+            let annotatedPath = d.annotated_frame_path;
+            let cropPath = d.crop_frame_path;
+            let attachedPaths = [...(d.attached_material_paths || [])];
+            if (_pid && d.annotatedBlob) {
+              try {
+                const up = await workspaceApi.uploadAnnotationFrames(
+                  _pid,
+                  d.comment_id,
+                  d.annotatedBlob,
+                  d.cropBlob ?? null,
+                );
+                annotatedPath = up.annotated_frame_path;
+                cropPath = up.crop_frame_path;
+              } catch {
+                /* 帧图上传失败不阻断批注坐标与文案发送 */
+              }
+            }
+            if (_pid && d.attachedFiles && d.attachedFiles.length > 0) {
+              try {
+                const batch = await workspaceApi.uploadMaterialsBatch(_pid, d.attachedFiles, 'annotations');
+                attachedPaths = [...attachedPaths, ...batch.paths];
+              } catch {
+                /* 忽略单条附件失败 */
+              }
+            }
+            uploadedComments.push({
+              comment_id: d.comment_id,
+              project_id: _pid || d.project_id,
+              session_id: sessionId,
+              time_sec: d.time_sec,
+              timecode: d.timecode,
+              scene_id: d.scene_id,
+              target_clip_ids: d.target_clip_ids,
+              target_asset_ids: d.target_asset_ids,
+              bbox: d.bbox,
+              canvas_size: d.canvas_size,
+              comment: d.comment,
+              annotated_frame_path: annotatedPath,
+              crop_frame_path: cropPath,
+              attached_material_paths: attachedPaths,
+              status: 'resolving',
+              resolution_note: '',
+            });
+          }
+          vcStore.mergeSubmittedComments(uploadedComments);
+        } finally {
+          vcStore.setSubmitting(false);
+        }
+      }
+
+      // M3-FE-2：若本次消息附带批量图片素材，先落盘工作区 materials/images/ 再随流发送
+      let attachedMaterialPaths: string[] = [];
+      if (_pid && attachedFiles && attachedFiles.length > 0) {
+        try {
+          const uploaded = await workspaceApi.uploadMaterialsBatch(_pid, attachedFiles, 'images');
+          attachedMaterialPaths = uploaded.paths ?? [];
+        } catch {
+          toast(i18nT('composer.batchUploadFailed'), 'error');
+        }
+      }
+
       let receivedAnyChunk = false;
+      const streamOpts = (uploadedComments.length > 0 || attachedMaterialPaths.length > 0)
+        ? {
+          ...(uploadedComments.length > 0 ? { visualComments: uploadedComments } : {}),
+          ...(attachedMaterialPaths.length > 0 ? { attachedMaterialPaths } : {}),
+        }
+        : undefined;
       res = await requirementsApi.streamChat(sessionId, message, (chunk) => {
         if (isStaleChat()) return;
         receivedAnyChunk = true;
@@ -258,7 +335,7 @@ export function useRequirementsActions(params: {
               : [...prev, q]));
           }
         }
-      }, signal, _pid);
+      }, signal, _pid, streamOpts);
 
       if (isStaleChat()) return;
       // S8：一旦收到任意流式分片/事件，严禁回退调用一次性 chat 造成双发重复消息

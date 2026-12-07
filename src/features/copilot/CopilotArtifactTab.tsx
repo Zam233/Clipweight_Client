@@ -46,6 +46,20 @@ export function CopilotArtifactTab({ path }: { path: string }) {
   const isImage = IMAGE_SUFFIXES.has(suffix);
   const isVideo = VIDEO_SUFFIXES.has(suffix);
   const isAudio = AUDIO_SUFFIXES.has(suffix);
+  const lowerPath = path.toLowerCase();
+  const stageBadge = lowerPath.endsWith('.plan.json')
+    ? i18nT('artifactStage.stageAPlan')
+    : lowerPath.endsWith('.prompt.md')
+      ? i18nT('artifactStage.stageBPrompt')
+      : '';
+  const displayText = React.useMemo(() => {
+    if (!text || suffix !== '.json') return text;
+    try {
+      return JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      return text;
+    }
+  }, [text, suffix]);
 
   React.useEffect(() => {
     let alive = true;
@@ -112,6 +126,14 @@ export function CopilotArtifactTab({ path }: { path: string }) {
         <div className="flex items-center gap-2 text-label-sm text-on-surface">
           <FileText className="h-3.5 w-3.5 text-primary" />
           <span className="truncate" data-testid="artifact-viewer-name">{basename(path)}</span>
+          {stageBadge && (
+            <span
+              data-testid="artifact-stage-badge"
+              className="shrink-0 rounded-cw-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+            >
+              {stageBadge}
+            </span>
+          )}
           {meta && (
             <span className="shrink-0 text-caption text-on-surface-variant/60">
               {(meta.size / 1024).toFixed(1)} KB{meta.truncated ? i18nT('feat_copilot.k_f41bcecb', { v0: meta.chars }) : ''}
@@ -162,7 +184,7 @@ export function CopilotArtifactTab({ path }: { path: string }) {
               data-testid="artifact-viewer-text"
               className="whitespace-pre-wrap break-words font-mono text-caption text-on-surface-variant"
             >
-              {text}
+              {displayText}
             </pre>
           )
         )}

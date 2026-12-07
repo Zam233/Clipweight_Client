@@ -1,9 +1,10 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { confirmBriefAction, confirmPlanAction } from './confirmActions';
 import { useAgentStore } from '@/stores/agentStore';
 import { requirementsApi } from '@/services/api';
+import type { PlanQuote, VisualDirection } from '@/services/api/requirements';
 import { Button } from '@/components/ui';
 import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import { Markdown } from '@/components/shared/Markdown';
@@ -11,7 +12,8 @@ import { uid } from '@/lib/utils';
 import { asText, textList } from '@/lib/render';
 import { PlanReviewPanel, type PlanView } from '@/features/plan/PlanReviewPanel';
 import { DisplaySpecsBlock } from '@/features/genui/DisplaySpecsBlock';
-import { MessageSquare, ThumbsDown, ThumbsUp, X, Send, Check, Loader2, ChevronLeft } from 'lucide-react';
+import { toast } from '@/stores/toastStore';
+import { MessageSquare, ThumbsDown, ThumbsUp, X, Send, Check, Loader2, ChevronLeft, Save, Sparkles, Clock } from 'lucide-react';
 
 interface ReviewPanelProps {
   brief?: NonNullable<ReturnType<typeof useAgentStore.getState>['creativeBrief']> | null;
@@ -42,8 +44,68 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
   const [showComment, setShowComment] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [savingPatch, setSavingPatch] = useState(false);
+  const [planDirty, setPlanDirty] = useState(false);
+  const [editedPlanView, setEditedPlanView] = useState<PlanView | null>(planView ?? null);
+  const isPlanReview = Boolean(planMarkdown || planView || plan);
+  const planObj = (plan && typeof plan === 'object' ? (plan as Record<string, unknown>) : null);
+  const initialVd = (planObj?.visual_direction as VisualDirection | undefined) ?? {};
+  const [visualDir, setVisualDir] = useState<VisualDirection>({
+    animation_style: initialVd.animation_style || 'editorial_clean',
+    motion_intensity: initialVd.motion_intensity || 'moderate',
+    transition_preference: initialVd.transition_preference || 'fade',
+    color_palette: {
+      primary: initialVd.color_palette?.primary || '#4F6BED',
+      accent: initialVd.color_palette?.accent || '#F59E0B',
+      surface: initialVd.color_palette?.surface || '#0E101A',
+    },
+    typography: {
+      heading_font: initialVd.typography?.heading_font || 'Noto Sans SC',
+      caption_font: initialVd.typography?.caption_font || 'Noto Sans SC',
+    },
+  });
+  const [quote, setQuote] = useState<PlanQuote | null>(
+    (planObj?.quote as PlanQuote | undefined) ?? null,
+  );
   useModalKeybindingGuard(true);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isPlanReview || !sessionId) return;
+    let alive = true;
+    void requirementsApi.getPlanQuote(sessionId).then((res) => {
+      if (alive && res?.quote) setQuote(res.quote);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [isPlanReview, sessionId]);
+
+  const savePlanPatch = useCallback(async () => {
+    if (!sessionId || !isPlanReview) return true;
+    setSavingPatch(true);
+    try {
+      const scenePatches = (editedPlanView?.sections ?? []).map((s, idx) => ({
+        index: idx,
+        scene_id: s.id,
+        title: s.name,
+        duration_sec: Math.max(0.5, Number((s.t1 ?? 0) - (s.t0 ?? 0))),
+      }));
+      const res = await requirementsApi.patchPlan(sessionId, {
+        visual_direction: visualDir,
+        transition_style: visualDir.transition_preference,
+        scene_patches: scenePatches,
+      });
+      if (res.production_plan) setPlan(res.production_plan as never);
+      if (res.quote) setQuote(res.quote);
+      setPlanDirty(false);
+      toast(i18nT('planReview.patchSaved'), 'success');
+      return true;
+    } catch {
+      toast(i18nT('planReview.patchFailed'), 'error');
+      return false;
+    } finally {
+      setSavingPatch(false);
+    }
+  }, [sessionId, isPlanReview, editedPlanView, visualDir, setPlan]);
 
   const onSelection = useCallback(() => {
     // 评注输入弹层打开时，忽略冒泡上来的 keyup/mouseup，避免清空 toolbarPos 导致输入框被卸载
@@ -122,6 +184,13 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
     // 防双击并发：同一时刻只允许一次确认，避免产生两条回复/两次管线启动
     if (confirming) return;
     setConfirming(true);
+    if (isPlanReview && planDirty) {
+      const ok = await savePlanPatch();
+      if (!ok) {
+        setConfirming(false);
+        return;
+      }
+    }
     useAgentStore.getState().setRequirementsBusy(true);
     // 立即关闭审阅界面并清理标注——LLM 生成转入后台执行，UI 不被阻塞
     onBack();
@@ -151,6 +220,18 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
           {planMarkdown ? i18nT('feat_agent.k_d2dcd48d') : i18nT('feat_agent.k_a4d2c4f1')}
         </span>
         <div className="flex items-center gap-1.5 ml-auto">
+          {isPlanReview && planDirty && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void savePlanPatch()}
+              disabled={savingPatch || confirming}
+              data-testid="review-save-patch"
+            >
+              {savingPatch ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              {i18nT('planReview.savePatch')}
+            </Button>
+          )}
           <Button size="sm" variant="outline" onClick={sendFeedback} disabled={submitting || annotations.length === 0}>
             {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             {i18nT('feat_agent.k_abf1d3c4')} </Button>
@@ -233,12 +314,165 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
             hideActions
             className="mb-4"
           />
+          {isPlanReview && quote && (
+            <div
+              data-testid="plan-quote-banner"
+              className="mb-4 rounded-cw-md border border-primary/25 bg-primary/5 px-3 py-2.5 text-caption"
+            >
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="inline-flex items-center gap-1 font-semibold text-on-surface">
+                  <Clock className="w-3.5 h-3.5 text-primary" />
+                  {i18nT('planReview.quoteTitle')}
+                </span>
+                <span className="text-on-surface-variant">
+                  {i18nT('planReview.quoteCounts', {
+                    v0: quote.scene_count,
+                    v1: quote.shot_count,
+                  })}
+                </span>
+                <span className="font-mono text-on-surface">
+                  {i18nT('planReview.quoteWall', {
+                    v0: Math.max(1, Math.round(quote.estimated_wall_sec_min / 60)),
+                    v1: Math.max(1, Math.round(quote.estimated_wall_sec_max / 60)),
+                  })}
+                </span>
+                {quote.estimated_cost_usd_max > 0 ? (
+                  <span className="font-mono text-primary">
+                    ${quote.estimated_cost_usd_min.toFixed(3)} – ${quote.estimated_cost_usd_max.toFixed(3)}
+                  </span>
+                ) : (
+                  <span className="text-on-surface-variant/80">
+                    {i18nT('planReview.quoteCostUnknown')}
+                  </span>
+                )}
+              </div>
+              {quote.unknown_cost_items.length > 0 && (
+                <p className="mt-1 text-[11px] text-on-surface-variant/75">
+                  {i18nT('planReview.quoteUnknownItems', { v0: quote.unknown_cost_items.join(', ') })}
+                </p>
+              )}
+            </div>
+          )}
+          {isPlanReview && (
+            <div
+              data-testid="plan-visual-direction-card"
+              className="mb-4 rounded-cw-md border border-outline-variant/30 bg-surface-container p-3 space-y-2.5"
+            >
+              <div className="flex items-center gap-1.5 text-label-sm font-semibold text-on-surface">
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                <span>{i18nT('planReview.visualDirectionTitle')}</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-caption">
+                <label className="space-y-1">
+                  <span className="text-on-surface-variant block">{i18nT('planReview.animationStyle')}</span>
+                  <select
+                    value={visualDir.animation_style || 'editorial_clean'}
+                    onChange={(e) => {
+                      setVisualDir((v) => ({ ...v, animation_style: e.target.value }));
+                      setPlanDirty(true);
+                    }}
+                    className="w-full rounded-cw-xs border border-outline-variant/40 bg-surface px-2 py-1 text-caption text-on-surface"
+                  >
+                    <option value="editorial_clean">editorial_clean</option>
+                    <option value="kinetic_typo">kinetic_typo</option>
+                    <option value="infographic_data">infographic_data</option>
+                    <option value="meme_fast_cut">meme_fast_cut</option>
+                    <option value="cinematic_minimal">cinematic_minimal</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-on-surface-variant block">{i18nT('planReview.motionIntensity')}</span>
+                  <select
+                    value={visualDir.motion_intensity || 'moderate'}
+                    onChange={(e) => {
+                      setVisualDir((v) => ({ ...v, motion_intensity: e.target.value }));
+                      setPlanDirty(true);
+                    }}
+                    className="w-full rounded-cw-xs border border-outline-variant/40 bg-surface px-2 py-1 text-caption text-on-surface"
+                  >
+                    <option value="subtle">subtle</option>
+                    <option value="moderate">moderate</option>
+                    <option value="high">high</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-on-surface-variant block">{i18nT('planReview.transitionPref')}</span>
+                  <select
+                    value={visualDir.transition_preference || 'fade'}
+                    onChange={(e) => {
+                      setVisualDir((v) => ({ ...v, transition_preference: e.target.value }));
+                      setPlanDirty(true);
+                    }}
+                    className="w-full rounded-cw-xs border border-outline-variant/40 bg-surface px-2 py-1 text-caption text-on-surface"
+                  >
+                    <option value="fade">fade</option>
+                    <option value="cut">cut</option>
+                    <option value="crossfade">crossfade</option>
+                    <option value="wipe">wipe</option>
+                  </select>
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-caption">
+                <label className="inline-flex items-center gap-1.5">
+                  <span className="text-on-surface-variant">{i18nT('planReview.primaryColor')}</span>
+                  <input
+                    type="color"
+                    value={visualDir.color_palette?.primary || '#4F6BED'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setVisualDir((v) => ({
+                        ...v,
+                        color_palette: { ...(v.color_palette || {}), primary: val },
+                      }));
+                      setPlanDirty(true);
+                    }}
+                    className="h-5 w-7 cursor-pointer rounded border border-outline-variant/40 bg-transparent"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <span className="text-on-surface-variant">{i18nT('planReview.accentColor')}</span>
+                  <input
+                    type="color"
+                    value={visualDir.color_palette?.accent || '#F59E0B'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setVisualDir((v) => ({
+                        ...v,
+                        color_palette: { ...(v.color_palette || {}), accent: val },
+                      }));
+                      setPlanDirty(true);
+                    }}
+                    className="h-5 w-7 cursor-pointer rounded border border-outline-variant/40 bg-transparent"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5 flex-1 min-w-[140px]">
+                  <span className="text-on-surface-variant shrink-0">{i18nT('planReview.headingFont')}</span>
+                  <input
+                    type="text"
+                    value={asText(visualDir.typography?.heading_font || 'Noto Sans SC')}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setVisualDir((v) => ({
+                        ...v,
+                        typography: { ...(v.typography || {}), heading_font: val },
+                      }));
+                      setPlanDirty(true);
+                    }}
+                    className="w-full rounded-cw-xs border border-outline-variant/40 bg-surface px-2 py-0.5 text-caption text-on-surface"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
           {planView && (
             <div className="mb-4">
               <PlanReviewPanel
                 plan={planView}
                 brief={(brief as unknown as Record<string, unknown>) ?? undefined}
-                readOnly
+                onChange={(next) => {
+                  setEditedPlanView(next);
+                  setPlanDirty(true);
+                }}
                 hideConfirm
               />
             </div>

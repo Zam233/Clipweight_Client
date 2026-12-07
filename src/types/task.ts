@@ -137,7 +137,14 @@ export type TaskEventType =
   | 'progress'
   // 终止机制收口（devplan 2026-11-02 §4）
   | 'goal_update'
-  | 'soft_landing';
+  | 'soft_landing'
+  // M1–M4 成熟工作流事件（2026-12-04 PRD，与后端 EVENT_TYPES 同步）
+  | 'visual_comment_status'
+  | 'subagent_state_change'
+  | 'scene_team_init'
+  | 'scene_status_update'
+  | 'scene_team_merge'
+  | 'delivery_summary';
 
 export interface PlanStep {
   id: string;
@@ -403,6 +410,15 @@ export interface TaskRunDetail {
   [key: string]: unknown;
 }
 
+/** M3-BE-1：批量多题澄清中的单道子题 */
+export interface TaskSubQuestion {
+  id: string;
+  question: string;
+  options?: Array<{ id: string; label: string; detail?: string }>;
+  multi_select?: boolean;
+  allow_free_text?: boolean;
+}
+
 /** `GET /api/task/{id}/questions` 的一条（后端 question 公开结构） */
 export interface TaskQuestionItem {
   question_id: string;
@@ -415,6 +431,8 @@ export interface TaskQuestionItem {
   timeout_sec?: number;
   deadline_at?: number;
   context_refs?: string[];
+  multi_select?: boolean;
+  questions?: TaskSubQuestion[];
   status?: string;
   created_at?: number;
   answer?: Record<string, unknown> | null;

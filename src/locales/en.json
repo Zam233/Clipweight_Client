@@ -3564,7 +3564,8 @@
     "moveClipUp": "Move Track Up",
     "moveClipDown": "Move Track Down",
     "addKeyframe": "Add Keyframe at Playhead",
-    "redoAlt": "Redo (Ctrl+Y)"
+    "redoAlt": "Redo (Ctrl+Y)",
+    "previewComment": "Preview region comment mode"
   },
   "httpError": {
     "s400": "Invalid request parameters",
@@ -3628,5 +3629,97 @@
     "roleBoundToast": "{{v0}} → {{v1}} (model {{v2}})",
     "webhookSendFailed": "Send failed: {{v0}}",
     "ragIndexStatus": "Index status: {{v0}} · {{v1}} docs"
+  },
+  "visualComment": {
+    "toolbarButton": "Comment",
+    "toolbarTooltip": "Draw a region on the preview to annotate (Shift+C)",
+    "bannerHint": "Draw a region to comment · {{v0}}",
+    "exitMode": "Exit (Esc)",
+    "popoverTitle": "Add Preview Comment",
+    "placeholder": "Describe what to fix (e.g. swap asset, fix typo, move position)… Enter to queue, Ctrl+Enter to send",
+    "chipReplaceMedia": "Swap media",
+    "chipFixText": "Fix text/typo",
+    "chipAdjustLayout": "Adjust layout",
+    "chipChangeAnim": "Change motion",
+    "chipRemoveElement": "Remove element",
+    "attachRef": "Attach ref",
+    "attachRefTitle": "Attach 1–3 local replacement images",
+    "addDraft": "Add draft",
+    "sendNow": "Send now",
+    "pillCount": "{{v0}} comments",
+    "clearAll": "Clear all",
+    "defaultSendMessage": "Please update the targeted scenes and assets based on the {{v0}} attached preview comments.",
+    "statusResolving": "Resolving comment",
+    "statusResolved": "Comment resolved",
+    "statusNeedsInput": "Needs follow-up"
+  },
+  "sceneTeam": {
+    "title": "Scene Team",
+    "runningCount": "{{v0}} running",
+    "failedCount": "{{v0}} failed"
+  },
+  "subagentRevive": {
+    "title": "Revive Subagent with Follow-up Message",
+    "placeholder": "Send follow-up instructions (keeps full history)…",
+    "send": "Send",
+    "sending": "Running…",
+    "sentSuccess": "Subagent revived and completed turn",
+    "sentFailed": "Failed to revive subagent"
+  },
+  "toolGroup": {
+    "summary": "Grouped {{v0}} operations ({{v1}} tools · {{v2}} subagents · {{v3}} skills)",
+    "running": "Running"
+  },
+  "planReview": {
+    "savePatch": "Save edits",
+    "patchSaved": "Plan revisions saved",
+    "patchFailed": "Failed to save plan revisions",
+    "quoteTitle": "Pre-run Estimate",
+    "quoteCounts": "{{v0}} scenes · {{v1}} shots",
+    "quoteWall": "Est. {{v0}}–{{v1}} min",
+    "quoteCostUnknown": "Plugin pricing not declared",
+    "quoteUnknownItems": "Items with undeclared pricing (excluded from total): {{v0}}",
+    "visualDirectionTitle": "Visual & Motion Direction",
+    "animationStyle": "Animation Style",
+    "motionIntensity": "Motion Intensity",
+    "transitionPref": "Transition",
+    "primaryColor": "Primary",
+    "accentColor": "Accent",
+    "headingFont": "Heading Font"
+  },
+  "composer": {
+    "stagedImagesCount": "{{v0}} staged images (auto-routed to scenes on send)",
+    "defaultImagesMessage": "Please route the {{v0}} attached materials to the matching scenes and update the cut.",
+    "batchUploadFailed": "Batch image upload failed; please retry"
+  },
+  "deliverySummary": {
+    "title": "Delivery Summary",
+    "scenesUnit": " scenes",
+    "hitRate": "Assets matched {{v0}}/{{v1}}",
+    "judgeSummary": "VLM Check {{v0}}/{{v1}} passed",
+    "jumpToTime": "Seek preview to scene timecode",
+    "unassignedTitle": "Unassigned materials ({{v0}})",
+    "animationArtifactsTitle": "Two-Stage Animation Artifacts (Read-only)"
+  },
+  "artifactStage": {
+    "stageAPlan": "Stage A Blueprint",
+    "stageBPrompt": "Stage B Prompt"
+  },
+  "diffScene": {
+    "allScenes": "All scenes",
+    "toggleSceneBatch": "Toggle all changes in this scene"
+  },
+  "questionGroup": {
+    "submitAll": "Submit all answers",
+    "submitMulti": "Submit selected",
+    "submittedBatch": "Submitted {{v0}} answers"
+  },
+  "eventLabels": {
+    "visualCommentStatus": "Visual comment status",
+    "subagentStateChange": "Subagent state",
+    "sceneTeamInit": "Scene team init",
+    "sceneStatusUpdate": "Scene status update",
+    "sceneTeamMerge": "Scene team merge",
+    "deliverySummary": "Delivery summary"
   }
 }

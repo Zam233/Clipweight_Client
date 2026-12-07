@@ -31,6 +31,8 @@ function clipLine(clip: Clip, kind: ClipKind, index: number): string {
   const start = Number.isFinite(clip.start_sec) ? clip.start_sec.toFixed(2) : '?';
   const dur = Number.isFinite(clip.duration_sec) ? clip.duration_sec.toFixed(2) : '?';
   const bits: string[] = [`${index + 1}. id=${clip.id}`, `kind=${kind}`, `t=${start}s+${dur}s`];
+  if (clip.scene_id) bits.push(`scene=${clip.scene_id}`);
+  if (clip.shot_id) bits.push(`shot=${clip.shot_id}`);
   if (clip.track_id) bits.push(`track=${clip.track_id}`);
   const text = typeof clip.text === 'string' ? clip.text.trim() : '';
   if (text) bits.push(`text=${JSON.stringify(text.slice(0, 80))}`);

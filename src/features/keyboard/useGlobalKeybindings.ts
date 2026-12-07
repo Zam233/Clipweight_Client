@@ -17,6 +17,7 @@ import {
   useClipAttributeClipboard,
 } from '@/features/properties/clipAttributeClipboard';
 import { toast } from '@/stores/toastStore';
+import { useVisualCommentStore } from '@/stores/visualCommentStore';
 import type { Clip } from '@/types/timeline';
 
 export function useGlobalKeybindings() {
@@ -429,6 +430,16 @@ export function useGlobalKeybindings() {
         handler: toolRazor },
       { id: 'tool-range', combo: 'r', label: i18nT('feat_keyboard.k_5de31442'), category: i18nT('feat_keyboard.k_a72ef18d'),
         handler: toolRange },
+      // M1-FE-3: 预览画布框选批注模式（Shift+C，零冲突，避开 C 剃刀工具）
+      { id: 'preview-comment', combo: 'shift+c', label: i18nT('keybindings.previewComment'), category: i18nT('keybindings.catTools'),
+        handler: () => {
+          const vc = useVisualCommentStore.getState();
+          const next = vc.mode === 'comment' ? 'select' : 'comment';
+          if (next === 'comment' && usePreviewStore.getState().isPlaying) {
+            usePreviewStore.getState().setPlaying(false);
+          }
+          vc.setMode(next);
+        } },
       // M10: 吸附切换快捷键（Alt+S，与 Ctrl+S 保存不冲突）
       { id: 'toggle-snap', combo: 'alt+s', label: i18nT('feat_keyboard.k_0657a0bc'), category: i18nT('admin_subtitleTools.k_b8c6cc90'),
         handler: () => {
