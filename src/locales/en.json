@@ -3697,5 +3697,9 @@
     "jumpToTime": "Seek preview to scene timecode",
     "unassignedTitle": "Unassigned materials ({{v0}})",
     "animationArtifactsTitle": "Two-Stage Animation Artifacts (Read-only)"
+  },
+  "artifactStage": {
+    "stageAPlan": "Stage A Blueprint",
+    "stageBPrompt": "Stage B Prompt"
   }
 }

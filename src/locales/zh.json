@@ -3697,5 +3697,9 @@
     "jumpToTime": "跳转到该幕时间码",
     "unassignedTitle": "未采用素材（{{v0}} 项，如实说明）",
     "animationArtifactsTitle": "两阶段动画产物溯源（只读）"
+  },
+  "artifactStage": {
+    "stageAPlan": "Stage A 蓝图",
+    "stageBPrompt": "Stage B 提示词"
   }
 }
