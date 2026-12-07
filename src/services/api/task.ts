@@ -158,6 +158,8 @@ export const taskApi = {
   async answer(taskId: string, body: {
     questionId: string;
     optionId?: string | null;
+    optionIds?: string[];
+    answers?: Record<string, unknown>;
     text?: string | null;
   }): Promise<{
     task_id: string;
@@ -170,8 +172,24 @@ export const taskApi = {
     const { data } = await getApiClient().post(`/api/task/${taskId}/answer`, {
       question_id: body.questionId,
       option_id: body.optionId ?? null,
+      ...(body.optionIds?.length ? { option_ids: body.optionIds } : {}),
+      ...(body.answers ? { answers: body.answers } : {}),
       text: body.text ?? null,
     });
+    return data;
+  },
+
+  /** M2-FE-1：单幕重跑 / 唤醒该幕 Subagent 执行局部修订 */
+  async rerunScene(taskId: string, sceneId: string, instruction = ''): Promise<{
+    task_id: string;
+    scene_id: string;
+    mode: string;
+    result: Record<string, unknown>;
+  }> {
+    const { data } = await getApiClient().post(
+      `/api/task/${encodeURIComponent(taskId)}/scenes/${encodeURIComponent(sceneId)}/rerun`,
+      instruction ? { instruction } : {},
+    );
     return data;
   },
 

@@ -7,6 +7,7 @@ import type { Track, Clip } from '@/types/timeline';
 import { t as i18nT } from '@/i18n';
 import type { MotionSpecMarker } from '@/features/textMotion/markers';
 import { useTimelineStore } from '@/stores/timelineStore';
+import { useVisualCommentStore } from '@/stores/visualCommentStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { usePreviewStore } from '@/stores/previewStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -21,6 +22,7 @@ import {
 } from './types';
 import {
   drawBackground, drawTrackLanes, drawRuler, drawTrackHeaders,
+  drawSceneBand, drawCommentPins,
   drawClip, drawPlayhead, drawMarkers, drawMotionSpecMarkers, drawSnapGuide, drawMarquee, drawEmptyState,
   drawHorizontalScrollbar, drawVerticalScrollbar, drawInteractionHud, drawTimelineDiffOverlay,
 } from './renderers';
@@ -310,6 +312,27 @@ export class TimelineEngine {
     if (this.drag.marquee) drawMarquee(ctx, this.drag.marquee);
     drawTrackHeaders(ctx, L, tracks, selection.selectedTrackId, this.hoveredTrackId);
     drawRuler(ctx, L, timeline.fps);
+    if (timeline.scenes && timeline.scenes.length > 0) {
+      drawSceneBand(ctx, L, timeline.scenes);
+    }
+    const vcState = useVisualCommentStore.getState();
+    if (vcState.drafts.length > 0 || vcState.comments.length > 0) {
+      const pins = [
+        ...vcState.comments.map((c) => ({
+          comment_id: c.comment_id,
+          time_sec: c.time_sec,
+          status: c.status,
+          highlighted: vcState.highlightedCommentId === c.comment_id,
+        })),
+        ...vcState.drafts.map((d) => ({
+          comment_id: d.comment_id,
+          time_sec: d.time_sec,
+          status: 'draft',
+          highlighted: vcState.highlightedCommentId === d.comment_id,
+        })),
+      ];
+      drawCommentPins(ctx, L, pins);
+    }
     drawMarkers(ctx, L, this.markers);
     drawMotionSpecMarkers(ctx, L, this.motionSpecMarkers);
     drawPlayhead(ctx, L, playhead);

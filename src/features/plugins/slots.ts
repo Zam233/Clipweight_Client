@@ -25,6 +25,7 @@ export type SlotName =
   | 'export.preset'        // 导出预设
   | 'settings.section'     // 设置页分区
   | 'create.dub'           // 「开始创作」向导 03 配音与字幕步骤的内容（裁定 C，2026-11-02）
+  | 'preview.toolbar'      // 预览监视器顶栏扩展按钮（M1-FE-2，2026-12-04）
   | 'app.overlay'          // 全局浮层（插件声明式提示/引导，如可安装依赖）
   | 'shortcut';            // 快捷键
 
@@ -42,6 +43,7 @@ export const SLOT_NAMES: readonly SlotName[] = [
   'export.preset',
   'settings.section',
   'create.dub',
+  'preview.toolbar',
   'app.overlay',
   'shortcut',
 ] as const;

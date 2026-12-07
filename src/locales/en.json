@@ -3648,7 +3648,10 @@
     "sendNow": "Send now",
     "pillCount": "{{v0}} comments",
     "clearAll": "Clear all",
-    "defaultSendMessage": "Please update the targeted scenes and assets based on the {{v0}} attached preview comments."
+    "defaultSendMessage": "Please update the targeted scenes and assets based on the {{v0}} attached preview comments.",
+    "statusResolving": "Resolving comment",
+    "statusResolved": "Comment resolved",
+    "statusNeedsInput": "Needs follow-up"
   },
   "sceneTeam": {
     "title": "Scene Team",
@@ -3701,5 +3704,22 @@
   "artifactStage": {
     "stageAPlan": "Stage A Blueprint",
     "stageBPrompt": "Stage B Prompt"
+  },
+  "diffScene": {
+    "allScenes": "All scenes",
+    "toggleSceneBatch": "Toggle all changes in this scene"
+  },
+  "questionGroup": {
+    "submitAll": "Submit all answers",
+    "submitMulti": "Submit selected",
+    "submittedBatch": "Submitted {{v0}} answers"
+  },
+  "eventLabels": {
+    "visualCommentStatus": "Visual comment status",
+    "subagentStateChange": "Subagent state",
+    "sceneTeamInit": "Scene team init",
+    "sceneStatusUpdate": "Scene status update",
+    "sceneTeamMerge": "Scene team merge",
+    "deliverySummary": "Delivery summary"
   }
 }

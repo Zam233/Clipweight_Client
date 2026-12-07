@@ -2,7 +2,7 @@
  * Timeline renderers — pure Canvas 2D drawing functions.
  * Aesthetic: Premiere Pro density + Material You color science.
  */
-import type { Track, Clip, ClipKind } from '@/types/timeline';
+import type { Track, Clip, ClipKind, TimelineSceneSpan } from '@/types/timeline';
 import { t as i18nT } from '@/i18n';
 import { TRACK_COLORS } from '@/types/timeline';
 import type { TimelineLayout, Marker } from './types';
@@ -973,5 +973,91 @@ export function drawInteractionHud(
   ctx.fillStyle = '#E5E7EB';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, bx + 7, by + h / 2);
+  ctx.restore();
+}
+
+const SCENE_BAND_COLORS = ['#4F8CFF', '#8B5CF6', '#10B981', '#F59E0B', '#EC4899', '#06B6D4'];
+
+/** M2-FE-2：标尺下方 18px 幕/章节色带（仅当 timeline.scenes 非空时绘制）。 */
+export function drawSceneBand(
+  ctx: CanvasRenderingContext2D,
+  L: TimelineLayout,
+  scenes?: TimelineSceneSpan[],
+) {
+  if (!scenes || scenes.length === 0) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(L.headerW, L.rulerH - 18, L.width - L.headerW, 18);
+  ctx.clip();
+
+  ctx.font = `600 10px ${SANS}`;
+  ctx.textBaseline = 'middle';
+
+  for (let i = 0; i < scenes.length; i++) {
+    const sc = scenes[i];
+    const x1 = timeToX(sc.start_sec, L);
+    const x2 = timeToX(sc.end_sec, L);
+    const w = Math.max(2, x2 - x1);
+    if (x2 < L.headerW || x1 > L.width) continue;
+
+    const color = SCENE_BAND_COLORS[i % SCENE_BAND_COLORS.length];
+    const y = L.rulerH - 17;
+    const h = 15;
+    ctx.fillStyle = rgba(color, 0.22);
+    roundRect(ctx, x1 + 1, y, Math.max(2, w - 2), h, 3);
+    ctx.fill();
+    ctx.strokeStyle = rgba(color, 0.6);
+    ctx.lineWidth = 1;
+    roundRect(ctx, x1 + 1.5, y + 0.5, Math.max(1, w - 3), h - 1, 3);
+    ctx.stroke();
+
+    if (w >= 34) {
+      ctx.fillStyle = '#E5E7EB';
+      const label = sc.title ? `${sc.scene_id} ${sc.title}` : sc.scene_id;
+      const maxChars = Math.max(3, Math.floor((w - 10) / 7));
+      const trimmed = label.length > maxChars ? `${label.slice(0, maxChars - 1)}…` : label;
+      ctx.fillText(trimmed, Math.max(L.headerW + 4, x1 + 5), y + h / 2 + 0.5);
+    }
+  }
+  ctx.restore();
+}
+
+export interface TimelineCommentPin {
+  comment_id: string;
+  time_sec: number;
+  status?: string;
+  highlighted?: boolean;
+}
+
+/** M1-FE-3：时间轴标尺上的预览批注气泡图钉。 */
+export function drawCommentPins(
+  ctx: CanvasRenderingContext2D,
+  L: TimelineLayout,
+  pins: TimelineCommentPin[],
+) {
+  if (!pins || pins.length === 0) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(L.headerW, 0, L.width - L.headerW, L.rulerH);
+  ctx.clip();
+
+  for (let i = 0; i < pins.length; i++) {
+    const pin = pins[i];
+    const x = timeToX(pin.time_sec, L);
+    if (x < L.headerW - 8 || x > L.width + 8) continue;
+    const isResolved = pin.status === 'resolved';
+    const fill = pin.highlighted ? '#F59E0B' : isResolved ? '#10B981' : '#EF4444';
+    const cy = 9;
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(x, cy, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `700 8px ${MONO}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), x, cy + 0.5);
+  }
+  ctx.textAlign = 'left';
   ctx.restore();
 }

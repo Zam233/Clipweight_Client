@@ -19,6 +19,7 @@ import { Minimize, Volume2, VolumeX, ZoomIn, ZoomOut, Play, Pause, MessageSquare
 import { Tooltip } from '@/components/ui';
 import { PreviewControls } from './components/PreviewControls';
 import { PreviewCommentOverlay } from './components/PreviewCommentOverlay';
+import { Slot } from '@/features/plugins/Slot';
 import { useVisualCommentStore } from '@/stores/visualCommentStore';
 import { toast } from '@/stores/toastStore';
 import { resolveCanvasClickAction } from './canvasClickAction';
@@ -644,6 +645,7 @@ export function PreviewPanel() {
               )}
             </button>
           </Tooltip>
+          <Slot name="preview.toolbar" />
           <span className="w-px h-3.5 bg-outline-variant/40 mx-0.5" aria-hidden="true" />
           <Tooltip content={i18nT('feat_preview.k_1e18de1f')}>
             <button onClick={() => setZoomLevel(Math.max(0.25, zoomLevel - 0.25))}

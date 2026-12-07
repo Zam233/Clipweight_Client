@@ -80,6 +80,13 @@ export const EVENT_CN: Record<TaskEventType, string> = {
   // 终止机制收口（devplan 2026-11-02 §4）
   get goal_update() { return i18nT('feat_task.k_a1db6753'); },
   get soft_landing() { return i18nT('feat_task.k_88b82f40'); },
+  // M1–M4 成熟工作流事件
+  get visual_comment_status() { return i18nT('eventLabels.visualCommentStatus'); },
+  get subagent_state_change() { return i18nT('eventLabels.subagentStateChange'); },
+  get scene_team_init() { return i18nT('eventLabels.sceneTeamInit'); },
+  get scene_status_update() { return i18nT('eventLabels.sceneStatusUpdate'); },
+  get scene_team_merge() { return i18nT('eventLabels.sceneTeamMerge'); },
+  get delivery_summary() { return i18nT('eventLabels.deliverySummary'); },
 };
 
 /**

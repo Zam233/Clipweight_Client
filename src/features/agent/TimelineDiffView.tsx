@@ -54,6 +54,7 @@ export function TimelineDiffView({
   );
 
   const [mergeMode, setMergeMode] = useState(false);
+  const [sceneFilter, setSceneFilter] = useState<string>('ALL');
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
   const [removals, setRemovals] = useState<Set<string>>(new Set());
   const [expandedModIds, setExpandedModIds] = useState<Set<string>>(new Set());
@@ -108,6 +109,46 @@ export function TimelineDiffView({
     setAccepted(new Set());
     setRemovals(new Set());
   };
+
+  // M2-FE-2：按 scene_id 分组统计，支持按幕筛选与按幕批量勾选合并
+  const sceneIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of diff.addedClips) if (c.scene_id) set.add(c.scene_id);
+    for (const m of diff.modifiedClips) if (m.proposed.scene_id || m.current.scene_id) set.add(m.proposed.scene_id || m.current.scene_id || '');
+    for (const c of diff.removedClips) if (c.scene_id) set.add(c.scene_id);
+    set.delete('');
+    return Array.from(set).sort();
+  }, [diff]);
+
+  const toggleSceneBatch = (sid: string) => {
+    const nextAcc = new Set(accepted);
+    const nextRem = new Set(removals);
+    const sceneAddIds = diff.addedClips.filter((c) => c.scene_id === sid).map((c) => c.id);
+    const sceneModIds = diff.modifiedClips
+      .filter((m) => (m.proposed.scene_id || m.current.scene_id) === sid)
+      .map((m) => m.proposed.id);
+    const sceneRemIds = diff.removedClips.filter((c) => c.scene_id === sid).map((c) => c.id);
+    const allSelected = [...sceneAddIds, ...sceneModIds].every((id) => nextAcc.has(id))
+      && sceneRemIds.every((id) => nextRem.has(id));
+    for (const id of [...sceneAddIds, ...sceneModIds]) {
+      if (allSelected) nextAcc.delete(id); else nextAcc.add(id);
+    }
+    for (const id of sceneRemIds) {
+      if (allSelected) nextRem.delete(id); else nextRem.add(id);
+    }
+    setAccepted(nextAcc);
+    setRemovals(nextRem);
+  };
+
+  const visibleAdded = sceneFilter === 'ALL'
+    ? diff.addedClips
+    : diff.addedClips.filter((c) => c.scene_id === sceneFilter);
+  const visibleModified = sceneFilter === 'ALL'
+    ? diff.modifiedClips
+    : diff.modifiedClips.filter((m) => (m.proposed.scene_id || m.current.scene_id) === sceneFilter);
+  const visibleRemoved = sceneFilter === 'ALL'
+    ? diff.removedClips
+    : diff.removedClips.filter((c) => c.scene_id === sceneFilter);
 
   const submitRework = async () => {
     const sid = useAgentStore.getState().requirementsSessionId;
@@ -239,14 +280,54 @@ export function TimelineDiffView({
         </div>
       </div>
 
+      {sceneIds.length > 0 && (
+        <div
+          data-testid="diff-scene-groups"
+          className="flex flex-wrap items-center gap-1 border-b border-outline-variant/20 bg-surface-container-low px-3 py-1.5 shrink-0"
+        >
+          <button
+            type="button"
+            onClick={() => setSceneFilter('ALL')}
+            className={`rounded-cw-xs px-2 py-0.5 text-[11px] cursor-pointer ${
+              sceneFilter === 'ALL' ? 'bg-primary text-on-primary' : 'bg-surface text-on-surface-variant hover:text-on-surface'
+            }`}
+          >
+            {i18nT('diffScene.allScenes')}
+          </button>
+          {sceneIds.map((sid) => (
+            <div key={sid} className="inline-flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => setSceneFilter(sid)}
+                className={`rounded-cw-xs px-2 py-0.5 font-mono text-[11px] cursor-pointer ${
+                  sceneFilter === sid ? 'bg-primary text-on-primary' : 'bg-surface text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                {sid}
+              </button>
+              {mergeMode && (
+                <button
+                  type="button"
+                  onClick={() => toggleSceneBatch(sid)}
+                  title={i18nT('diffScene.toggleSceneBatch')}
+                  className="rounded-cw-xs border border-outline-variant/40 px-1 py-0.5 text-[10px] text-primary hover:bg-primary/10 cursor-pointer"
+                >
+                  ✓
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="p-3 space-y-1.5 max-h-60 overflow-y-auto flex-1 min-h-0">
         {/* added */}
-        {diff.addedClips.map((c) => (
+        {visibleAdded.map((c) => (
           <DiffRow
             key={`add-${c.id}`}
             kind={c.kind}
             verb="add"
-            label={clipName(c)}
+            label={c.scene_id ? `[${c.scene_id}] ${clipName(c)}` : clipName(c)}
             detail={`+${c.duration_sec.toFixed(1)}s @ ${c.start_sec.toFixed(1)}s`}
             mergeMode={mergeMode}
             checked={accepted.has(c.id)}
@@ -255,7 +336,7 @@ export function TimelineDiffView({
           />
         ))}
         {/* modified (with expandable before -> after field diffs) */}
-        {diff.modifiedClips.map((m) => (
+        {visibleModified.map((m) => (
           <ModifiedDiffRow
             key={`mod-${m.proposed.id}`}
             mod={m}
@@ -268,12 +349,12 @@ export function TimelineDiffView({
           />
         ))}
         {/* removed */}
-        {diff.removedClips.map((c) => (
+        {visibleRemoved.map((c) => (
           <DiffRow
             key={`rem-${c.id}`}
             kind={c.kind}
             verb="remove"
-            label={clipName(c)}
+            label={c.scene_id ? `[${c.scene_id}] ${clipName(c)}` : clipName(c)}
             detail={`-${c.duration_sec.toFixed(1)}s @ ${c.start_sec.toFixed(1)}s`}
             mergeMode={mergeMode}
             checked={removals.has(c.id)}

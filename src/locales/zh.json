@@ -3648,7 +3648,10 @@
     "sendNow": "立即发送",
     "pillCount": "{{v0}} 条批注",
     "clearAll": "清空全部",
-    "defaultSendMessage": "请根据附带的 {{v0}} 条预览画布框选批注定向修改对应场景与素材。"
+    "defaultSendMessage": "请根据附带的 {{v0}} 条预览画布框选批注定向修改对应场景与素材。",
+    "statusResolving": "批注处理中",
+    "statusResolved": "批注已修复",
+    "statusNeedsInput": "批注待确认"
   },
   "sceneTeam": {
     "title": "幕并发团队",
@@ -3701,5 +3704,22 @@
   "artifactStage": {
     "stageAPlan": "Stage A 蓝图",
     "stageBPrompt": "Stage B 提示词"
+  },
+  "diffScene": {
+    "allScenes": "全部幕",
+    "toggleSceneBatch": "按幕全选/取消勾选"
+  },
+  "questionGroup": {
+    "submitAll": "提交全部回答",
+    "submitMulti": "提交已选项",
+    "submittedBatch": "已提交 {{v0}} 项回答"
+  },
+  "eventLabels": {
+    "visualCommentStatus": "预览批注状态",
+    "subagentStateChange": "子 Agent 状态",
+    "sceneTeamInit": "幕团队初始化",
+    "sceneStatusUpdate": "幕进度更新",
+    "sceneTeamMerge": "幕补丁合入",
+    "deliverySummary": "交付摘要"
   }
 }

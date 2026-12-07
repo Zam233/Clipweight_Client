@@ -27,8 +27,14 @@ import { describeApiError } from './taskApiError';
 interface Props {
   /** 任务侧：直接调 `/api/task/{id}/answer` */
   taskId?: string;
-  /** 需求会话侧：由调用方提供提交实现（M5c 接入） */
-  onSubmit?: (ans: { questionId: string; optionId?: string | null; text?: string | null }) => Promise<void>;
+  /** 需求会话侧：由调用方提供提交实现（M5c 接入；M3-FE-1 扩展 optionIds & answers 批量作答） */
+  onSubmit?: (ans: {
+    questionId: string;
+    optionId?: string | null;
+    optionIds?: string[];
+    answers?: Record<string, unknown>;
+    text?: string | null;
+  }) => Promise<void>;
   /** 事件流；用于从历史重建问题与已答状态 */
   events?: TaskEvent[];
   /** 直接给待答问题（例如从 /questions 拉回来的），与 events 合并去重 */
@@ -78,6 +84,9 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
   useTranslation();
   const [remote, setRemote] = useState<TaskQuestionItem[]>([]);
   const [draft, setDraft] = useState<Record<string, string>>({});
+  /** M3-FE-1：多选选项集合（question_id -> selected option ids）与批量多题答案（question_id -> { subId: string[] }） */
+  const [multiPicked, setMultiPicked] = useState<Record<string, string[]>>({});
+  const [groupPicked, setGroupPicked] = useState<Record<string, Record<string, string[]>>>({});
   const [busy, setBusy] = useState('');
   const [error, setError] = useState<Record<string, string>>({});
   const [answered, setAnswered] = useState<Record<string, string>>({});
@@ -119,14 +128,21 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
     return () => clearInterval(timer);
   }, [hasActiveDeadline]);
 
-  const submit = async (q: TaskQuestionItem, optionId?: string | null, text?: string | null) => {
+  const submit = async (
+    q: TaskQuestionItem,
+    optionId?: string | null,
+    text?: string | null,
+    extra?: { optionIds?: string[]; answers?: Record<string, unknown> },
+  ) => {
     const qid = q.question_id;
     const body = {
       questionId: qid,
       optionId: optionId ?? null,
+      ...(extra?.optionIds?.length ? { optionIds: extra.optionIds } : {}),
+      ...(extra?.answers ? { answers: extra.answers } : {}),
       text: (text ?? '').trim() || null,
     };
-    if (!body.optionId && !body.text) {
+    if (!body.optionId && !body.optionIds?.length && !body.answers && !body.text) {
       setError((e) => ({ ...e, [qid]: i18nT('feat_task.k_8ceb5be2') }));
       return;
     }
@@ -138,7 +154,10 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
       } else if (taskId) {
         await taskApi.answer(taskId, body);
       }
-      setAnswered((a) => ({ ...a, [qid]: body.optionId || body.text || i18nT('feat_sessionTimeline.k_61215789') }));
+      const summary = body.answers
+        ? i18nT('questionGroup.submittedBatch', { v0: Object.keys(body.answers).length })
+        : (body.optionIds?.join(', ') || body.optionId || body.text || i18nT('feat_sessionTimeline.k_61215789'));
+      setAnswered((a) => ({ ...a, [qid]: summary }));
       setDraft((d) => ({ ...d, [qid]: '' }));
     } catch (e) {
       const f = describeApiError(e);
@@ -201,24 +220,120 @@ export function TaskQuestionCard({ taskId, onSubmit, events = [], questions = []
                 {asText(q.question)}
               </p>
 
-              <div className="mt-1 flex flex-wrap items-center gap-1">
-                {(q.options ?? []).map((o) => (
+              {/* M3-FE-1：支持批量多题 QuestionGroup（1-4 题）与 multi_select 复选框 */}
+              {q.questions && q.questions.length > 0 ? (
+                <div className="mt-1.5 space-y-2" data-testid="question-group-form">
+                  {q.questions.map((sub) => {
+                    const picked = groupPicked[qid]?.[sub.id] ?? [];
+                    const toggleSub = (oid: string) => {
+                      setGroupPicked((prev) => {
+                        const cur = prev[qid]?.[sub.id] ?? [];
+                        const next = sub.multi_select
+                          ? (cur.includes(oid) ? cur.filter((x) => x !== oid) : [...cur, oid])
+                          : [oid];
+                        return { ...prev, [qid]: { ...(prev[qid] || {}), [sub.id]: next } };
+                      });
+                    };
+                    return (
+                      <div key={sub.id} className="rounded-cw-xs border border-outline-variant/25 bg-surface px-2 py-1.5 space-y-1">
+                        <p className="text-[11px] font-medium text-on-surface">{asText(sub.question)}</p>
+                        <div className="flex flex-wrap gap-1">
+                          {(sub.options ?? []).map((o) => {
+                            const active = picked.includes(o.id);
+                            return (
+                              <button
+                                key={o.id}
+                                type="button"
+                                disabled={locked}
+                                aria-pressed={active}
+                                onClick={() => toggleSub(o.id)}
+                                className={cn(
+                                  'rounded-cw-xs border px-1.5 py-0.5 text-[11px] cursor-pointer disabled:opacity-40',
+                                  active
+                                    ? 'border-primary bg-primary/15 text-primary font-medium'
+                                    : 'border-outline-variant/40 text-on-surface-variant hover:border-primary',
+                                )}
+                              >
+                                {sub.multi_select ? (active ? '☑ ' : '☐ ') : ''}{asText(o.label)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
                   <button
-                    key={o.id}
                     type="button"
-                    data-question-option={o.id}
+                    data-testid="question-group-submit"
                     disabled={locked}
-                    title={o.detail || ''}
-                    className="rounded-cw-xs border border-outline-variant/40 px-1.5 py-0.5 text-caption text-primary hover:border-primary disabled:opacity-40"
-                    onClick={() => void submit(q, o.id, null)}
+                    onClick={() => void submit(q, null, draft[qid] ?? '', { answers: groupPicked[qid] || {} })}
+                    className="rounded-cw-xs bg-primary px-2.5 py-1 text-caption font-medium text-on-primary hover:opacity-90 disabled:opacity-40 cursor-pointer"
                   >
-                    {asText(o.label)}
-                    {q.default_option_id === o.id && (
-                      <span className="ml-1 text-on-surface-variant/60">{i18nT('feat_task.k_87ec3379')}</span>
-                    )}
+                    {i18nT('questionGroup.submitAll')}
                   </button>
-                ))}
-              </div>
+                </div>
+              ) : q.multi_select ? (
+                <div className="mt-1 space-y-1.5" data-testid="question-multi-select">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {(q.options ?? []).map((o) => {
+                      const picked = multiPicked[qid] ?? [];
+                      const active = picked.includes(o.id);
+                      return (
+                        <button
+                          key={o.id}
+                          type="button"
+                          data-question-option={o.id}
+                          disabled={locked}
+                          aria-pressed={active}
+                          onClick={() => {
+                            setMultiPicked((prev) => {
+                              const cur = prev[qid] ?? [];
+                              const next = cur.includes(o.id) ? cur.filter((x) => x !== o.id) : [...cur, o.id];
+                              return { ...prev, [qid]: next };
+                            });
+                          }}
+                          className={cn(
+                            'rounded-cw-xs border px-1.5 py-0.5 text-caption cursor-pointer disabled:opacity-40',
+                            active
+                              ? 'border-primary bg-primary/15 text-primary font-medium'
+                              : 'border-outline-variant/40 text-on-surface-variant hover:border-primary',
+                          )}
+                        >
+                          {active ? '☑ ' : '☐ '}{asText(o.label)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="question-multi-submit"
+                    disabled={locked || (multiPicked[qid]?.length ?? 0) === 0}
+                    onClick={() => void submit(q, null, null, { optionIds: multiPicked[qid] ?? [] })}
+                    className="rounded-cw-xs bg-primary px-2 py-0.5 text-caption text-on-primary disabled:opacity-40 cursor-pointer"
+                  >
+                    {i18nT('questionGroup.submitMulti')}
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  {(q.options ?? []).map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      data-question-option={o.id}
+                      disabled={locked}
+                      title={o.detail || ''}
+                      className="rounded-cw-xs border border-outline-variant/40 px-1.5 py-0.5 text-caption text-primary hover:border-primary disabled:opacity-40"
+                      onClick={() => void submit(q, o.id, null)}
+                    >
+                      {asText(o.label)}
+                      {q.default_option_id === o.id && (
+                        <span className="ml-1 text-on-surface-variant/60">{i18nT('feat_task.k_87ec3379')}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {q.allow_free_text && (
                 <div className="mt-1 flex items-center gap-1">
