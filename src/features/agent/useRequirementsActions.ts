@@ -182,7 +182,7 @@ export function useRequirementsActions(params: {
     }
   }, [stopping, setStatus, addMessage, pushLocal, refreshQuestions]);
 
-  const sendChat = useCallback(async (sessionId: string, message: string) => {
+  const sendChat = useCallback(async (sessionId: string, message: string, attachedFiles?: File[]) => {
     addMessage({ id: uid('m'), role: 'user', content: message, timestamp: new Date().toISOString() });
     setBusy(true);
     setLiveReasoning('');
@@ -283,7 +283,24 @@ export function useRequirementsActions(params: {
         }
       }
 
+      // M3-FE-2：若本次消息附带批量图片素材，先落盘工作区 materials/images/ 再随流发送
+      let attachedMaterialPaths: string[] = [];
+      if (_pid && attachedFiles && attachedFiles.length > 0) {
+        try {
+          const uploaded = await workspaceApi.uploadMaterialsBatch(_pid, attachedFiles, 'images');
+          attachedMaterialPaths = uploaded.paths ?? [];
+        } catch {
+          toast(i18nT('composer.batchUploadFailed'), 'error');
+        }
+      }
+
       let receivedAnyChunk = false;
+      const streamOpts = (uploadedComments.length > 0 || attachedMaterialPaths.length > 0)
+        ? {
+          ...(uploadedComments.length > 0 ? { visualComments: uploadedComments } : {}),
+          ...(attachedMaterialPaths.length > 0 ? { attachedMaterialPaths } : {}),
+        }
+        : undefined;
       res = await requirementsApi.streamChat(sessionId, message, (chunk) => {
         if (isStaleChat()) return;
         receivedAnyChunk = true;
@@ -318,7 +335,7 @@ export function useRequirementsActions(params: {
               : [...prev, q]));
           }
         }
-      }, signal, _pid, uploadedComments.length > 0 ? { visualComments: uploadedComments } : undefined);
+      }, signal, _pid, streamOpts);
 
       if (isStaleChat()) return;
       // S8：一旦收到任意流式分片/事件，严禁回退调用一次性 chat 造成双发重复消息

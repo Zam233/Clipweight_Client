@@ -685,7 +685,7 @@ function RequirementsView() {
               content: i18nT('feat_agent.k_8c12d10f'),
             });
           }}
-          onSendChat={(sid, msg) => void actions.sendChat(sid, msg)}
+          onSendChat={(sid, msg, files) => void actions.sendChat(sid, msg, files)}
           onSendEdit={(sid, msg) => void actions.sendEdit(sid, msg)}
           onCancelInFlight={actions.cancelInFlight}
           onUploadFile={(f) => void actions.handleUploadFile(f)}

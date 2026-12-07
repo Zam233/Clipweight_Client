@@ -3666,5 +3666,36 @@
   "toolGroup": {
     "summary": "Grouped {{v0}} operations ({{v1}} tools · {{v2}} subagents · {{v3}} skills)",
     "running": "Running"
+  },
+  "planReview": {
+    "savePatch": "Save edits",
+    "patchSaved": "Plan revisions saved",
+    "patchFailed": "Failed to save plan revisions",
+    "quoteTitle": "Pre-run Estimate",
+    "quoteCounts": "{{v0}} scenes · {{v1}} shots",
+    "quoteWall": "Est. {{v0}}–{{v1}} min",
+    "quoteCostUnknown": "Plugin pricing not declared",
+    "quoteUnknownItems": "Items with undeclared pricing (excluded from total): {{v0}}",
+    "visualDirectionTitle": "Visual & Motion Direction",
+    "animationStyle": "Animation Style",
+    "motionIntensity": "Motion Intensity",
+    "transitionPref": "Transition",
+    "primaryColor": "Primary",
+    "accentColor": "Accent",
+    "headingFont": "Heading Font"
+  },
+  "composer": {
+    "stagedImagesCount": "{{v0}} staged images (auto-routed to scenes on send)",
+    "defaultImagesMessage": "Please route the {{v0}} attached materials to the matching scenes and update the cut.",
+    "batchUploadFailed": "Batch image upload failed; please retry"
+  },
+  "deliverySummary": {
+    "title": "Delivery Summary",
+    "scenesUnit": " scenes",
+    "hitRate": "Assets matched {{v0}}/{{v1}}",
+    "judgeSummary": "VLM Check {{v0}}/{{v1}} passed",
+    "jumpToTime": "Seek preview to scene timecode",
+    "unassignedTitle": "Unassigned materials ({{v0}})",
+    "animationArtifactsTitle": "Two-Stage Animation Artifacts (Read-only)"
   }
 }

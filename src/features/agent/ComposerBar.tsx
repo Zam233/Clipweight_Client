@@ -67,7 +67,7 @@ export interface ComposerBarProps {
   intentPending: PendingIntentState | null;
   onConfirmIntent: (pending: PendingIntentState, answers: Record<string, string>) => void;
   onCancelIntent: () => void;
-  onSendChat: (sessionId: string, message: string) => void;
+  onSendChat: (sessionId: string, message: string, attachedFiles?: File[]) => void;
   onSendEdit: (sessionId: string, message: string) => void;
   onCancelInFlight: () => void;
   onUploadFile: (file: File) => void;
@@ -92,6 +92,46 @@ export function ComposerBar({
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const commentPillRef = useRef<HTMLButtonElement>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  // M3-FE-2：多图批量暂存队列（支持多选、拖拽、Ctrl+V 粘贴）
+  const [stagedImages, setStagedImages] = useState<Array<{ id: string; file: File; previewUrl: string }>>([]);
+  const [dragActive, setDragActive] = useState(false);
+  const stagedRef = useRef(stagedImages);
+  stagedRef.current = stagedImages;
+
+  useEffect(() => {
+    return () => {
+      stagedRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+    };
+  }, []);
+
+  const stageImageFiles = (files: File[]) => {
+    const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+    if (imgs.length === 0) return;
+    setStagedImages((prev) => {
+      const remaining = Math.max(0, 20 - prev.length);
+      const next = imgs.slice(0, remaining).map((file, idx) => ({
+        id: `${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+      }));
+      return [...prev, ...next];
+    });
+  };
+
+  const removeStagedImage = (id: string) => {
+    setStagedImages((prev) => {
+      const target = prev.find((x) => x.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((x) => x.id !== id);
+    });
+  };
+
+  const clearStagedImages = () => {
+    setStagedImages((prev) => {
+      prev.forEach((x) => URL.revokeObjectURL(x.previewUrl));
+      return [];
+    });
+  };
 
   const reasoningEffort = useProjectStore((s) => s.reasoningEffort);
   const setReasoningEffort = useProjectStore((s) => s.setReasoningEffort);
@@ -105,17 +145,22 @@ export function ComposerBar({
   const submitMessage = () => {
     const sid = useAgentStore.getState().requirementsSessionId;
     const hasDraftComments = useVisualCommentStore.getState().drafts.length > 0;
-    if ((!input.trim() && !hasDraftComments) || !sid || busy) return;
-    const message = input.trim() || i18nT('visualComment.defaultSendMessage', {
-      v0: useVisualCommentStore.getState().drafts.length,
-    });
+    const filesToSend = stagedImages.map((x) => x.file);
+    if ((!input.trim() && !hasDraftComments && filesToSend.length === 0) || !sid || busy) return;
+    const message = input.trim()
+      || (hasDraftComments
+        ? i18nT('visualComment.defaultSendMessage', {
+          v0: useVisualCommentStore.getState().drafts.length,
+        })
+        : i18nT('composer.defaultImagesMessage', { v0: filesToSend.length }));
     setInput('');
     setCommentsOpen(false);
+    clearStagedImages();
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
 
-    // 有预览框选批注时优先走对话/续跑流，将全部批注帧图与坐标交给主 Agent 定向处理
-    if (hasDraftComments || forceChatMode) {
-      onSendChat(sid, message);
+    // 有预览框选批注或批量待归幕图片时优先走对话/续跑流
+    if (hasDraftComments || filesToSend.length > 0 || forceChatMode) {
+      onSendChat(sid, message, filesToSend.length > 0 ? filesToSend : undefined);
       return;
     }
 
@@ -156,7 +201,28 @@ export function ComposerBar({
     || commentDrafts.length > 0;
 
   return (
-    <div className="p-3 border-t border-outline-variant/20 shrink-0" data-testid="composer-bar">
+    <div
+      className={`p-3 border-t shrink-0 transition-colors ${
+        dragActive ? 'border-primary bg-primary/5' : 'border-outline-variant/20'
+      }`}
+      data-testid="composer-bar"
+      onDragOver={(e) => {
+        if (busy) return;
+        e.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragActive(false);
+        if (busy) return;
+        const dropped = Array.from(e.dataTransfer?.files || []);
+        const imgs = dropped.filter((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+        const others = dropped.filter((f) => !imgs.includes(f));
+        if (imgs.length > 0) stageImageFiles(imgs);
+        if (others.length > 0) onUploadFile(others[0]);
+      }}
+    >
       {/* B5：推理强度入口 */}
       <div className="mb-2 flex items-center gap-2 flex-wrap">
         <label className="text-caption text-on-surface-variant/70" htmlFor="reasoning-effort">
@@ -366,15 +432,61 @@ export function ComposerBar({
         </div>
       )}
 
+      {stagedImages.length > 0 && (
+        <div
+          data-testid="composer-staged-images"
+          className="mb-2 rounded-cw-sm border border-outline-variant/30 bg-surface-container p-2"
+        >
+          <div className="mb-1.5 flex items-center justify-between text-caption">
+            <span className="text-on-surface-variant">
+              {i18nT('composer.stagedImagesCount', { v0: stagedImages.length })}
+            </span>
+            <button
+              type="button"
+              onClick={clearStagedImages}
+              className="text-on-surface-variant hover:text-error cursor-pointer"
+            >
+              {i18nT('visualComment.clearAll')}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {stagedImages.map((img) => (
+              <div
+                key={img.id}
+                className="relative h-12 w-12 overflow-hidden rounded-cw-xs border border-outline-variant/40 bg-surface"
+              >
+                <img
+                  src={img.previewUrl}
+                  alt={img.file.name}
+                  className="h-full w-full object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeStagedImage(img.id)}
+                  aria-label={i18nT('common.delete')}
+                  className="absolute right-0.5 top-0.5 rounded-full bg-surface/85 p-0.5 text-on-surface hover:text-error cursor-pointer"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="flex gap-2">
         <input
           ref={uploadInputRef}
           type="file"
+          multiple
           accept=".txt,.md,.pdf,.docx,.png,.jpg,.jpeg,.webp,.gif,.srt"
           hidden
           onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onUploadFile(f);
+            const list = Array.from(e.target.files || []);
+            const imgs = list.filter((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+            const others = list.filter((f) => !imgs.includes(f));
+            if (imgs.length > 0) stageImageFiles(imgs);
+            if (others.length > 0) onUploadFile(others[0]);
             e.target.value = '';
           }}
         />
@@ -391,6 +503,20 @@ export function ComposerBar({
           ref={textareaRef}
           value={input}
           rows={1}
+          onPaste={(e) => {
+            const items = Array.from(e.clipboardData?.items || []);
+            const pastedFiles: File[] = [];
+            for (const item of items) {
+              if (item.kind === 'file' && item.type.startsWith('image/')) {
+                const file = item.getAsFile();
+                if (file) pastedFiles.push(file);
+              }
+            }
+            if (pastedFiles.length > 0) {
+              e.preventDefault();
+              stageImageFiles(pastedFiles);
+            }
+          }}
           onChange={(e) => {
             setInput(e.target.value);
             e.target.style.height = 'auto';
@@ -424,7 +550,7 @@ export function ComposerBar({
           <Button
             size="icon"
             onClick={submitMessage}
-            disabled={!input.trim() && commentDrafts.length === 0}
+            disabled={!input.trim() && commentDrafts.length === 0 && stagedImages.length === 0}
           >
             <Send className="w-3.5 h-3.5" />
           </Button>

@@ -3666,5 +3666,36 @@
   "toolGroup": {
     "summary": "已折叠 {{v0}} 项连续操作（工具 {{v1}} · 子 Agent {{v2}} · 技能 {{v3}}）",
     "running": "执行中"
+  },
+  "planReview": {
+    "savePatch": "保存修订",
+    "patchSaved": "规划书修订已保存",
+    "patchFailed": "保存规划书修订失败",
+    "quoteTitle": "执行前预估",
+    "quoteCounts": "{{v0}} 幕 · {{v1}} 镜",
+    "quoteWall": "预计 {{v0}}–{{v1}} 分钟",
+    "quoteCostUnknown": "插件未声明单价",
+    "quoteUnknownItems": "以下能力单价未知（未计入金额）：{{v0}}",
+    "visualDirectionTitle": "视觉与动效总纲",
+    "animationStyle": "动画风格",
+    "motionIntensity": "动效强度",
+    "transitionPref": "转场偏好",
+    "primaryColor": "主色",
+    "accentColor": "强调色",
+    "headingFont": "标题字体"
+  },
+  "composer": {
+    "stagedImagesCount": "已暂存 {{v0}} 张参考/素材图（发送时自动归幕）",
+    "defaultImagesMessage": "请将附带的 {{v0}} 张素材按语义分配到对应幕并更新画面。",
+    "batchUploadFailed": "批量上传图片失败，请重试"
+  },
+  "deliverySummary": {
+    "title": "成片交付摘要",
+    "scenesUnit": "幕",
+    "hitRate": "素材命中 {{v0}}/{{v1}}",
+    "judgeSummary": "VLM 体检 {{v0}}/{{v1}} 通过",
+    "jumpToTime": "跳转到该幕时间码",
+    "unassignedTitle": "未采用素材（{{v0}} 项，如实说明）",
+    "animationArtifactsTitle": "两阶段动画产物溯源（只读）"
   }
 }

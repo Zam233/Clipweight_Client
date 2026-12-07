@@ -400,5 +400,57 @@ export const requirementsApi = {
     );
     return data as { session_id: string; comment_id: string; deleted: boolean };
   },
+
+  /** M3-FE-1：获取规划书执行前预估报价（聚合插件自声明单价） */
+  async getPlanQuote(sessionId: string) {
+    const { data } = await getApiClient().get(
+      `/api/requirements/${encodeURIComponent(sessionId)}/plan/quote`,
+    );
+    return data as {
+      session_id: string;
+      quote: PlanQuote;
+    };
+  },
+
+  /** M3-FE-1：字段级局部修订规划书（视觉总纲/配色/字体/分幕微调），免整份重写 */
+  async patchPlan(sessionId: string, patch: PlanPatchPayload) {
+    const { data } = await getApiClient().patch(
+      `/api/requirements/${encodeURIComponent(sessionId)}/plan`,
+      patch,
+    );
+    return data as {
+      session_id: string;
+      production_plan: Record<string, unknown>;
+      quote?: PlanQuote;
+    };
+  },
 };
+
+export interface VisualDirection {
+  animation_style?: string;
+  motion_intensity?: string;
+  transition_preference?: string;
+  color_palette?: Record<string, string>;
+  typography?: Record<string, string>;
+  audio_direction?: Record<string, unknown>;
+}
+
+export interface PlanQuote {
+  scene_count: number;
+  shot_count: number;
+  estimated_duration_sec: number;
+  estimated_wall_sec_min: number;
+  estimated_wall_sec_max: number;
+  estimated_cost_usd_min: number;
+  estimated_cost_usd_max: number;
+  unknown_cost_items: string[];
+  breakdown: Array<Record<string, unknown>>;
+}
+
+export interface PlanPatchPayload {
+  visual_direction?: VisualDirection;
+  music_suggestion?: string;
+  transition_style?: string;
+  scene_patches?: Array<Record<string, unknown>>;
+}
 
