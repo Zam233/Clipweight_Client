@@ -1,7 +1,7 @@
 # ClipWright 前端未来演进规划（Future Plan · Frontend）
 
-- **文档日期**：2026-12-03（**最近进度更新：2026-12-10**）
-- **所属分支**：`doc/zam_future_plan`（进度跟踪分支：`ref/zam_mature_agent_workflow_refined`，前端 PR [#30](https://github.com/Zam233/Clipweight_Client/pull/30) / 后端 PR [#35](https://github.com/Zam233/Clipwright_Enigine/pull/35)）
+- **文档日期**：2026-12-03（**最近进度更新：2026-12-10 · R1–R4 全量收口**）
+- **所属分支**：`doc/zam_future_plan`（进度跟踪分支：`ref/zam_harness_engine_refined`，前序分支 `ref/zam_mature_agent_workflow_refined` 见前端 PR [#30](https://github.com/Zam233/Clipweight_Client/pull/30) / 后端 PR [#35](https://github.com/Zam233/Clipwright_Enigine/pull/35)）
 - **配套后端规划**：[Clipwright_Enigine · 后端未来演进规划（2026-12-03）](https://github.com/Zam233/Clipwright_Enigine/blob/doc/zam_future_plan/docs/future-plan-backend-2026-12-03.md)（合入后长期链接：[`main`](https://github.com/Zam233/Clipwright_Enigine/blob/main/docs/future-plan-backend-2026-12-03.md)）
 - **规划目标**：承接首页/编辑器/Provider/插件/SSE 重构完成后的新基线，将 11 项未来计划拆解为前端侧的 **UX 交互设计、组件与 Store 架构、插件插槽体系（SlotRegistry v2）与后端契约对接清单**，按优先级分阶段落地。
 
@@ -9,20 +9,20 @@
 
 ## 一、全局优先级与当前进度总览（2026-12-10 更新）
 
-> 与后端规划保持同一优先级口径。状态说明：`✅ 已完成` / `🟡 主干已落地（剩收口项）` / `❌ 未开始`。
-> 除下表 11 项外，本轮（M1–M4）额外完成了**预览画布框选批注闭环**、**通用 Subagent 无截断复活追问**、**多图拖拽/粘贴上传与交付摘要卡**、**批量多题澄清表单**等成熟工作流核心能力；未完成部分已统一单列于文末 **§六**。
+> 与后端规划保持同一优先级口径。状态说明：`✅ 已完成` / `🟡 部分落地` / `❌ 未开始`。
+> 截至 2026-12-10（M1–M4 + R1–R4 收口轮），**7 项前端侧规划项（#10 / #7 / #3 / #5 / #2 / #1 / #6）及后端 #12 前端双角色选模适配已全部收口完成**；当前剩余 **4 项未完成事项（#11 / #8 / #9 / #4）** 统一单列于文末 **§六**。
 
-| 优先级 | 编号 | 计划项 | 当前状态 | 前端职责定位 | 已落地摘要（M1–M4） | 建议里程碑 |
+| 优先级 | 编号 | 计划项 | 当前状态 | 前端职责定位 | 已落地摘要（M1–M4 + R1–R4） | 建议里程碑 |
 |---|---|---|---|---|---|---|
-| **P0** | **#10** | 规划书细化（动画风格、配色、偏好字体、报价） | 🟡 主干已落地 | **前后端协同** | 解锁 `ReviewPanel` 编辑、执行前报价条、视觉/动效总纲编辑器与 `PATCH /plan` 保存 | Phase 1 |
+| **P0** | **#10** | 规划书细化（动画风格、配色、偏好字体、报价） | ✅ 已完成 | **前后端协同** | `ReviewPanel` 视觉总纲、WCAG 对比度实时校验、标题/字幕字体实时回退检测、`PlanReviewPanel` 单场 `style_override` 徽标与编辑器、`PATCH /plan` 保存与执行前报价条 | Phase 1 |
 | **P0** | **#11** | 视频类型集合化（Skill + Tool + 风格指引，告别参数配置） | ❌ 未开始 | **前后端协同** | 尚未改造（依赖后端 Type Bundle API） | Phase 1 |
-| **P0** | **#7** | Subagent 工具补齐与主 Agent ↔ Subagent 关系补齐 | 🟡 主干已落地 | 前端配合 | `CopilotSubagentTab` 无截断全文与复活追问、`taskStore` 子会话索引 | Phase 1 |
-| **P0** | **#3** | Harness 工作流调整与优化 | 🟡 部分落地 | 前端配合 | 幕状态与批注回执 SSE 接入、`BudgetBar` 预算条挂载 | Phase 1 |
+| **P0** | **#7** | Subagent 工具补齐与主 Agent ↔ Subagent 关系补齐 | ✅ 已完成 | 前端配合 | `TaskRuns` 血缘树（`parent_run_id`/`scene_id`）与配额/缺键明细、`CopilotSubagentTab` 谱系/配额/无截断全文与复活追问、`taskStore` 子会话索引 | Phase 1 |
+| **P0** | **#3** | Harness 工作流调整与优化 | ✅ 已完成 | 前端配合 | `TaskFinishSummary` 按幕状态展示已完成/待续跑并一键触发续跑（`CopilotTaskRunTab` → `AgentPanel` 闭环）、批注回执 SSE、`BudgetBar` 预算条 | Phase 1 |
 | **P1** | **#8** | 编辑器字幕批量编辑样式、文字 | ❌ 未开始 | **前端主导** | 尚未开发（高频剪辑生产力，下一阶段最优先前端项） | Phase 2 |
-| **P1** | **#5** | 前端 Agent Copilot 效果与功能优化 | 🟡 大部分落地 | **前端主导** | 预览框选批注、窄栏 `SceneTeamBoard`、工具折叠、多图上传、`DeliverySummaryCard`、多题表单 | Phase 2 |
-| **P1** | **#2** | 需求 Agent 细化 & 场景级 Subagent 团队 | 🟡 主干已落地 | 前端协同 | `SceneTeamBoard`、时间轴 18px 幕色带、`TimelineDiffView` 按幕分组、单幕重跑 API | Phase 2 |
-| **P1** | **#1** | 字幕功能可插拔化 | 🟡 后端先起，前端未改 | **前后端协同** | 后端已出 `subtitle_align` 插件，前端字幕入口动态化与插槽化尚未落地 | Phase 2 |
-| **P1** | **#6** | 各个 Agent 提示词体系优化 | 🟡 后端先起，前端未改 | 前端轻配合 | 后端已集中收口新增提示词，前端提示词四层来源调试面板未落地 | Phase 2 |
+| **P1** | **#5** | 前端 Agent Copilot 效果与功能优化 | ✅ 已完成 | **前端主导** | 预览框选批注、`SceneTeamBoard`、`ComposerBar` `@scene/@clip/@track` 延迟补全与快捷起手式、工具折叠、多图上传、`DeliverySummaryCard`、窄栏防折行/审批跳链/亮色对比度精修 | Phase 2 |
+| **P1** | **#2** | 需求 Agent 细化 & 场景级 Subagent 团队 | ✅ 已完成 | 前端协同 | `SceneTeamBoard`、时间轴 18px 幕色带、`TimelineDiffView` 按幕分组、单幕重跑 API、配合后端需求前置探测与跨幕素材去重 | Phase 2 |
+| **P1** | **#1** | 字幕功能可插拔化 | ✅ 已完成 | **前后端协同** | `useSubtitleCapabilities` 能力驱动门禁、`FileMediaMenu`/`TextStyleSection`/`SubtitleToolsPage` 动态入口 + `503 capability_missing` 引导 + 插槽接入、`DubStep` 退役硬编码过渡兜底（不变量 #25） | Phase 2 |
+| **P1** | **#6** | 各个 Agent 提示词体系优化 | ✅ 已完成 | 前端轻配合 | `PluginsPanel` 接入 `/api/plugin/prompt-symbols` 5 层覆盖来源链双语徽章与只读预览；`ProvidersPage` 同步补齐 #12 动画双角色选模 | Phase 2 |
 | **P2** | **#9** | 前端各个位置都允许插件注入（全域插槽化） | ❌ 仅增 1 槽（15→16） | **前端主导** | 已新增 `preview.toolbar` 插槽，其余 20+ 全域插槽与高亮调试未开始 | Phase 3 |
 | **P2** | **#4** | 动画效果升级 | 🟡 产物溯源已落地，渲染未升 | 前端协同 | `CopilotArtifactTab` 已支持 Stage A/B 产物标签与安全预览，`mgRenderer` 物理曲线/参数面板未开始 | Phase 3 |
 
@@ -198,11 +198,12 @@
 
 ---
 
-## 六、未完成事项清单（单列汇总 · 2026-12-10）
+## 六、未完成事项清单（单列汇总 · 2026-12-10 R1–R4 收口后）
 
-> 以下仅列出截至 2026-12-10 **尚未完成**的前端事项，按「完全未开始」与「主干已落地、剩余收口项」分类，便于直接排期推进。
+> 截至 2026-12-10，此前主干已落地的全部收口项（**#10 / #7 / #3 / #5 / #2 / #1 / #6** 及后端 **#12** 双角色选模前端适配）已在分支 `ref/zam_harness_engine_refined` 全部完成并验收通过。
+> 以下仅保留当前**尚未完成**的 **4 项**前端事项，便于下一阶段直接排期推进。
 
-### A. 尚未开始的功能模块（按优先级）
+### 尚未完成的功能模块（按优先级）
 
 1. **【P0 · #11】视频类型集合化 UI 改版**（依赖后端 Type Bundle API）
    - `TypesPage` / `TypeDetailPage` / `TypeSpecEditor` 从旧参数表改造为「预置技能集 + 语义能力/工具面 + 风格指引与默认视觉令牌」三块集合视图，旧数值参数收入折叠兼容区；
@@ -210,7 +211,7 @@
 2. **【P1 · #8】编辑器字幕批量编辑样式与文字（前端主导，可独立先行）**
    - `BatchEditSection` 支持多选 `caption/text` 批量修改字体/字号/配色/描边/阴影/位置（含 `Mixed` 占位、「应用到整条字幕轨」、「同步规划书偏好样式」、单次入撤销栈 `Ctrl+Z` 回滚）；
    - `clipAttributeClipboard` 补齐字幕样式复制与批量粘贴；
-   - 新建虚拟滚动表格工作台 `SubtitleBatchPanel`：行内连续校对、普通/正则查找替换预览、合并短句/智能拆行/清标点/整体时间偏移、常用样式预设模板。
+   - 新建虚拟滚动表格工作台 `SubtitleBatchPanel`：行内连续校对、普通/正则查找替换预览、合并短句/智能拆行/清标点/整体时间偏移、常用样式预设模板，并在该工作台工具栏同步挂接字幕插件插槽。
 3. **【P2 · #9】前端全域插件注入（SlotRegistry v2）**
    - 当前仅扩容 1 个 `preview.toolbar`（15 → 16）；其余 20+ 高频位置待走契约评审并接入（首页卡片、创作向导各步骤、项目列表、监视器只读叠层、时间轴轨道头/片段角标/标尺菜单、Copilot 顶栏/输入栏/消息操作/扩展标签、字幕批量工作台、导出页、全局状态栏与命令面板）；
    - 补齐宿主受控写动作回调与开发者模式「高亮所有插件注入点」调试开关。
@@ -219,21 +220,10 @@
    - `mgFidelity` 差异弹窗提供「一键触发后端单场高清预览渲染」入口；
    - `MgSpecSection` / `MotionSpecSection` 增加一键跟随规划书令牌、动效强度滑块与缓动曲线图示预览。
 
-### B. 主干已落地，剩余收口与精修项
+### 归档：R1–R4 已收口完成项（2026-12-10）
 
-5. **【P0 · #10 剩余】规划书视觉总纲增强**
-   - 补齐配色板 WCAG 对比度实时校验提示、偏好字体实时样例渲染与本机缺失字体回退标注；
-   - 分幕列表增加单场独立覆盖（`scene.style_override`）差异角标与单场微调。
-6. **【P0 · #7 & #3 剩余】血缘树与分场续跑卡片**
-   - `TaskRuns` / `CopilotSubagentTab` 补齐按 `parent_run_id` / `scene_id` 树状缩进血缘视图与单条配额明细；
-   - `TaskFinishSummary` 在 `capped` / 中断收口时按 `scene_status[]` 分列「已完成幕 / 待续跑幕」并提供一键续跑按钮。
-7. **【P1 · #5 剩余】Copilot 交互精修**
-   - `ComposerBar` 支持 `@场景` / `@片段` / `@字幕轨` 显式上下文引用自动补全；
-   - 空态与输入栏提供上下文感知快捷指令模板；
-   - 亮色主题按钮对比度、窄栏视图切换条防折行与折叠态审批角标跳转精修。
-8. **【P1 · #1 剩余】前端字幕入口能力驱动化与插槽化**
-   - `EditorToolbar` / `SubtitleToolsPage` / `CreatePage` 改为依据 `/api/plugin/capabilities` 动态显示字幕能力并在缺失时给出可安装/启用引导；
-   - 在 `SubtitleBatchPanel`、`TextStyleSection`、`FileMediaMenu` 接入字幕插件插槽；
-   - 人工验收通过后移除 `CreatePage` 03 步骤过渡期内置配音/字幕兜底块（不变量 #25）。
-9. **【P1 · #6 剩余】提示词来源链可视化调试面板**
-   - 在管理端/插件工作台基于 `/api/plugin/prompt-symbols` 展示提示词四层覆盖来源链（`prompts.py` → Type Bundle → Persona → 插件）与 `wired` 生效状态。
+- ✅ **#10**：`ReviewPanel` WCAG 对比度实时校验 + 标题/字幕字体实时回退检测、`PlanReviewPanel` 单场 `style_override` 徽标与编辑器（含 `EditorLayout` 无 `plan` 兜底装配）。
+- ✅ **#7 & #3**：`TaskRuns` 血缘树/配额/缺键视图、`CopilotSubagentTab` 谱系与配额展示、`TaskFinishSummary` 分幕已完成/待续跑状态与一键续跑闭环（`CopilotTaskRunTab` → `AgentPanel`）。
+- ✅ **#5 & #2**：`ComposerBar` `@scene/@clip/@track` 延迟补全 + 快捷起手式（含非流式回退路径 `context_refs` 透传）、亮色主题对比度、`CopilotTaskRunTab` 窄栏防折行与审批跳链。
+- ✅ **#1**：`useSubtitleCapabilities` 能力探测门禁、`FileMediaMenu`/`TextStyleSection`/`SubtitleToolsPage` 动态门禁 + `503 capability_missing` 引导 + 插件插槽、`DubStep` 退役过渡期硬编码表单（不变量 #25）。
+- ✅ **#6 & #12（前端适配）**：`PluginsPanel` 5 层提示词来源链双语徽章与只读预览；`ProvidersPage` 补齐 `animation_planner` / `animation_codegen` 双角色选模。
