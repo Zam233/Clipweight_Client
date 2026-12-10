@@ -1,10 +1,10 @@
 import type { RefObject } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { AudioLines, Loader2, Scissors, Upload, X } from 'lucide-react';
+import { AudioLines, Loader2, Puzzle, Scissors, X } from 'lucide-react';
 import { Slot } from '@/features/plugins/Slot';
 import type { VoiceRecord } from '@/types/voice';
 import type { DubAudioDraft } from '@/stores/creationDraftStore';
-import { asText } from '@/lib/render';
 import { fmtDur } from '@/lib/utils';
 import { StepCard } from './ScriptStep';
 
@@ -62,6 +62,14 @@ export function DubStep({
   onClearAudio: () => void;
 }) {
   const { t } = useTranslation();
+  // 保持历史 props 签名兼容（不破坏 CreatePage 调用点）
+  void voices;
+  void voicePick;
+  void autoDubPref;
+  void audioInputRef;
+  void onVoicePickChange;
+  void onAutoDubChange;
+  void onPickAudioFile;
 
   return (
     <StepCard
@@ -75,39 +83,8 @@ export function DubStep({
         {t('create.dubHint')}
       </p>
 
-      {/* 控制条：音色 + 自动配音 + 踩点剪辑 + 字幕切分 */}
+      {/* 控制条：踩点剪辑 + 字幕切分（配音控件已按不变量 #25 全面移交 create.dub 插件槽） */}
       <div className="flex flex-wrap items-center gap-2.5">
-        {!hasDubPluginSlot && voices.length > 0 && (
-          <select
-            value={voicePick}
-            onChange={(e) => onVoicePickChange(e.target.value)}
-            className="px-2.5 py-1.5 rounded-cw-xs bg-surface border border-outline-variant/35 text-label-sm text-on-surface cursor-pointer"
-            title={t('create.voiceSelectTitle')}
-          >
-            <option value="">{t('create.voiceNone')}</option>
-            {voices.map((v) => (
-              <option key={v.id} value={v.voice_id}>
-                {asText(v.voice_name)}（{asText(v.provider)}）
-              </option>
-            ))}
-          </select>
-        )}
-
-        {!hasDubPluginSlot && (
-          <label
-            className="flex items-center gap-1.5 px-1 text-label-sm text-on-surface-variant cursor-pointer select-none"
-            title={t('create.autoDubTitle')}
-          >
-            <input
-              type="checkbox"
-              checked={autoDubPref}
-              onChange={(e) => onAutoDubChange(e.target.checked)}
-              className="accent-primary cursor-pointer"
-            />
-            {t('create.autoDub')}
-          </label>
-        )}
-
         <label
           className="flex items-center gap-1.5 px-1 text-label-sm text-on-surface-variant cursor-pointer select-none"
           title={t('create.cutOnBeatTitle')}
@@ -163,43 +140,31 @@ export function DubStep({
         </div>
       </div>
 
-      {/* 裁定 C：插件通过 create.dub 贡献配音入口时，内置控件整块让位 */}
-      {hasDubPluginSlot && (
+      {/* 不变量 #25 最终态：create.dub 由插件完全承载；无插件贡献时展示清晰引导卡而非过渡期硬编码表单 */}
+      {hasDubPluginSlot ? (
         <Slot
           name="create.dub"
           context={{ mode, hasTimeline: false }}
           optionSources={dubOptionSources}
           onValuesChange={onPluginDubChange}
         />
-      )}
-
-      {/* 内置上传入口：仅在无插件贡献时渲染 */}
-      {!hasDubPluginSlot && (
-        <>
-          <input
-            ref={audioInputRef}
-            type="file"
-            accept=".wav,.mp3,.m4a,.mp4"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) onPickAudioFile(f);
-              e.target.value = '';
-            }}
-          />
-          {!audio && (
-            <button
-              type="button"
-              onClick={() => audioInputRef.current?.click()}
-              disabled={uploading}
-              className="w-full flex items-center justify-center gap-2 border border-dashed border-outline-variant/45 hover:border-track-audio/60
-                rounded-cw-sm py-3 text-label-sm text-on-surface-variant hover:text-track-audio transition-colors cursor-pointer disabled:opacity-60"
-            >
-              {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-              {uploading ? t('create.uploading') : t('create.uploadAudioBtn')}
-            </button>
-          )}
-        </>
+      ) : (
+        <div
+          data-testid="dub-plugin-missing-card"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-cw-sm border border-dashed border-warning/45 bg-warning/8 px-3 py-2.5 text-caption"
+        >
+          <div className="flex items-center gap-2 text-on-surface-variant">
+            <Puzzle className="w-4 h-4 text-warning shrink-0" />
+            <span>{t('closeoutR3.dubPluginMissingDesc')}</span>
+          </div>
+          <Link
+            to="/settings"
+            data-testid="dub-plugin-manage-link"
+            className="rounded-cw-xs border border-warning/50 px-2 py-1 text-caption font-medium text-warning hover:bg-warning/15"
+          >
+            {t('closeoutR3.goToPluginManager')}
+          </Link>
+        </div>
       )}
 
       {/* 宿主统一上传回执 */}

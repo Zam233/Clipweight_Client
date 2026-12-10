@@ -7,6 +7,7 @@ import { Type } from 'lucide-react';
 import { useTimelineStore } from '@/stores/timelineStore';
 import { CollapsibleSection, Row } from '../controls/CollapsibleSection';
 import { NumericField } from '../controls/NumericField';
+import { Slot } from '@/features/plugins/Slot';
 import type { AssetPackSummary } from '@/services/api/textMotion';
 import type { Clip } from '@/types/timeline';
 
@@ -224,6 +225,13 @@ export function TextStyleSection({
             className="w-8 h-7 rounded-cw-xs border border-outline-variant/40 bg-transparent cursor-pointer"
           />
         </Row>
+        {/* R3-FE-1（#1）：复用既有 props.section 槽位承接第三方字幕插件动作（双语翻译/花字模板等） */}
+        <div className="mt-2">
+          <Slot
+            name="props.section"
+            context={{ hasSelection: true, clipKind: trackKind === 'caption' ? 'caption' : 'text', trackKind }}
+          />
+        </div>
       </CollapsibleSection>
     </>
   );

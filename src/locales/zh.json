@@ -3721,5 +3721,53 @@
     "sceneStatusUpdate": "幕进度更新",
     "sceneTeamMerge": "幕补丁合入",
     "deliverySummary": "交付摘要"
+  },
+  "closeoutR1": {
+    "needField": "缺字段：{{v0}}",
+    "completedScenesLabel": "已完成幕（已保留缓存 · {{v0}}）",
+    "pendingScenesLabel": "待续跑幕（{{v0}}）",
+    "resumeRemainingBtn": "继续制作剩余 {{v0}} 幕"
+  },
+  "closeoutR2": {
+    "captionColor": "字幕色",
+    "surfaceColor": "底色",
+    "wcagCaptionPass": "字幕 WCAG AA ✓ {{v0}}:1",
+    "wcagCaptionWarn": "字幕对比度偏低 {{v0}}:1",
+    "wcagPrimaryPass": "主色 AA ✓ {{v0}}:1",
+    "wcagPrimaryWarn": "主色对比度偏低 {{v0}}:1",
+    "fontSample": "字幕样例 Aa 123",
+    "fontFallbackHint": "「{{v0}}」未安装，将回退为 {{v1}}",
+    "sceneOverrideBadge": "风格覆盖",
+    "editSceneOverride": "单幕覆写",
+    "hideSceneOverride": "收起覆写",
+    "overrideAccent": "本幕强调色",
+    "inheritGlobal": "沿用全局",
+    "clearOverride": "恢复继承"
+  },
+  "closeoutR3": {
+    "roleAnimationPlanner": "动画规划 (Planner)",
+    "roleAnimationCodegen": "动画代码 (Codegen)",
+    "roleFallbackMain": "默认跟随主模型（main）",
+    "pluginRequiredBadge": "需插件",
+    "enableSubtitlePlugin": "字幕插件未启用 · 前往插件管理",
+    "subtitlePluginDisabledBanner": "内置字幕插件（subtitle_builtin）未启用，SRT 导入导出按钮已按能力策略禁用。",
+    "dubPluginMissingDesc": "配音与字幕插件未启用（create.dub 槽位无贡献），请启用对应插件后再配置配音。",
+    "goToPluginManager": "前往插件管理"
+  },
+  "closeoutR4": {
+    "previewPrompt": "预览",
+    "hidePreview": "收起",
+    "mentionScene": "幕",
+    "mentionClip": "片段",
+    "mentionTrack": "轨道",
+    "mentionAriaLabel": "选择要引用的幕、片段或轨道",
+    "mentionEmpty": "当前时间线暂无可引用实体",
+    "quickPromptsToggle": "快捷指令",
+    "quickPlan3Min": "帮我规划一个 3 分钟硬核科普视频",
+    "quickScriptOutline": "按起承转合拆出 6 幕分镜大纲",
+    "quickOptimizeHook": "优化开场前 5 秒黄金钩子留存",
+    "quickUnifySubtitles": "检查并统一全片字幕样式与断句",
+    "quickPolishPacing": "加快中段剪辑节奏并补齐音效转场",
+    "pendingActionBadge": "待处理 {{v0}}"
   }
 }

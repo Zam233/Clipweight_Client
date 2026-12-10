@@ -4,8 +4,17 @@ import { t as i18nT } from '@/i18n';
 /** 源类型（对应「模型提供商」页顶部 tab） */
 export type ProviderKind = 'llm' | 'embedding' | 'rerank' | 'tts' | 'image';
 
-/** 角色（工程文件按角色分配：主/Flash/视觉 LLM、嵌入、重排序、语音） */
-export type ProviderRole = 'main' | 'flash' | 'vision' | 'embed' | 'rerank' | 'tts' | 'image';
+/** 角色（工程文件按角色分配：主/Flash/视觉/动画规划/动画代码 LLM、嵌入、重排序、语音、图像） */
+export type ProviderRole =
+  | 'main'
+  | 'flash'
+  | 'vision'
+  | 'animation_planner'
+  | 'animation_codegen'
+  | 'embed'
+  | 'rerank'
+  | 'tts'
+  | 'image';
 
 /**
  * 逐模型生成参数（2026-10-28 PRD B4）。
@@ -131,7 +140,7 @@ export interface AvailableProviders {
   rerank_provider: string[];
   /** AI 生图 provider（第 20 类贡献，2026-11-14 image-provider-plugin PRD） */
   image_provider?: string[];
-  role_kinds: Record<ProviderRole, ProviderKind>;
+  role_kinds: Partial<Record<ProviderRole, ProviderKind>>;
   tts_aliases: Record<string, string>;
   /** kind -> provider id -> 展示元数据（B7/B8 后 provider 归插件，label 由能力方声明） */
   provider_meta?: Record<string, Record<string, ProviderDisplayMeta>>;
@@ -214,19 +223,35 @@ export const KIND_PROVIDER_KEY: Record<ProviderKind, keyof AvailableProviders> =
   image: 'image_provider',
 };
 
-/** 源类型 → 该 tab 下可分配的角色 */
+/** 源类型 → 该 tab 下可分配的角色（兜底表；运行时优先以 available.role_kinds 合并） */
 export const KIND_ROLES: Record<ProviderKind, ProviderRole[]> = {
-  llm: ['main', 'flash', 'vision'],
+  llm: ['main', 'flash', 'vision', 'animation_planner', 'animation_codegen'],
   embedding: ['embed'],
   rerank: ['rerank'],
   tts: ['tts'],
   image: ['image'],
 };
 
+/** 从后端下发的 `available.role_kinds` 推导某 kind 下的全部角色（遵循不变量 #24）。 */
+export function rolesForKind(
+  available: AvailableProviders | null,
+  kind: ProviderKind,
+): ProviderRole[] {
+  const base = KIND_ROLES[kind] ?? [];
+  const rk = available?.role_kinds;
+  if (!rk) return base;
+  const fromServer = (Object.entries(rk) as Array<[ProviderRole, ProviderKind]>)
+    .filter(([, k]) => k === kind)
+    .map(([r]) => r);
+  return Array.from(new Set([...base, ...fromServer]));
+}
+
 export const ROLE_LABELS: Record<ProviderRole, string> = {
   get main() { return i18nT('runtime.k_06df4212'); },
   get flash() { return i18nT('runtime.flashLlm'); },
   get vision() { return i18nT('runtime.k_2bee30fa'); },
+  get animation_planner() { return i18nT('closeoutR3.roleAnimationPlanner'); },
+  get animation_codegen() { return i18nT('closeoutR3.roleAnimationCodegen'); },
   get embed() { return i18nT('runtime.k_501dda39'); },
   get rerank() { return i18nT('runtime.k_4e814056'); },
   get tts() { return i18nT('admin_providers.k_38340c27'); },

@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
-import { MessageSquare, Paperclip, Send, Square, Trash2, X } from 'lucide-react';
+import { MessageSquare, Paperclip, Send, Sparkles, Square, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { AnchoredPortal } from '@/components/ui/AnchoredPortal';
 import { useAgentStore } from '@/stores/agentStore';
@@ -20,8 +20,15 @@ import { useVisualCommentStore } from '@/stores/visualCommentStore';
 import { asText } from '@/lib/render';
 import { toast } from '@/stores/toastStore';
 import type { Clip, ClipKind } from '@/types/timeline';
+import type { ContextRefItem } from '@/services/api/requirements';
 import { buildSelectionSnapshot, selectionHint, type SelectionSnapshot } from './selectionSnapshot';
 import { IntentCard, type IntentPreview } from './IntentCard';
+import {
+  MentionPopover,
+  collectTimelineMentionCandidates,
+  extractActiveMentionQuery,
+  type MentionCandidate,
+} from './MentionPopover';
 
 export type IntentPreviewPayload = {
   intent: string;
@@ -67,7 +74,7 @@ export interface ComposerBarProps {
   intentPending: PendingIntentState | null;
   onConfirmIntent: (pending: PendingIntentState, answers: Record<string, string>) => void;
   onCancelIntent: () => void;
-  onSendChat: (sessionId: string, message: string, attachedFiles?: File[]) => void;
+  onSendChat: (sessionId: string, message: string, attachedFiles?: File[], contextRefs?: ContextRefItem[]) => void;
   onSendEdit: (sessionId: string, message: string) => void;
   onCancelInFlight: () => void;
   onUploadFile: (file: File) => void;
@@ -95,6 +102,13 @@ export function ComposerBar({
   // M3-FE-2：多图批量暂存队列（支持多选、拖拽、Ctrl+V 粘贴）
   const [stagedImages, setStagedImages] = useState<Array<{ id: string; file: File; previewUrl: string }>>([]);
   const [dragActive, setDragActive] = useState(false);
+  // R4-FE-1（#5）：@显式上下文引用状态（候选仅在弹层打开时懒计算，0 额外重绘）
+  const [contextRefs, setContextRefs] = useState<ContextRefItem[]>([]);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [mentionTriggerStart, setMentionTriggerStart] = useState(-1);
+  const [mentionCandidates, setMentionCandidates] = useState<MentionCandidate[]>([]);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const [quickOpen, setQuickOpen] = useState(false);
   const stagedRef = useRef(stagedImages);
   stagedRef.current = stagedImages;
 
@@ -142,10 +156,43 @@ export function ComposerBar({
 
   const effectiveEditMode = selectedClips.length > 0 && !forceChatMode;
 
+  const selectMention = (item: MentionCandidate) => {
+    setContextRefs((prev) =>
+      prev.some((r) => r.kind === item.kind && r.id === item.id)
+        ? prev
+        : [...prev, { kind: item.kind, id: item.id, label: item.label }],
+    );
+    if (mentionTriggerStart >= 0) {
+      setInput((prev) => `${prev.slice(0, mentionTriggerStart)}@${item.label} `);
+    }
+    setMentionOpen(false);
+    setMentionTriggerStart(-1);
+    setMentionIdx(0);
+    textareaRef.current?.focus();
+  };
+
+  const quickTemplates = (() => {
+    const tl = useTimelineStore.getState().timeline;
+    const hasTimeline = Boolean(tl && (tl.tracks?.length ?? 0) > 0);
+    const hasScenes = Boolean(tl && (tl.scenes?.length ?? 0) > 0);
+    const hasCaptionTrack = Boolean(tl?.tracks?.some((tr) => tr.kind === 'caption'));
+    const list: string[] = [];
+    if (!hasTimeline) {
+      list.push(i18nT('closeoutR4.quickPlan3Min'));
+      list.push(i18nT('closeoutR4.quickScriptOutline'));
+    } else {
+      if (hasScenes) list.push(i18nT('closeoutR4.quickOptimizeHook'));
+      if (hasCaptionTrack) list.push(i18nT('closeoutR4.quickUnifySubtitles'));
+      list.push(i18nT('closeoutR4.quickPolishPacing'));
+    }
+    return list;
+  })();
+
   const submitMessage = () => {
     const sid = useAgentStore.getState().requirementsSessionId;
     const hasDraftComments = useVisualCommentStore.getState().drafts.length > 0;
     const filesToSend = stagedImages.map((x) => x.file);
+    const refsToSend = contextRefs.slice();
     if ((!input.trim() && !hasDraftComments && filesToSend.length === 0) || !sid || busy) return;
     const message = input.trim()
       || (hasDraftComments
@@ -155,12 +202,20 @@ export function ComposerBar({
         : i18nT('composer.defaultImagesMessage', { v0: filesToSend.length }));
     setInput('');
     setCommentsOpen(false);
+    setMentionOpen(false);
+    setQuickOpen(false);
+    setContextRefs([]);
     clearStagedImages();
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
 
-    // 有预览框选批注或批量待归幕图片时优先走对话/续跑流
-    if (hasDraftComments || filesToSend.length > 0 || forceChatMode) {
-      onSendChat(sid, message, filesToSend.length > 0 ? filesToSend : undefined);
+    // 有预览框选批注、批量待归幕图片或显式 @引用 时优先走对话/续跑流
+    if (hasDraftComments || filesToSend.length > 0 || refsToSend.length > 0 || forceChatMode) {
+      onSendChat(
+        sid,
+        message,
+        filesToSend.length > 0 ? filesToSend : undefined,
+        refsToSend.length > 0 ? refsToSend : undefined,
+      );
       return;
     }
 
@@ -198,7 +253,8 @@ export function ComposerBar({
   const hasContextPills =
     selectedClips.length > 0
     || (rangeStart != null && rangeEnd != null)
-    || commentDrafts.length > 0;
+    || commentDrafts.length > 0
+    || contextRefs.length > 0;
 
   return (
     <div
@@ -409,6 +465,23 @@ export function ComposerBar({
               </button>
             </>
           )}
+          {contextRefs.map((ref) => (
+            <span
+              key={`${ref.kind}:${ref.id}`}
+              data-testid={`composer-mention-pill-${ref.kind}-${ref.id}`}
+              className="flex items-center gap-1 px-2 py-0.5 rounded-cw-full bg-primary/15 text-caption text-primary font-mono"
+            >
+              <span>@{asText(ref.label)}</span>
+              <button
+                type="button"
+                aria-label={i18nT('common.delete')}
+                onClick={() => setContextRefs((prev) => prev.filter((x) => !(x.kind === ref.kind && x.id === ref.id)))}
+                className="hover:text-error cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          ))}
           {rangeStart != null && rangeEnd != null && (
             <span
               data-testid="composer-range-pill"
@@ -474,6 +547,45 @@ export function ComposerBar({
         </div>
       )}
 
+      <div className="mb-1.5 flex items-center gap-1.5 flex-wrap">
+        <button
+          type="button"
+          data-testid="composer-quick-toggle"
+          onClick={() => setQuickOpen((v) => !v)}
+          className="inline-flex items-center gap-1 rounded-cw-xs border border-outline-variant/35 bg-surface-container px-2 py-0.5 text-[11px] text-on-surface-variant hover:text-primary cursor-pointer"
+        >
+          <Sparkles className="w-3 h-3 text-primary" />
+          <span>{i18nT('closeoutR4.quickPromptsToggle')}</span>
+        </button>
+        {quickOpen && (
+          <div className="flex flex-wrap gap-1" data-testid="composer-quick-prompts">
+            {quickTemplates.map((tpl) => (
+              <button
+                key={tpl}
+                type="button"
+                onClick={() => {
+                  setInput(tpl);
+                  setQuickOpen(false);
+                  textareaRef.current?.focus();
+                }}
+                className="rounded-cw-full border border-outline-variant/30 bg-surface-container-high/70 px-2 py-0.5 text-[11px] text-on-surface hover:border-primary hover:text-primary cursor-pointer"
+              >
+                {tpl}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <MentionPopover
+        open={mentionOpen}
+        anchorRef={textareaRef}
+        candidates={mentionCandidates}
+        activeIndex={mentionIdx}
+        onSelect={selectMention}
+        onClose={() => setMentionOpen(false)}
+      />
+
       <div className="flex gap-2">
         <input
           ref={uploadInputRef}
@@ -518,11 +630,44 @@ export function ComposerBar({
             }
           }}
           onChange={(e) => {
-            setInput(e.target.value);
+            const val = e.target.value;
+            setInput(val);
+            const trigger = extractActiveMentionQuery(val);
+            if (trigger) {
+              const cands = collectTimelineMentionCandidates(trigger.query);
+              setMentionCandidates(cands);
+              setMentionTriggerStart(trigger.startIndex);
+              setMentionIdx(0);
+              setMentionOpen(true);
+            } else if (mentionOpen) {
+              setMentionOpen(false);
+            }
             e.target.style.height = 'auto';
             e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
           }}
           onKeyDown={(e) => {
+            if (mentionOpen) {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setMentionOpen(false);
+                return;
+              }
+              if (e.key === 'ArrowDown' && mentionCandidates.length > 0) {
+                e.preventDefault();
+                setMentionIdx((i) => (i + 1) % mentionCandidates.length);
+                return;
+              }
+              if (e.key === 'ArrowUp' && mentionCandidates.length > 0) {
+                e.preventDefault();
+                setMentionIdx((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+                return;
+              }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && mentionCandidates.length > 0) {
+                e.preventDefault();
+                selectMention(mentionCandidates[mentionIdx] ?? mentionCandidates[0]);
+                return;
+              }
+            }
             if (e.key !== 'Enter' || e.shiftKey) return;
             if (e.nativeEvent.isComposing) return;
             e.preventDefault();

@@ -182,7 +182,12 @@ export function useRequirementsActions(params: {
     }
   }, [stopping, setStatus, addMessage, pushLocal, refreshQuestions]);
 
-  const sendChat = useCallback(async (sessionId: string, message: string, attachedFiles?: File[]) => {
+  const sendChat = useCallback(async (
+    sessionId: string,
+    message: string,
+    attachedFiles?: File[],
+    contextRefs?: Array<{ kind: 'scene' | 'clip' | 'track'; id: string; label: string }>,
+  ) => {
     addMessage({ id: uid('m'), role: 'user', content: message, timestamp: new Date().toISOString() });
     setBusy(true);
     setLiveReasoning('');
@@ -295,10 +300,11 @@ export function useRequirementsActions(params: {
       }
 
       let receivedAnyChunk = false;
-      const streamOpts = (uploadedComments.length > 0 || attachedMaterialPaths.length > 0)
+      const streamOpts = (uploadedComments.length > 0 || attachedMaterialPaths.length > 0 || (contextRefs && contextRefs.length > 0))
         ? {
           ...(uploadedComments.length > 0 ? { visualComments: uploadedComments } : {}),
           ...(attachedMaterialPaths.length > 0 ? { attachedMaterialPaths } : {}),
+          ...(contextRefs && contextRefs.length > 0 ? { contextRefs } : {}),
         }
         : undefined;
       res = await requirementsApi.streamChat(sessionId, message, (chunk) => {

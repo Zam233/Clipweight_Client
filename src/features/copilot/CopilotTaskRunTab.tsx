@@ -997,29 +997,76 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
         />
       )}
 
-      {/* 视图切换：事件流（可点开详情）/ 日志（旧「执行日志」的内容） */}
-      <div className="flex shrink-0 items-center gap-1 border-b border-outline-variant/20 px-3 py-1"
-        data-testid="trace-view-switch">
-        {([['flow', i18nT('residual.tabEventFlow')], ['simple', i18nT('feat_copilot.tabSimple')], ['log', i18nT('residual.tabLog')]] as const).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            data-trace-view={key}
-            aria-selected={view === key}
-            className={cn(
-              'rounded-cw-xs px-1.5 py-0.5 text-caption',
-              view === key
-                ? 'bg-surface-container-high text-on-surface'
-                : 'text-on-surface-variant hover:bg-surface-container',
-            )}
-            onClick={() => setView(key)}
+      {/* 视图切换：事件流（可点开详情）/ 精简 / 日志（R4-FE-1：320px 窄栏不折行 + 折叠态审批/提问角标跳转） */}
+      {(() => {
+        const resolvedApprovalIds = new Set<string>();
+        let pendingApprovals = 0;
+        let pendingQuestions = 0;
+        for (const ev of events) {
+          const parsed = parseTaskEvent(ev);
+          if (parsed.kind === 'approval_result' && parsed.approval.approval_id) {
+            resolvedApprovalIds.add(parsed.approval.approval_id);
+          }
+        }
+        for (const ev of events) {
+          const parsed = parseTaskEvent(ev);
+          if (
+            parsed.kind === 'approval_request'
+            && !parsed.approval.status
+            && (!parsed.approval.approval_id || !resolvedApprovalIds.has(parsed.approval.approval_id))
+          ) {
+            pendingApprovals += 1;
+          } else if (ev.type === 'question') {
+            pendingQuestions += 1;
+          } else if (ev.type === 'answer') {
+            pendingQuestions = Math.max(0, pendingQuestions - 1);
+          }
+        }
+        const totalPendingActions = pendingApprovals + pendingQuestions;
+        return (
+          <div
+            className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-outline-variant/20 px-3 py-1"
+            data-testid="trace-view-switch"
           >
-            {label}
-          </button>
-        ))}
-        <span className="ml-auto text-caption text-on-surface-variant/60">
-          {i18nT('feat_copilot.k_1a4d58ee')} </span>
-      </div>
+            {([['flow', i18nT('residual.tabEventFlow')], ['simple', i18nT('feat_copilot.tabSimple')], ['log', i18nT('residual.tabLog')]] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                data-trace-view={key}
+                aria-selected={view === key}
+                className={cn(
+                  'whitespace-nowrap shrink-0 rounded-cw-xs px-1.5 py-0.5 text-caption cursor-pointer',
+                  view === key
+                    ? 'bg-surface-container-high text-on-surface'
+                    : 'text-on-surface-variant hover:bg-surface-container',
+                )}
+                onClick={() => setView(key)}
+              >
+                {label}
+              </button>
+            ))}
+            {totalPendingActions > 0 && (
+              <button
+                type="button"
+                data-testid="trace-pending-action-badge"
+                onClick={() => {
+                  if (view === 'log') setView('flow');
+                  window.requestAnimationFrame(() => {
+                    const target = document.querySelector('[data-testid="approval-rows"], [data-testid="task-question-card"]');
+                    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  });
+                }}
+                className="whitespace-nowrap shrink-0 rounded-full bg-warning/20 px-2 py-0.5 font-mono text-[11px] font-medium text-warning hover:bg-warning/30 cursor-pointer"
+              >
+                {i18nT('closeoutR4.pendingActionBadge', { v0: totalPendingActions })}
+              </button>
+            )}
+            <span className="ml-auto whitespace-nowrap shrink-0 text-caption text-on-surface-variant/60">
+              {i18nT('feat_copilot.k_1a4d58ee')}
+            </span>
+          </div>
+        );
+      })()}
 
       {view === 'log' ? (
         <div className="min-h-[420px] flex-1 overflow-auto" data-testid="trace-log-view">

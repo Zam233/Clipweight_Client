@@ -8,9 +8,12 @@ import { useRef, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import {
-  ChevronDown, Download, FileJson, FileText, FileUp, Film, FolderOpen, Loader2, Mic, Upload,
+  ChevronDown, Download, FileJson, FileText, FileUp, Film, FolderOpen, Loader2, Mic, Puzzle, Upload,
 } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
 import { AnchoredPortal } from '@/components/ui/AnchoredPortal';
+import { Slot } from '@/features/plugins/Slot';
+import { useSubtitleCapabilities } from '@/features/plugins/useSubtitleCapabilities';
 
 export interface FileMediaMenuProps {
   disabled?: boolean;
@@ -46,6 +49,11 @@ export function FileMediaMenu({
   useTranslation();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
+  const subCaps = useSubtitleCapabilities();
+  const canImportSub = subCaps.has('subtitle_import');
+  const canExportSub = subCaps.has('subtitle_export');
+  const canTranscribeSub = subCaps.has('subtitle_transcribe');
+  const anySubMissing = subCaps.loaded && (!canImportSub || !canExportSub || !canTranscribeSub);
 
   const run = (fn: () => void) => {
     setOpen(false);
@@ -90,9 +98,44 @@ export function FileMediaMenu({
           <div className="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant/70">
             {i18nT('feat_timeline.menuGroupSubtitles')}
           </div>
-          <MenuRow icon={<FileText className="w-3.5 h-3.5" />} label={i18nT('feat_timeline.k_374a575d')} onClick={() => run(onSrtImport)} />
-          <MenuRow icon={<Download className="w-3.5 h-3.5" />} label={i18nT('feat_timeline.k_5e90e834')} onClick={() => run(onSrtExport)} />
-          <MenuRow icon={<Mic className="w-3.5 h-3.5" />} label={i18nT('feat_timeline.k_ec279aa3')} onClick={() => run(onAudioTranscribe)} />
+          <MenuRow
+            icon={<FileText className="w-3.5 h-3.5" />}
+            label={i18nT('feat_timeline.k_374a575d')}
+            disabled={!canImportSub}
+            badge={!canImportSub ? i18nT('closeoutR3.pluginRequiredBadge') : undefined}
+            onClick={() => run(onSrtImport)}
+          />
+          <MenuRow
+            icon={<Download className="w-3.5 h-3.5" />}
+            label={i18nT('feat_timeline.k_5e90e834')}
+            disabled={!canExportSub}
+            badge={!canExportSub ? i18nT('closeoutR3.pluginRequiredBadge') : undefined}
+            onClick={() => run(onSrtExport)}
+          />
+          <MenuRow
+            icon={<Mic className="w-3.5 h-3.5" />}
+            label={i18nT('feat_timeline.k_ec279aa3')}
+            disabled={!canTranscribeSub}
+            badge={!canTranscribeSub ? i18nT('closeoutR3.pluginRequiredBadge') : undefined}
+            onClick={() => run(onAudioTranscribe)}
+          />
+          <div className="px-1 pt-0.5">
+            <Slot
+              name="editor.toolbar"
+              context={{ hasTimeline: true, clipKind: 'caption' }}
+            />
+          </div>
+          {anySubMissing && (
+            <Link
+              to="/settings"
+              onClick={() => setOpen(false)}
+              data-testid="subtitle-plugin-guide-link"
+              className="flex items-center gap-1.5 rounded-cw-xs bg-warning/10 px-2 py-1 text-[11px] text-warning hover:bg-warning/15"
+            >
+              <Puzzle className="w-3 h-3 shrink-0" />
+              <span className="truncate">{i18nT('closeoutR3.enableSubtitlePlugin')}</span>
+            </Link>
+          )}
 
           <div className="my-1 border-t border-outline-variant/25" />
           <div className="px-2 pt-0.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant/70">

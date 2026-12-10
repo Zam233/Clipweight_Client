@@ -7,6 +7,12 @@ import type { TaskEvent, TaskQuestionItem } from '@/types/task';
 import type { SessionTimelineItem } from '@/features/sessionTimeline/types';
 import type { VisualComment, VisualCommentStatus } from '@/types/visualComment';
 
+export interface ContextRefItem {
+  kind: 'scene' | 'clip' | 'track';
+  id: string;
+  label: string;
+}
+
 export const requirementsApi = {
   /** Initialize a requirements session */
   async init(request: RequirementsInitRequest) {
@@ -47,6 +53,7 @@ export const requirementsApi = {
     opts?: {
       visualComments?: VisualComment[];
       attachedMaterialPaths?: string[];
+      contextRefs?: ContextRefItem[];
     },
   ): Promise<Record<string, unknown>> {
     const base = apiBase();
@@ -60,6 +67,9 @@ export const requirementsApi = {
     }
     if (opts?.attachedMaterialPaths && opts.attachedMaterialPaths.length > 0) {
       form.append('attached_material_paths_json', JSON.stringify(opts.attachedMaterialPaths));
+    }
+    if (opts?.contextRefs && opts.contextRefs.length > 0) {
+      form.append('context_refs_json', JSON.stringify(opts.contextRefs));
     }
     // S16：透传 signal 且不静默吞掉 401/网络异常
     const token = await fetchSseToken({ throwOnAuthOrNetwork: true, signal });

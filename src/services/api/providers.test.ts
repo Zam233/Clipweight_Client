@@ -104,7 +104,7 @@ describe('providersForKind', () => {
   });
 
   it('每种类型都有角色定义与中文标签', () => {
-    expect(KIND_ROLES.llm).toEqual(['main', 'flash', 'vision']);
+    expect(KIND_ROLES.llm).toEqual(['main', 'flash', 'vision', 'animation_planner', 'animation_codegen']);
     for (const roles of Object.values(KIND_ROLES)) {
       for (const r of roles) expect(ROLE_LABELS[r]).toBeTruthy();
     }
