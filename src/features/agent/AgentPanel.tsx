@@ -452,6 +452,20 @@ function RequirementsView() {
     }
   };
 
+  // R1-FE-1：监听 TaskFinishSummary「继续制作剩余 N 幕」按钮，向当前会话发起标准续跑指令
+  useEffect(() => {
+    const onResumeScenes = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ pendingSceneIds?: string[] }>).detail;
+      const pending = Array.isArray(detail?.pendingSceneIds) ? detail.pendingSceneIds.filter(Boolean) : [];
+      const sid = useAgentStore.getState().requirementsSessionId;
+      if (!sid || pending.length === 0) return;
+      const msg = i18nT('closeoutR1.resumeScenesPrompt', { v0: pending.join('、') });
+      void actions.sendChat(sid, msg);
+    };
+    window.addEventListener('clipwright:resume-remaining-scenes', onResumeScenes);
+    return () => window.removeEventListener('clipwright:resume-remaining-scenes', onResumeScenes);
+  }, [actions]);
+
   return (
     <div className="flex flex-col h-full">
       <div
@@ -487,6 +501,38 @@ function RequirementsView() {
                 {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                 {i18nT('feat_agent.k_20548dad')}
               </Button>
+              {/* R4-FE-1（#5）：对话空态上下文感知快捷指令模板 */}
+              <div className="mt-2.5 pt-2 border-t border-outline-variant/20" data-testid="agent-empty-quick-prompts">
+                <p className="text-[11px] text-on-surface-variant/75 mb-1.5">{i18nT('closeoutR4.emptyQuickLabel')}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(() => {
+                    const tl = useTimelineStore.getState().timeline;
+                    const hasTimeline = Boolean(tl && (tl.tracks?.length ?? 0) > 0);
+                    const hasCaptions = Boolean(tl?.tracks?.some((tr) => tr.kind === 'caption'));
+                    const suggestions = hasTimeline
+                      ? [
+                        i18nT('closeoutR4.quickOptimizeHook'),
+                        ...(hasCaptions ? [i18nT('closeoutR4.quickUnifySubtitles')] : []),
+                        i18nT('closeoutR4.quickPolishPacing'),
+                      ]
+                      : [
+                        i18nT('closeoutR4.quickPlan3Min'),
+                        i18nT('closeoutR4.quickScriptOutline'),
+                      ];
+                    return suggestions.map((tpl) => (
+                      <button
+                        key={tpl}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setTopic(tpl)}
+                        className="rounded-cw-full border border-outline-variant/35 bg-surface px-2 py-0.5 text-[11px] text-on-surface-variant hover:border-primary hover:text-primary cursor-pointer disabled:opacity-40"
+                      >
+                        {tpl}
+                      </button>
+                    ));
+                  })()}
+                </div>
+              </div>
               {loadRequirementsDraft() && (
                 <button
                   type="button"
@@ -685,7 +731,7 @@ function RequirementsView() {
               content: i18nT('feat_agent.k_8c12d10f'),
             });
           }}
-          onSendChat={(sid, msg, files) => void actions.sendChat(sid, msg, files)}
+          onSendChat={(sid, msg, files, refs) => void actions.sendChat(sid, msg, files, refs)}
           onSendEdit={(sid, msg) => void actions.sendEdit(sid, msg)}
           onCancelInFlight={actions.cancelInFlight}
           onUploadFile={(f) => void actions.handleUploadFile(f)}

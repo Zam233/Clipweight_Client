@@ -75,6 +75,12 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
   const [snapshot, setSnapshot] = React.useState<Node | null>(null);
   const [fullOutput, setFullOutput] = React.useState<string>('');
   const [sessionAttempts, setSessionAttempts] = React.useState<number>(0);
+  const [sessionMeta, setSessionMeta] = React.useState<{
+    parent_run_id?: string;
+    team_id?: string;
+    scene_id?: string;
+    quota?: { max_rounds?: number; max_calls?: number; budget_usd?: number | null };
+  } | null>(null);
   const [reviveInput, setReviveInput] = React.useState('');
   const [reviving, setReviving] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -83,14 +89,24 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
     let alive = true;
     setFullOutput('');
     setSessionAttempts(0);
+    setSessionMeta(null);
     if (!taskId || !subagentId) return undefined;
     void (async () => {
       try {
         const res = await taskApi.getSubagent(taskId, subagentId, { includeMessages: false });
         if (!alive) return;
         if (typeof res.output_full === 'string') setFullOutput(res.output_full);
-        const attempts = Number((res.session as { total_attempts?: number })?.total_attempts ?? 0);
+        const sess = (res.session || {}) as Record<string, unknown>;
+        const attempts = Number(sess.total_attempts ?? 0);
         if (Number.isFinite(attempts)) setSessionAttempts(attempts);
+        setSessionMeta({
+          parent_run_id: typeof sess.parent_run_id === 'string' ? sess.parent_run_id : undefined,
+          team_id: typeof sess.team_id === 'string' ? sess.team_id : undefined,
+          scene_id: typeof sess.scene_id === 'string' ? sess.scene_id : undefined,
+          quota: (sess.quota && typeof sess.quota === 'object')
+            ? (sess.quota as { max_rounds?: number; max_calls?: number; budget_usd?: number | null })
+            : undefined,
+        });
       } catch {
         /* 老任务无持久 subagent 会话时静默回退到事件/快照视图 */
       }
@@ -170,9 +186,26 @@ export function CopilotSubagentTab({ taskId, subagentId }: { taskId?: string; su
             {run.replayed && <span className="ml-1 text-on-surface-variant/60">{i18nT('feat_copilot.k_8561412e')}</span>}
           </dd>
           <dt>{i18nT('feat_copilot.k_5354b098')}</dt>
-          <dd className="text-on-surface">
+          <dd className="text-on-surface" data-testid="subagent-cost-quota">
             {typeof run.cost === 'number' && Number.isFinite(run.cost) ? `$${run.cost.toFixed(4)}` : i18nT('common.unknown')}
+            {typeof sessionMeta?.quota?.budget_usd === 'number' && Number.isFinite(sessionMeta.quota.budget_usd) && (
+              <span className="ml-1 font-mono text-on-surface-variant/75">
+                / ${sessionMeta.quota.budget_usd.toFixed(2)}
+              </span>
+            )}
           </dd>
+          {(sessionMeta?.parent_run_id || sessionMeta?.team_id || sessionMeta?.scene_id) && (
+            <>
+              <dt>{i18nT('closeoutR1.lineageLabel')}</dt>
+              <dd className="flex flex-wrap items-center gap-1 text-on-surface font-mono" data-testid="subagent-lineage">
+                {sessionMeta.parent_run_id && <span>parent:{asText(sessionMeta.parent_run_id)}</span>}
+                {sessionMeta.team_id && <span>team:{asText(sessionMeta.team_id)}</span>}
+                {sessionMeta.scene_id && (
+                  <span className="rounded bg-primary/15 px-1 text-primary">{asText(sessionMeta.scene_id)}</span>
+                )}
+              </dd>
+            </>
+          )}
           <dt>{i18nT('feat_copilot.k_a9704e19')}</dt>
           <dd className="text-on-surface">{typeof run.durationMs === 'number' && run.durationMs > 0 ? `${run.durationMs}ms` : '—'}</dd>
           {run.reportPath && (

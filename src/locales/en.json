@@ -3721,5 +3721,62 @@
     "sceneStatusUpdate": "Scene status update",
     "sceneTeamMerge": "Scene team merge",
     "deliverySummary": "Delivery summary"
+  },
+  "closeoutR1": {
+    "needField": "Missing: {{v0}}",
+    "lineageLabel": "Lineage",
+    "completedScenesLabel": "Completed scenes (cached · {{v0}})",
+    "pendingScenesLabel": "Pending scenes ({{v0}})",
+    "resumeRemainingBtn": "Resume remaining {{v0}} scenes",
+    "resumeScenesPrompt": "Please continue producing the remaining unfinished scenes ({{v0}}), reusing cached outputs for completed scenes."
+  },
+  "closeoutR2": {
+    "captionColor": "Caption",
+    "surfaceColor": "Surface",
+    "captionFont": "Caption font",
+    "wcagCaptionPass": "Caption WCAG AA ✓ {{v0}}:1",
+    "wcagCaptionWarn": "Low caption contrast {{v0}}:1",
+    "wcagPrimaryPass": "Primary AA ✓ {{v0}}:1",
+    "wcagPrimaryWarn": "Low primary contrast {{v0}}:1",
+    "fontSample": "Caption Sample Aa 123",
+    "fontFallbackHint": "\"{{v0}}\" not installed, falling back to {{v1}}",
+    "sceneOverrideBadge": "Style override",
+    "editSceneOverride": "Override",
+    "hideSceneOverride": "Hide override",
+    "overrideAccent": "Scene accent",
+    "inheritGlobal": "Inherit global",
+    "clearOverride": "Reset"
+  },
+  "closeoutR3": {
+    "roleAnimationPlanner": "Animation Planner",
+    "roleAnimationCodegen": "Animation Codegen",
+    "roleFallbackMain": "Follow main model by default",
+    "pluginRequiredBadge": "Plugin",
+    "enableSubtitlePlugin": "Subtitle plugin disabled · Manage plugins",
+    "subtitlePluginDisabledBanner": "Built-in subtitle plugin (subtitle_builtin) is disabled; SRT import/export actions are gated by capability.",
+    "dubPluginMissingDesc": "Dub & subtitle plugin is not enabled (no create.dub slot contribution). Enable it in Plugin Manager.",
+    "goToPluginManager": "Plugin Manager"
+  },
+  "closeoutR4": {
+    "previewPrompt": "Preview",
+    "hidePreview": "Hide",
+    "mentionScene": "Scene",
+    "mentionClip": "Clip",
+    "mentionTrack": "Track",
+    "mentionAriaLabel": "Select a scene, clip, or track to reference",
+    "mentionEmpty": "No referenceable timeline entities yet",
+    "quickPromptsToggle": "Quick prompts",
+    "quickPlan3Min": "Plan a 3-minute explainer video",
+    "quickScriptOutline": "Draft a 6-scene structured storyboard",
+    "quickOptimizeHook": "Strengthen the opening 5-second hook",
+    "quickUnifySubtitles": "Check and unify subtitle styling across all scenes",
+    "quickPolishPacing": "Tighten mid-video pacing and add transitions",
+    "pendingActionBadge": "Pending {{v0}}",
+    "emptyQuickLabel": "Quick starters",
+    "layerBuiltin": "Default",
+    "layerCategory": "Category",
+    "layerPersona": "Persona",
+    "layerSkill": "Skill",
+    "layerPlugin": "Plugin"
   }
 }

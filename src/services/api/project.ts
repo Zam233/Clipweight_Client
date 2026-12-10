@@ -62,16 +62,28 @@ export interface PluginHealthResponse {
   };
 }
 
+export interface PromptSymbolLayer {
+  layer: 'builtin' | 'category' | 'persona' | 'skill' | 'plugin' | string;
+  source_id: string;
+  active: boolean;
+  chars: number;
+}
+
 /** 提示词符号的一条（常量或 builder）。字段与后端 `/api/plugin/prompt-symbols` 对齐。 */
 export interface PluginPromptSymbol {
   name: string;
-  /** 常量才有：默认值长度（不返回正文） */
+  /** 常量才有：当前生效值长度 */
   chars?: number;
+  builtin_chars?: number;
   /** builder 才有：默认实现的签名 */
   signature?: string;
   /** 是否已被消费方在运行时解析（false = 覆盖了也不生效） */
   wired: boolean;
   override?: { plugin_id: string; kind: string; source: string } | null;
+  /** R4-FE-1（#6）：四层覆盖链元数据与只读预览 */
+  active_layer?: string;
+  layers?: PromptSymbolLayer[];
+  preview?: string;
 }
 
 export interface PluginPromptSymbolsResponse {

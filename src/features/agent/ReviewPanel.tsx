@@ -4,7 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { confirmBriefAction, confirmPlanAction } from './confirmActions';
 import { useAgentStore } from '@/stores/agentStore';
 import { requirementsApi } from '@/services/api';
+import { fontApi, type FontCheckResult } from '@/services/api/font';
 import type { PlanQuote, VisualDirection } from '@/services/api/requirements';
+import { evaluateWcagAA } from '@/lib/colorContrast';
 import { Button } from '@/components/ui';
 import { useModalKeybindingGuard } from '@/features/keyboard/useModalKeybindingGuard';
 import { Markdown } from '@/components/shared/Markdown';
@@ -58,17 +60,42 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
       primary: initialVd.color_palette?.primary || '#4F6BED',
       accent: initialVd.color_palette?.accent || '#F59E0B',
       surface: initialVd.color_palette?.surface || '#0E101A',
+      caption_text: initialVd.color_palette?.caption_text || '#FFFFFF',
     },
     typography: {
       heading_font: initialVd.typography?.heading_font || 'Noto Sans SC',
       caption_font: initialVd.typography?.caption_font || 'Noto Sans SC',
     },
   });
+  const [fontChecks, setFontChecks] = useState<Record<string, FontCheckResult>>({});
   const [quote, setQuote] = useState<PlanQuote | null>(
     (planObj?.quote as PlanQuote | undefined) ?? null,
   );
   useModalKeybindingGuard(true);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isPlanReview) return;
+    const hFont = String(visualDir.typography?.heading_font || '').trim();
+    const cFont = String(visualDir.typography?.caption_font || '').trim();
+    const targets = Array.from(new Set([hFont, cFont].filter(Boolean)));
+    if (!targets.length) return;
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void fontApi.checkBatch(targets).then((res) => {
+        if (!alive) return;
+        const map: Record<string, FontCheckResult> = {};
+        for (const item of res.results) {
+          map[item.requested] = item;
+        }
+        setFontChecks(map);
+      }).catch(() => {});
+    }, 250);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [isPlanReview, visualDir.typography?.heading_font, visualDir.typography?.caption_font]);
 
   useEffect(() => {
     if (!isPlanReview || !sessionId) return;
@@ -88,6 +115,7 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
         scene_id: s.id,
         title: s.name,
         duration_sec: Math.max(0.5, Number((s.t1 ?? 0) - (s.t0 ?? 0))),
+        ...(s.style_override ? { style_override: s.style_override } : {}),
       }));
       const res = await requirementsApi.patchPlan(sessionId, {
         visual_direction: visualDir,
@@ -445,10 +473,45 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
                     className="h-5 w-7 cursor-pointer rounded border border-outline-variant/40 bg-transparent"
                   />
                 </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <span className="text-on-surface-variant">{i18nT('closeoutR2.captionColor')}</span>
+                  <input
+                    type="color"
+                    data-testid="vd-caption-color"
+                    value={visualDir.color_palette?.caption_text || '#FFFFFF'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setVisualDir((v) => ({
+                        ...v,
+                        color_palette: { ...(v.color_palette || {}), caption_text: val },
+                      }));
+                      setPlanDirty(true);
+                    }}
+                    className="h-5 w-7 cursor-pointer rounded border border-outline-variant/40 bg-transparent"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <span className="text-on-surface-variant">{i18nT('closeoutR2.surfaceColor')}</span>
+                  <input
+                    type="color"
+                    data-testid="vd-surface-color"
+                    value={visualDir.color_palette?.surface || '#0E101A'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setVisualDir((v) => ({
+                        ...v,
+                        color_palette: { ...(v.color_palette || {}), surface: val },
+                      }));
+                      setPlanDirty(true);
+                    }}
+                    className="h-5 w-7 cursor-pointer rounded border border-outline-variant/40 bg-transparent"
+                  />
+                </label>
                 <label className="inline-flex items-center gap-1.5 flex-1 min-w-[140px]">
                   <span className="text-on-surface-variant shrink-0">{i18nT('planReview.headingFont')}</span>
                   <input
                     type="text"
+                    data-testid="vd-heading-font"
                     value={asText(visualDir.typography?.heading_font || 'Noto Sans SC')}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -461,7 +524,86 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
                     className="w-full rounded-cw-xs border border-outline-variant/40 bg-surface px-2 py-0.5 text-caption text-on-surface"
                   />
                 </label>
+                <label className="inline-flex items-center gap-1.5 flex-1 min-w-[140px]">
+                  <span className="text-on-surface-variant shrink-0">{i18nT('closeoutR2.captionFont')}</span>
+                  <input
+                    type="text"
+                    data-testid="vd-caption-font"
+                    value={asText(visualDir.typography?.caption_font || 'Noto Sans SC')}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setVisualDir((v) => ({
+                        ...v,
+                        typography: { ...(v.typography || {}), caption_font: val },
+                      }));
+                      setPlanDirty(true);
+                    }}
+                    className="w-full rounded-cw-xs border border-outline-variant/40 bg-surface px-2 py-0.5 text-caption text-on-surface"
+                  />
+                </label>
               </div>
+              {(() => {
+                const surfaceHex = visualDir.color_palette?.surface || '#0E101A';
+                const captionHex = visualDir.color_palette?.caption_text || '#FFFFFF';
+                const primaryHex = visualDir.color_palette?.primary || '#4F6BED';
+                const captionWcag = evaluateWcagAA(captionHex, surfaceHex, 4.5);
+                const primaryWcag = evaluateWcagAA(primaryHex, surfaceHex, 3.0);
+                const hFont = asText(visualDir.typography?.heading_font || 'Noto Sans SC');
+                const cFont = asText(visualDir.typography?.caption_font || 'Noto Sans SC');
+                const hCheck = fontChecks[hFont];
+                const cCheck = fontChecks[cFont];
+                return (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-outline-variant/20 text-[11px]">
+                    {captionWcag && (
+                      <span
+                        data-testid="wcag-caption-badge"
+                        className={captionWcag.pass
+                          ? 'rounded-full bg-primary/15 px-2 py-0.5 font-mono text-primary'
+                          : 'rounded-full bg-warning/20 px-2 py-0.5 font-mono text-warning'}
+                      >
+                        {captionWcag.pass
+                          ? i18nT('closeoutR2.wcagCaptionPass', { v0: captionWcag.ratio.toFixed(1) })
+                          : i18nT('closeoutR2.wcagCaptionWarn', { v0: captionWcag.ratio.toFixed(1) })}
+                      </span>
+                    )}
+                    {primaryWcag && (
+                      <span
+                        data-testid="wcag-primary-badge"
+                        className={primaryWcag.pass
+                          ? 'rounded-full bg-primary/15 px-2 py-0.5 font-mono text-primary'
+                          : 'rounded-full bg-warning/20 px-2 py-0.5 font-mono text-warning'}
+                      >
+                        {primaryWcag.pass
+                          ? i18nT('closeoutR2.wcagPrimaryPass', { v0: primaryWcag.ratio.toFixed(1) })
+                          : i18nT('closeoutR2.wcagPrimaryWarn', { v0: primaryWcag.ratio.toFixed(1) })}
+                      </span>
+                    )}
+                    <span
+                      className="rounded border border-outline-variant/30 px-2 py-0.5 text-on-surface"
+                      style={{ fontFamily: `"${cFont}", "${hFont}", sans-serif`, backgroundColor: surfaceHex, color: captionHex }}
+                      data-testid="vd-font-preview"
+                    >
+                      {i18nT('closeoutR2.fontSample')}
+                    </span>
+                    {hCheck && hCheck.fallback_used && (
+                      <span className="text-warning" data-testid="vd-font-fallback-hint">
+                        {i18nT('closeoutR2.fontFallbackHint', {
+                          v0: asText(hCheck.requested),
+                          v1: asText(hCheck.resolved_name),
+                        })}
+                      </span>
+                    )}
+                    {cCheck && cCheck.fallback_used && cFont !== hFont && (
+                      <span className="text-warning" data-testid="vd-caption-font-fallback-hint">
+                        {i18nT('closeoutR2.fontFallbackHint', {
+                          v0: asText(cCheck.requested),
+                          v1: asText(cCheck.resolved_name),
+                        })}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
           {planView && (

@@ -197,6 +197,18 @@ export interface TaskUsage {
   unknown_cost_calls?: number;
 }
 
+export interface SceneStatusItem {
+  scene_id: string;
+  title?: string;
+  status?: string;
+  state?: string;
+  done?: boolean;
+  cached?: boolean;
+  reason?: string;
+  subagent_id?: string;
+  attempts?: number;
+}
+
 export interface TaskFinish {
   conclusion: string;
   completed: string[];
@@ -204,6 +216,8 @@ export interface TaskFinish {
   reason: string;
   /** devplan 2026-11-02：终态机器原因；旧任务可能没有（读 `reason` 回退） */
   terminal_reason?: TerminalReason | null;
+  /** R1-FE-1：收口报告中的分幕状态快照，用于呈现已完成/待续跑幕与一键续跑 */
+  scene_status?: SceneStatusItem[];
 }
 
 export interface TaskRequestView {
@@ -313,6 +327,12 @@ export interface TaskToolCalls {
 }
 
 
+export interface SubagentQuota {
+  max_rounds?: number;
+  max_calls?: number;
+  budget_usd?: number | null;
+}
+
 /** 一个子 agent run 的摘要（`GET /api/task/{id}/runs`）。 */
 export interface TaskRunSummary {
   run_id: string;
@@ -329,6 +349,12 @@ export interface TaskRunSummary {
   report_path: string;
   summary: string;
   replayed: boolean;
+  // R1-FE-1：父子血缘与配额明细
+  parent_run_id?: string;
+  team_id?: string;
+  scene_id?: string;
+  quota?: SubagentQuota;
+  needs_list?: Array<{ field?: string; why?: string; [key: string]: unknown }>;
   // v2（B10）：终态/报告/轨迹事实
   schema_version?: number;
   mode?: string;

@@ -35,6 +35,50 @@ function statusTone(status: string): string {
   return 'text-on-surface-variant';
 }
 
+export interface LineageRunNode {
+  run: TaskRunSummary;
+  depth: number;
+}
+
+/**
+ * R1-FE-1：按 `parent_run_id` / `team_id` / `scene_id` 构建无环缩进血缘树。
+ * 保证每条 run 仅出现一次，老数据无 parent_run_id 时按原序以 depth=0 展示。
+ */
+export function buildRunLineageTree(runs: TaskRunSummary[]): LineageRunNode[] {
+  if (!runs.length) return [];
+  const byId = new Map<string, TaskRunSummary>();
+  for (const r of runs) byId.set(r.run_id, r);
+
+  const childrenMap = new Map<string, TaskRunSummary[]>();
+  const roots: TaskRunSummary[] = [];
+  for (const r of runs) {
+    const pid = (r.parent_run_id || '').trim();
+    if (pid && pid !== r.run_id && byId.has(pid)) {
+      const bucket = childrenMap.get(pid) ?? [];
+      bucket.push(r);
+      childrenMap.set(pid, bucket);
+    } else {
+      roots.push(r);
+    }
+  }
+
+  const out: LineageRunNode[] = [];
+  const visited = new Set<string>();
+  const walk = (node: TaskRunSummary, depth: number) => {
+    if (visited.has(node.run_id)) return;
+    visited.add(node.run_id);
+    out.push({ run: node, depth: Math.min(depth, 4) });
+    for (const child of childrenMap.get(node.run_id) ?? []) {
+      walk(child, depth + 1);
+    }
+  };
+  for (const root of roots) walk(root, 0);
+  for (const r of runs) {
+    if (!visited.has(r.run_id)) walk(r, 0);
+  }
+  return out;
+}
+
 export function TaskRuns({ taskId, active = false, className }: Props) {
   useTranslation();
   const [runs, setRuns] = useState<TaskRunSummary[]>([]);
@@ -121,17 +165,45 @@ export function TaskRuns({ taskId, active = false, className }: Props) {
       </p>
       {error && <p className="text-caption text-error" data-testid="task-runs-error">{error}</p>}
       <ul className="space-y-1">
-        {runs.map((run) => (
-          <li key={run.run_id} className="rounded-cw-sm bg-surface-container px-2 py-1.5"
-            data-run-id={run.run_id}>
+        {buildRunLineageTree(runs).map(({ run, depth }) => {
+          const budgetQuota = run.quota?.budget_usd;
+          const costNum = typeof run.cost_usd === 'number' && Number.isFinite(run.cost_usd) ? run.cost_usd : null;
+          const needsList = Array.isArray(run.needs_list) ? run.needs_list : [];
+          return (
+          <li
+            key={run.run_id}
+            className="rounded-cw-sm bg-surface-container px-2 py-1.5"
+            style={depth > 0 ? { marginLeft: `${depth * 14}px` } : undefined}
+            data-run-id={run.run_id}
+            data-lineage-depth={depth}
+          >
             <div className="flex flex-wrap items-baseline gap-2 text-caption">
+              {depth > 0 && (
+                <span className="font-mono text-on-surface-variant/50" aria-hidden="true">└</span>
+              )}
               <span className="font-mono text-on-surface">{asText(run.stage || run.role)}</span>
+              {run.scene_id && (
+                <span className="rounded bg-primary/15 px-1 py-0.5 font-mono text-[10px] text-primary" data-testid={`run-scene-${run.run_id}`}>
+                  {asText(run.scene_id)}
+                </span>
+              )}
+              {run.team_id && (
+                <span className="rounded bg-surface-container-high px-1 py-0.5 text-[10px] text-on-surface-variant">
+                  {asText(run.team_id)}
+                </span>
+              )}
               <span className="text-on-surface-variant/60">#{run.attempt}</span>
               <span className={statusTone(asText(run.status))}>{asText(run.status)}</span>
               {run.degradations > 0 && (
                 <span className="text-warning">{i18nT('feat_sessionTimeline.k_d8518883')} {run.degradations}</span>
               )}
               <span className="text-on-surface-variant/60">{i18nT('feat_keyboard.k_a72ef18d')} {run.tool_calls}</span>
+              {(costNum !== null || (typeof budgetQuota === 'number' && Number.isFinite(budgetQuota))) && (
+                <span className="font-mono text-[11px] text-on-surface-variant/75" data-testid={`run-quota-${run.run_id}`}>
+                  ${costNum !== null ? costNum.toFixed(3) : '0.000'}
+                  {typeof budgetQuota === 'number' && Number.isFinite(budgetQuota) ? ` / $${budgetQuota.toFixed(2)}` : ''}
+                </span>
+              )}
               {run.duration_ms > 0 && (
                 <span className="text-on-surface-variant/60">
                   {Math.round(run.duration_ms / 100) / 10}s
@@ -178,9 +250,21 @@ export function TaskRuns({ taskId, active = false, className }: Props) {
                 </button>
               </span>
             </div>
+            {needsList.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1" data-testid={`run-needs-${run.run_id}`}>
+                {needsList.map((n, idx) => (
+                  <span
+                    key={`${asText(n.field)}-${idx}`}
+                    className="rounded bg-warning/15 px-1.5 py-0.5 text-[11px] text-warning"
+                  >
+                    {i18nT('closeoutR1.needField', { v0: asText(n.field || n.why || 'missing') })}
+                  </span>
+                ))}
+              </div>
+            )}
             {run.summary && (
               <p className="mt-0.5 truncate text-caption text-on-surface-variant/70"
-                title={run.summary}>
+                title={asText(run.summary)}>
                 {asText(run.summary)}
               </p>
             )}
@@ -197,7 +281,8 @@ export function TaskRuns({ taskId, active = false, className }: Props) {
               <TaskRunDetail taskId={taskId} runId={run.run_id} />
             )}
           </li>
-        ))}
+          );
+        })}
       </ul>
       {note && (
         <p className="mt-1 text-caption text-on-surface-variant" data-testid="task-runs-note">

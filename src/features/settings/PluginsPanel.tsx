@@ -63,6 +63,7 @@ export function PluginsPanel() {
   const [promptSymsOpen, setPromptSymsOpen] = useState(false);
   const [promptSyms, setPromptSyms] = useState<PluginPromptSymbolsResponse | null>(null);
   const [promptSymsLoading, setPromptSymsLoading] = useState(false);
+  const [previewSymName, setPreviewSymName] = useState<string>('');
 
   const loadGenRef = useRef(0);
 
@@ -659,24 +660,83 @@ export function PluginsPanel() {
                   <p className="text-label-sm text-on-surface-variant mb-1.5">
                     {group === 'constants' ? i18nT('settingsPanels.k_cec3d5c5') : 'builder'}
                   </p>
-                  <div className="max-h-64 overflow-auto space-y-1">
-                    {(promptSyms[group] ?? []).map((s) => (
-                      <div key={asText(s.name)} className="flex items-start gap-2 text-caption">
-                        <span className={cn(
-                          'shrink-0 w-1.5 h-1.5 rounded-full mt-1.5',
-                          s.wired ? 'bg-track-audio' : 'bg-on-surface-variant/40',
-                        )} />
-                        <span className="font-mono text-on-surface break-all">{asText(s.name)}</span>
-                        {s.override && (
-                          <span className="shrink-0 px-1.5 rounded bg-primary-container text-on-primary-container font-mono">
-                            {asText(s.override.plugin_id)}
-                          </span>
-                        )}
-                        {!s.wired && (
-                          <span className="shrink-0 text-on-surface-variant/60">{i18nT('settingsPanels.k_0d816c5b')}</span>
-                        )}
-                      </div>
-                    ))}
+                  <div className="max-h-72 overflow-auto space-y-1.5">
+                    {(promptSyms[group] ?? []).map((s) => {
+                      const symName = asText(s.name);
+                      const isExpanded = previewSymName === symName;
+                      const layers = Array.isArray(s.layers) ? s.layers : [];
+                      return (
+                        <div
+                          key={symName}
+                          data-testid={`prompt-symbol-row-${symName}`}
+                          className="rounded-cw-xs border border-outline-variant/20 bg-surface-container/50 px-2 py-1.5 text-caption"
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={cn(
+                              'shrink-0 w-1.5 h-1.5 rounded-full',
+                              s.wired ? 'bg-track-audio' : 'bg-on-surface-variant/40',
+                            )} />
+                            <span className="font-mono text-on-surface break-all">{symName}</span>
+                            {layers.length > 0 && (
+                              <span className="inline-flex flex-wrap items-center gap-1" data-testid={`prompt-layers-${symName}`}>
+                                {layers.map((ly) => {
+                                  const layerKey = asText(ly.layer);
+                                  const layerLabel = ({
+                                    builtin: i18nT('closeoutR4.layerBuiltin'),
+                                    category: i18nT('closeoutR4.layerCategory'),
+                                    persona: i18nT('closeoutR4.layerPersona'),
+                                    skill: i18nT('closeoutR4.layerSkill'),
+                                    plugin: i18nT('closeoutR4.layerPlugin'),
+                                  } as Record<string, string>)[layerKey] ?? layerKey;
+                                  return (
+                                    <span
+                                      key={layerKey}
+                                      className={cn(
+                                        'rounded px-1 py-0.5 text-[10px] font-mono',
+                                        ly.active
+                                          ? 'bg-primary text-on-primary font-semibold'
+                                          : ly.chars > 0
+                                            ? 'bg-surface-container-high text-on-surface-variant'
+                                            : 'bg-surface-container text-on-surface-variant/40',
+                                      )}
+                                    >
+                                      {layerLabel}
+                                      {ly.source_id && layerKey === 'plugin' ? `:${asText(ly.source_id)}` : ''}
+                                    </span>
+                                  );
+                                })}
+                              </span>
+                            )}
+                            {s.override && layers.length === 0 && (
+                              <span className="shrink-0 px-1.5 rounded bg-primary-container text-on-primary-container font-mono">
+                                {asText(s.override.plugin_id)}
+                              </span>
+                            )}
+                            {!s.wired && (
+                              <span className="shrink-0 text-on-surface-variant/60">{i18nT('settingsPanels.k_0d816c5b')}</span>
+                            )}
+                            {typeof s.preview === 'string' && s.preview.length > 0 && (
+                              <button
+                                type="button"
+                                data-testid={`prompt-preview-btn-${symName}`}
+                                onClick={() => setPreviewSymName((cur) => (cur === symName ? '' : symName))}
+                                className="ml-auto shrink-0 text-[11px] text-primary hover:underline cursor-pointer"
+                              >
+                                {isExpanded ? i18nT('closeoutR4.hidePreview') : i18nT('closeoutR4.previewPrompt')}
+                              </button>
+                            )}
+                          </div>
+                          {isExpanded && s.preview && (
+                            <pre
+                              data-testid="prompt-symbol-preview"
+                              className="mt-1.5 max-h-44 overflow-auto whitespace-pre-wrap break-words rounded bg-surface p-2 font-mono text-[11px] text-on-surface-variant"
+                            >
+                              {asText(s.preview)}
+                            </pre>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               ))}

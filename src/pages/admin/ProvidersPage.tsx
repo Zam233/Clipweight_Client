@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { asText } from '@/lib/render';
 import { extractApiErrorMessage } from '@/services/api/errorMessage';
 import {
-  providersApi, providersForKind, buildSourcePayload, KIND_ROLES, ROLE_LABELS,
+  providersApi, providersForKind, buildSourcePayload, rolesForKind, ROLE_LABELS,
   validateGeneration, validateSourceForm, GENERATION_LIMITS,
   providerDisplayMeta, providerDisplayName, defaultConfigFromSchema,
   type AvailableProviders, type ProviderKind, type ProviderModel, type ProviderRole,
@@ -252,7 +252,7 @@ export function ProvidersPage() {
     [sources, kind],
   );
   const providerOptions = useMemo(() => providersForKind(available, kind), [available, kind]);
-  const kindRoles = KIND_ROLES[kind];
+  const kindRoles = useMemo(() => rolesForKind(available, kind), [available, kind]);
   const declared = useMemo(() => schemaFor(schemas, kind, form.provider), [schemas, kind, form.provider]);
   const declaredKeys = useMemo(() => new Set(Object.keys(declared?.config_schema ?? {})), [declared]);
   const currentMeta = useMemo(() => providerDisplayMeta(available, kind, form.provider), [available, kind, form.provider]);
@@ -1399,7 +1399,11 @@ export function ProvidersPage() {
                         disabled={isBusy(`role-${role}`)}
                         className={cn(INPUT, 'max-w-[240px]')}
                       >
-                        <option value="">{i18nT('persona.k_4141a513')}</option>
+                        <option value="">
+                          {(role === 'animation_planner' || role === 'animation_codegen')
+                            ? i18nT('closeoutR3.roleFallbackMain')
+                            : i18nT('persona.k_4141a513')}
+                        </option>
                         {kindSources.map((s) => (
                           <option key={s.id} value={s.id}>{asText(s.name)}</option>
                         ))}

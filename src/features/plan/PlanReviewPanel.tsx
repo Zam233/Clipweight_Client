@@ -15,6 +15,16 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui';
 import { asText } from '@/lib/render';
 
+export interface SceneStyleOverride {
+  motion_intensity?: string;
+  animation_style?: string;
+  color_palette?: {
+    accent?: string;
+    caption_text?: string;
+    primary?: string;
+  };
+}
+
 export interface PlanSectionView {
   id: string;
   name?: string;
@@ -22,6 +32,8 @@ export interface PlanSectionView {
   t1: number;
   purpose?: string;
   screen_kinds?: string[];
+  /** R2-FE-1（#10）：单幕局部视觉风格覆盖 */
+  style_override?: SceneStyleOverride;
 }
 
 export interface PlanCustomSectionView {
@@ -82,6 +94,7 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onChange, onBack, read
     sections: (plan.sections ?? []).map((section) => ({ ...section })),
   }));
   const [error, setError] = useState('');
+  const [openStyleIdx, setOpenStyleIdx] = useState<number | null>(null);
 
   const sections = draft.sections ?? [];
   const totalSec = useMemo(
@@ -197,15 +210,99 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onChange, onBack, read
             <p className="font-mono text-caption text-on-surface-variant">{i18nT('feat_plan.k_38fd27dc')}</p>
           ) : (
             <div className="space-y-2">
-              {sections.map((section, index) => (
+              {sections.map((section, index) => {
+                const hasOverride = Boolean(
+                  section.style_override && (
+                    section.style_override.motion_intensity
+                    || section.style_override.color_palette?.accent
+                    || section.style_override.color_palette?.caption_text
+                  ),
+                );
+                const isStyleOpen = openStyleIdx === index;
+                return (
                 <div key={section.id} className="border border-outline-variant/30 rounded-cw-xs p-2">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="font-mono text-caption text-primary">{section.id}</span>
-                    <span className="text-label-sm text-on-surface">{section.name || '—'}</span>
+                  <div className="flex flex-wrap items-center gap-2 mb-1">
+                    <span className="font-mono text-caption text-primary">{asText(section.id)}</span>
+                    <span className="text-label-sm text-on-surface">{asText(section.name) || '—'}</span>
                     <span className="font-mono text-caption text-on-surface-variant">
                       {(section.t0 ?? 0).toFixed(2)}–{(section.t1 ?? 0).toFixed(2)}s
                     </span>
+                    {hasOverride && (
+                      <span
+                        className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                        data-testid={`scene-override-badge-${section.id}`}
+                      >
+                        {i18nT('closeoutR2.sceneOverrideBadge')}
+                      </span>
+                    )}
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        data-testid={`scene-override-toggle-${section.id}`}
+                        onClick={() => setOpenStyleIdx((cur) => (cur === index ? null : index))}
+                        className="ml-auto text-[11px] text-on-surface-variant underline decoration-dotted hover:text-primary"
+                      >
+                        {isStyleOpen ? i18nT('closeoutR2.hideSceneOverride') : i18nT('closeoutR2.editSceneOverride')}
+                      </button>
+                    )}
                   </div>
+                  {isStyleOpen && !readOnly && (
+                    <div
+                      className="mb-1.5 flex flex-wrap items-center gap-2 rounded-cw-xs bg-surface-container-high/60 px-2 py-1.5 text-caption"
+                      data-testid={`scene-override-editor-${section.id}`}
+                    >
+                      <label className="inline-flex items-center gap-1">
+                        <span className="text-on-surface-variant">{i18nT('closeoutR2.overrideAccent')}</span>
+                        <input
+                          type="color"
+                          value={section.style_override?.color_palette?.accent || '#F59E0B'}
+                          onChange={(e) => {
+                            const accent = e.target.value;
+                            updateSection(index, {
+                              style_override: {
+                                ...(section.style_override || {}),
+                                color_palette: {
+                                  ...(section.style_override?.color_palette || {}),
+                                  accent,
+                                },
+                              },
+                            });
+                          }}
+                          className="h-5 w-6 cursor-pointer rounded border border-outline-variant/40 bg-transparent"
+                        />
+                      </label>
+                      <label className="inline-flex items-center gap-1">
+                        <span className="text-on-surface-variant">{i18nT('planReview.motionIntensity')}</span>
+                        <select
+                          value={section.style_override?.motion_intensity || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateSection(index, {
+                              style_override: {
+                                ...(section.style_override || {}),
+                                motion_intensity: val || undefined,
+                              },
+                            });
+                          }}
+                          className="rounded-cw-xs border border-outline-variant/40 bg-surface px-1.5 py-0.5 text-caption text-on-surface"
+                        >
+                          <option value="">{i18nT('closeoutR2.inheritGlobal')}</option>
+                          <option value="subtle">subtle</option>
+                          <option value="moderate">moderate</option>
+                          <option value="high">high</option>
+                        </select>
+                      </label>
+                      {hasOverride && (
+                        <button
+                          type="button"
+                          onClick={() => updateSection(index, { style_override: undefined })}
+                          className="ml-auto text-[11px] text-error hover:underline"
+                        >
+                          {i18nT('closeoutR2.clearOverride')}
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <textarea
                     aria-label={`purpose-${index}`}
                     value={section.purpose ?? ''}
@@ -220,7 +317,8 @@ export function PlanReviewPanel({ plan, brief, onConfirm, onChange, onBack, read
                     </p>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 

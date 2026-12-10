@@ -182,7 +182,12 @@ export function useRequirementsActions(params: {
     }
   }, [stopping, setStatus, addMessage, pushLocal, refreshQuestions]);
 
-  const sendChat = useCallback(async (sessionId: string, message: string, attachedFiles?: File[]) => {
+  const sendChat = useCallback(async (
+    sessionId: string,
+    message: string,
+    attachedFiles?: File[],
+    contextRefs?: Array<{ kind: 'scene' | 'clip' | 'track'; id: string; label: string }>,
+  ) => {
     addMessage({ id: uid('m'), role: 'user', content: message, timestamp: new Date().toISOString() });
     setBusy(true);
     setLiveReasoning('');
@@ -295,10 +300,11 @@ export function useRequirementsActions(params: {
       }
 
       let receivedAnyChunk = false;
-      const streamOpts = (uploadedComments.length > 0 || attachedMaterialPaths.length > 0)
+      const streamOpts = (uploadedComments.length > 0 || attachedMaterialPaths.length > 0 || (contextRefs && contextRefs.length > 0))
         ? {
           ...(uploadedComments.length > 0 ? { visualComments: uploadedComments } : {}),
           ...(attachedMaterialPaths.length > 0 ? { attachedMaterialPaths } : {}),
+          ...(contextRefs && contextRefs.length > 0 ? { contextRefs } : {}),
         }
         : undefined;
       res = await requirementsApi.streamChat(sessionId, message, (chunk) => {
@@ -340,7 +346,15 @@ export function useRequirementsActions(params: {
       if (isStaleChat()) return;
       // S8：一旦收到任意流式分片/事件，严禁回退调用一次性 chat 造成双发重复消息
       if (!receivedAnyChunk && Object.keys(res).length === 0) {
-        res = await requirementsApi.chat({ session_id: sessionId, message, project_id: _pid }, signal);
+        res = await requirementsApi.chat(
+          {
+            session_id: sessionId,
+            message,
+            project_id: _pid,
+            ...(contextRefs && contextRefs.length > 0 ? { context_refs: contextRefs } : {}),
+          },
+          signal,
+        );
       }
       if (isStaleChat()) return;
 

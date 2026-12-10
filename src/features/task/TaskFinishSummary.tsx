@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { asText } from '@/lib/render';
-import type { BudgetEscrow, Closeout, TaskFinish, TaskStatus, TerminalReason } from '@/types/task';
+import type { BudgetEscrow, Closeout, SceneStatusItem, TaskFinish, TaskStatus, TerminalReason } from '@/types/task';
 
 import { finishReasonLabel } from './labels';
 
@@ -28,15 +28,27 @@ interface Props {
   blockerCode?: string;
   closeout?: Closeout | null;
   escrow?: BudgetEscrow | null;
+  /** R1-FE-1：分幕完成快照与一键续跑回调（缺省时自动读 finish.scene_status） */
+  sceneStatus?: SceneStatusItem[];
+  onResumeRemainingScenes?: (pendingSceneIds: string[]) => void;
 }
 
 export function TaskFinishSummary({
   status, finish, className, terminalReason, blockerCode, closeout, escrow,
+  sceneStatus, onResumeRemainingScenes,
 }: Props) {
   useTranslation();
   const reason = asText(finish?.reason);
   const completed = Array.isArray(finish?.completed) ? finish.completed : [];
   const unfinished = Array.isArray(finish?.unfinished) ? finish.unfinished : [];
+  const scenes = Array.isArray(sceneStatus)
+    ? sceneStatus
+    : (Array.isArray(finish?.scene_status) ? finish.scene_status : []);
+  const completedScenes = scenes.filter((s) =>
+    Boolean(s.done) || ['done', 'idle', 'ok', 'ready'].includes(String(s.state ?? s.status ?? '').toLowerCase()),
+  );
+  const pendingScenes = scenes.filter((s) => !completedScenes.includes(s));
+  const canResumeScenes = ['capped', 'failed', 'cancelled'].includes(status) && pendingScenes.length > 0;
   const reasonEnum = terminalReason ?? finish?.terminal_reason ?? null;
   const closeoutMode = closeout?.mode === 'soft_landing';
   const fmtUsd = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(4) : '0.0000');
@@ -140,6 +152,60 @@ export function TaskFinishSummary({
             {i18nT('feat_task.k_b4ca2803')} </p>
         )}
       </div>
+
+      {scenes.length > 0 && (
+        <div
+          className="mt-2 rounded-cw-sm border border-outline-variant/30 bg-surface-container/60 p-2"
+          data-testid="finish-scene-resume"
+        >
+          {completedScenes.length > 0 && (
+            <div className="mb-1.5">
+              <p className="text-caption text-on-surface-variant/80">
+                {i18nT('closeoutR1.completedScenesLabel', { v0: completedScenes.length })}
+              </p>
+              <div className="mt-1 flex flex-wrap gap-1" data-testid="finish-scenes-completed">
+                {completedScenes.map((sc) => (
+                  <span
+                    key={asText(sc.scene_id)}
+                    className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[11px] text-primary"
+                  >
+                    {asText(sc.scene_id)}{sc.title ? ` · ${asText(sc.title)}` : ''}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          {pendingScenes.length > 0 && (
+            <div>
+              <p className="text-caption text-on-surface-variant/80">
+                {i18nT('closeoutR1.pendingScenesLabel', { v0: pendingScenes.length })}
+              </p>
+              <div className="mt-1 flex flex-wrap gap-1" data-testid="finish-scenes-pending">
+                {pendingScenes.map((sc) => (
+                  <span
+                    key={asText(sc.scene_id)}
+                    className="rounded-full bg-warning/15 px-2 py-0.5 font-mono text-[11px] text-warning"
+                  >
+                    {asText(sc.scene_id)}{sc.title ? ` · ${asText(sc.title)}` : ''}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          {canResumeScenes && (
+            <div className="mt-2">
+              <button
+                type="button"
+                data-testid="resume-remaining-scenes-btn"
+                onClick={() => onResumeRemainingScenes?.(pendingScenes.map((s) => asText(s.scene_id)))}
+                className="rounded-cw-xs bg-primary px-2.5 py-1 text-caption font-medium text-on-primary hover:opacity-90"
+              >
+                {i18nT('closeoutR1.resumeRemainingBtn', { v0: pendingScenes.length })}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

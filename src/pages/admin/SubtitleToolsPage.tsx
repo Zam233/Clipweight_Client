@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
+import { Link } from '@tanstack/react-router';
 import { ConsoleShell, ConsoleHeading } from './ConsoleShell';
 import { subtitleApi, sttApi } from '@/services/api';
+import { extractApiErrorMessage } from '@/services/api/errorMessage';
 import type { SubtitleClip, SttSegment } from '@/services/api/subtitle';
+import { useSubtitleCapabilities } from '@/features/plugins/useSubtitleCapabilities';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { Captions, FileUp, FileDown, AlignLeft, Mic, Loader2, Check } from 'lucide-react';
+import { Captions, FileUp, FileDown, AlignLeft, Mic, Loader2, Check, Puzzle } from 'lucide-react';
 
 const LANGUAGES = [
   { value: '', get label() { return i18nT('admin_subtitleTools.k_00ab1b88'); } },
@@ -31,6 +34,9 @@ const inputCls =
 export function SubtitleToolsPage() {
   useTranslation();
   const [tab, setTab] = useState<'subtitle' | 'stt'>('subtitle');
+  const subCaps = useSubtitleCapabilities();
+  const missingCoreSubCaps = subCaps.loaded
+    && (!subCaps.has('subtitle_import') || !subCaps.has('subtitle_export'));
 
   // subtitle.transcribe
   const [trAudio, setTrAudio] = useState('');
@@ -81,7 +87,7 @@ export function SubtitleToolsPage() {
       const res = await subtitleApi.transcribe({ audio_path: trAudio.trim(), language: trLang, model_size: trModel, format: trFormat });
       setTrOut(formatSubtitleResult(res.success, res));
     } catch (e) {
-      setTrOut(i18nT('admin_subtitleTools.k_15057261', { v0: e instanceof Error ? e.message : String(e) }));
+      setTrOut(i18nT('admin_subtitleTools.k_15057261', { v0: extractApiErrorMessage(e, String(e)) }));
     } finally {
       setTrBusy(false);
     }
@@ -95,7 +101,7 @@ export function SubtitleToolsPage() {
       const res = await subtitleApi.align({ audio_path: alAudio.trim(), script_text: alScript.trim(), language: alLang, format: alFormat });
       setAlOut(formatSubtitleResult(res.success, res));
     } catch (e) {
-      setAlOut(i18nT('admin_subtitleTools.k_bcfd421d', { v0: e instanceof Error ? e.message : String(e) }));
+      setAlOut(i18nT('admin_subtitleTools.k_bcfd421d', { v0: extractApiErrorMessage(e, String(e)) }));
     } finally {
       setAlBusy(false);
     }
@@ -110,7 +116,7 @@ export function SubtitleToolsPage() {
       setImported({ segments: res.segments, clips: res.clips ?? [] });
     } catch (e) {
       setImported({ segments: 0, clips: [] });
-      setExpOut(i18nT('admin_subtitleTools.k_bd8a0143', { v0: e instanceof Error ? e.message : String(e) }));
+      setExpOut(i18nT('admin_subtitleTools.k_bd8a0143', { v0: extractApiErrorMessage(e, String(e)) }));
     } finally {
       setImpBusy(false);
     }
@@ -130,7 +136,7 @@ export function SubtitleToolsPage() {
       const res = await subtitleApi.exportSrt(clips);
       setExpOut(res.srt || i18nT('admin_subtitleTools.k_8e6cc35f', { v0: res.segments }));
     } catch (e) {
-      setExpOut(i18nT('admin_subtitleTools.k_fe6c4c7a', { v0: e instanceof Error ? e.message : String(e) }));
+      setExpOut(i18nT('admin_subtitleTools.k_fe6c4c7a', { v0: extractApiErrorMessage(e, String(e)) }));
     } finally {
       setExpBusy(false);
     }
@@ -175,6 +181,24 @@ export function SubtitleToolsPage() {
       <ConsoleHeading kicker="Media / Subtitle & STT" title={i18nT('admin_subtitleTools.k_b83dca8a')}
         desc={i18nT('admin_subtitleTools.k_dd1c8e25')} />
 
+      {missingCoreSubCaps && (
+        <div
+          data-testid="subtitle-tools-missing-banner"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-cw-sm border border-warning/40 bg-warning/10 px-3 py-2 text-caption text-warning"
+        >
+          <span className="flex items-center gap-1.5">
+            <Puzzle className="w-4 h-4 shrink-0" />
+            {i18nT('closeoutR3.subtitlePluginDisabledBanner')}
+          </span>
+          <Link
+            to="/settings"
+            className="rounded-cw-xs border border-warning/50 px-2 py-0.5 font-medium hover:bg-warning/15"
+          >
+            {i18nT('closeoutR3.goToPluginManager')}
+          </Link>
+        </div>
+      )}
+
       {/* tab switch */}
       <div className="flex gap-1 mb-5 bg-surface-container rounded-cw-sm p-1 w-fit border border-outline-variant/30">
         {([
@@ -206,7 +230,7 @@ export function SubtitleToolsPage() {
                 <SelectField label={i18nT('admin_subtitleTools.k_b0154099')} value={trFormat} onChange={(v) => setTrFormat(v as 'timeline' | 'srt')}
                   options={[{ value: 'srt', label: 'SRT' }, { value: 'timeline', label: 'Timeline' }]} />
               </div>
-              <Button onClick={runTranscribe} disabled={!trAudio.trim() || trBusy} className="w-full">
+              <Button onClick={runTranscribe} disabled={!trAudio.trim() || trBusy || !subCaps.has('subtitle_transcribe')} className="w-full">
                 {trBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mic className="w-4 h-4" />}
                 {trBusy ? i18nT('admin_subtitleTools.k_4a2ac734') : i18nT('admin_subtitleTools.k_6c2a9deb')}
               </Button>
@@ -231,7 +255,7 @@ export function SubtitleToolsPage() {
                 <SelectField label={i18nT('admin_subtitleTools.k_b0154099')} value={alFormat} onChange={(v) => setAlFormat(v as 'timeline' | 'srt')}
                   options={[{ value: 'srt', label: 'SRT' }, { value: 'timeline', label: 'Timeline' }]} />
               </div>
-              <Button onClick={runAlign} disabled={!alAudio.trim() || !alScript.trim() || alBusy} className="w-full">
+              <Button onClick={runAlign} disabled={!alAudio.trim() || !alScript.trim() || alBusy || !subCaps.has('subtitle_align')} className="w-full">
                 {alBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <AlignLeft className="w-4 h-4" />}
                 {alBusy ? i18nT('admin_subtitleTools.k_57cfcaa3') : i18nT('admin_subtitleTools.k_3637e206')}
               </Button>
@@ -245,7 +269,7 @@ export function SubtitleToolsPage() {
               <Field label={i18nT('admin_subtitleTools.k_de2e6aa2')}>
                 <textarea value={impSrt} onChange={(e) => setImpSrt(e.target.value)} rows={4} placeholder={i18nT('admin_subtitleTools.k_33933363')} className={cn(inputCls, 'resize-y font-mono text-caption')} />
               </Field>
-              <Button onClick={runImport} disabled={!impSrt.trim() || impBusy} variant="outline" className="w-full">
+              <Button onClick={runImport} disabled={!impSrt.trim() || impBusy || !subCaps.has('subtitle_import')} variant="outline" className="w-full">
                 {impBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
                 {impBusy ? i18nT('admin_subtitleTools.k_2de9c594') : i18nT('admin_subtitleTools.k_2b94c384')}
               </Button>
@@ -270,7 +294,7 @@ export function SubtitleToolsPage() {
                   placeholder={JSON.stringify([{ text: i18nT('admin_subtitleTools.k_3becb03b'), start_sec: 0, end_sec: 2.5 }], null, 2)}
                   className={cn(inputCls, 'resize-y font-mono text-caption')} />
               </Field>
-              <Button onClick={runExport} disabled={!expClips.trim() || expBusy} variant="outline" className="w-full">
+              <Button onClick={runExport} disabled={!expClips.trim() || expBusy || !subCaps.has('subtitle_export')} variant="outline" className="w-full">
                 {expBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
                 {expBusy ? i18nT('admin_subtitleTools.k_5f413182') : i18nT('admin_subtitleTools.k_4fd0e091')}
               </Button>

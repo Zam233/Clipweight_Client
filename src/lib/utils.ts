@@ -1,8 +1,32 @@
 import { clsx, type ClassValue } from 'clsx';
 import { t as i18nT } from '@/i18n';
-import { twMerge } from 'tailwind-merge';
+import { extendTailwindMerge } from 'tailwind-merge';
 import { formatTimecodeFromSeconds } from '@/lib/mediaTime';
 import type { ClipKind } from '@/types/timeline';
+
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      'font-size': [
+        {
+          text: [
+            'display',
+            'headline',
+            'title',
+            'title-sm',
+            'body',
+            'body-sm',
+            'label',
+            'label-sm',
+            'caption',
+            'mono',
+          ],
+        },
+      ],
+      rounded: [{ rounded: ['cw-xs', 'cw-sm', 'cw-md', 'cw-lg', 'cw-full'] }],
+    },
+  },
+});
 
 /** Merge Tailwind classes with clsx */
 export function cn(...inputs: ClassValue[]) {
