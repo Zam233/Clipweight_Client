@@ -3724,13 +3724,16 @@
   },
   "closeoutR1": {
     "needField": "缺字段：{{v0}}",
+    "lineageLabel": "血缘归属",
     "completedScenesLabel": "已完成幕（已保留缓存 · {{v0}}）",
     "pendingScenesLabel": "待续跑幕（{{v0}}）",
-    "resumeRemainingBtn": "继续制作剩余 {{v0}} 幕"
+    "resumeRemainingBtn": "继续制作剩余 {{v0}} 幕",
+    "resumeScenesPrompt": "请继续制作剩余未完成的幕（{{v0}}），已完成的幕直接复用缓存产物。"
   },
   "closeoutR2": {
     "captionColor": "字幕色",
     "surfaceColor": "底色",
+    "captionFont": "字幕字体",
     "wcagCaptionPass": "字幕 WCAG AA ✓ {{v0}}:1",
     "wcagCaptionWarn": "字幕对比度偏低 {{v0}}:1",
     "wcagPrimaryPass": "主色 AA ✓ {{v0}}:1",
@@ -3768,6 +3771,12 @@
     "quickOptimizeHook": "优化开场前 5 秒黄金钩子留存",
     "quickUnifySubtitles": "检查并统一全片字幕样式与断句",
     "quickPolishPacing": "加快中段剪辑节奏并补齐音效转场",
-    "pendingActionBadge": "待处理 {{v0}}"
+    "pendingActionBadge": "待处理 {{v0}}",
+    "emptyQuickLabel": "快捷灵感",
+    "layerBuiltin": "默认",
+    "layerCategory": "类型",
+    "layerPersona": "人格",
+    "layerSkill": "技能",
+    "layerPlugin": "插件"
   }
 }

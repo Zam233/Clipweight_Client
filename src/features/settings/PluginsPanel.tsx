@@ -679,22 +679,32 @@ export function PluginsPanel() {
                             <span className="font-mono text-on-surface break-all">{symName}</span>
                             {layers.length > 0 && (
                               <span className="inline-flex flex-wrap items-center gap-1" data-testid={`prompt-layers-${symName}`}>
-                                {layers.map((ly) => (
-                                  <span
-                                    key={asText(ly.layer)}
-                                    className={cn(
-                                      'rounded px-1 py-0.5 text-[10px] font-mono',
-                                      ly.active
-                                        ? 'bg-primary text-on-primary font-semibold'
-                                        : ly.chars > 0
-                                          ? 'bg-surface-container-high text-on-surface-variant'
-                                          : 'bg-surface-container text-on-surface-variant/40',
-                                    )}
-                                  >
-                                    {asText(ly.layer)}
-                                    {ly.source_id && ly.layer === 'plugin' ? `:${asText(ly.source_id)}` : ''}
-                                  </span>
-                                ))}
+                                {layers.map((ly) => {
+                                  const layerKey = asText(ly.layer);
+                                  const layerLabel = ({
+                                    builtin: i18nT('closeoutR4.layerBuiltin'),
+                                    category: i18nT('closeoutR4.layerCategory'),
+                                    persona: i18nT('closeoutR4.layerPersona'),
+                                    skill: i18nT('closeoutR4.layerSkill'),
+                                    plugin: i18nT('closeoutR4.layerPlugin'),
+                                  } as Record<string, string>)[layerKey] ?? layerKey;
+                                  return (
+                                    <span
+                                      key={layerKey}
+                                      className={cn(
+                                        'rounded px-1 py-0.5 text-[10px] font-mono',
+                                        ly.active
+                                          ? 'bg-primary text-on-primary font-semibold'
+                                          : ly.chars > 0
+                                            ? 'bg-surface-container-high text-on-surface-variant'
+                                            : 'bg-surface-container text-on-surface-variant/40',
+                                      )}
+                                    >
+                                      {layerLabel}
+                                      {ly.source_id && layerKey === 'plugin' ? `:${asText(ly.source_id)}` : ''}
+                                    </span>
+                                  );
+                                })}
                               </span>
                             )}
                             {s.override && layers.length === 0 && (

@@ -965,16 +965,35 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
         )}
       </div>
 
-      {task && (
-        <TaskFinishSummary
-          status={status}
-          finish={task.finish ?? null}
-          terminalReason={task.terminal_reason ?? null}
-          blockerCode={task.blocker_code}
-          closeout={task.closeout ?? null}
-          escrow={task.escrow ?? null}
-        />
-      )}
+      {task && (() => {
+        const storeScenes = useTaskStore.getState().sceneStatusById || {};
+        const fallbackScenes = Object.values(storeScenes).map((entry) => ({
+          scene_id: entry.scene_id,
+          status: entry.status,
+          state: entry.status === 'done' ? 'idle' : entry.status,
+          done: entry.status === 'done',
+          subagent_id: entry.subagent_id,
+        }));
+        const effectiveScenes = (task.finish?.scene_status && task.finish.scene_status.length > 0)
+          ? task.finish.scene_status
+          : fallbackScenes;
+        return (
+          <TaskFinishSummary
+            status={status}
+            finish={task.finish ?? null}
+            terminalReason={task.terminal_reason ?? null}
+            blockerCode={task.blocker_code}
+            closeout={task.closeout ?? null}
+            escrow={task.escrow ?? null}
+            sceneStatus={effectiveScenes}
+            onResumeRemainingScenes={(pendingSceneIds) => {
+              window.dispatchEvent(new CustomEvent('clipwright:resume-remaining-scenes', {
+                detail: { pendingSceneIds, taskId: effectiveTaskId },
+              }));
+            }}
+          />
+        );
+      })()}
 
       {/* 只有拿到**完整** task（含 usage/limits）才渲染用量；只有 id 的半成品对象
           会让这里读 undefined 崩掉——宁可少一块，也不要把面板打崩 */}

@@ -3724,13 +3724,16 @@
   },
   "closeoutR1": {
     "needField": "Missing: {{v0}}",
+    "lineageLabel": "Lineage",
     "completedScenesLabel": "Completed scenes (cached · {{v0}})",
     "pendingScenesLabel": "Pending scenes ({{v0}})",
-    "resumeRemainingBtn": "Resume remaining {{v0}} scenes"
+    "resumeRemainingBtn": "Resume remaining {{v0}} scenes",
+    "resumeScenesPrompt": "Please continue producing the remaining unfinished scenes ({{v0}}), reusing cached outputs for completed scenes."
   },
   "closeoutR2": {
     "captionColor": "Caption",
     "surfaceColor": "Surface",
+    "captionFont": "Caption font",
     "wcagCaptionPass": "Caption WCAG AA ✓ {{v0}}:1",
     "wcagCaptionWarn": "Low caption contrast {{v0}}:1",
     "wcagPrimaryPass": "Primary AA ✓ {{v0}}:1",
@@ -3768,6 +3771,12 @@
     "quickOptimizeHook": "Strengthen the opening 5-second hook",
     "quickUnifySubtitles": "Check and unify subtitle styling across all scenes",
     "quickPolishPacing": "Tighten mid-video pacing and add transitions",
-    "pendingActionBadge": "Pending {{v0}}"
+    "pendingActionBadge": "Pending {{v0}}",
+    "emptyQuickLabel": "Quick starters",
+    "layerBuiltin": "Default",
+    "layerCategory": "Category",
+    "layerPersona": "Persona",
+    "layerSkill": "Skill",
+    "layerPlugin": "Plugin"
   }
 }

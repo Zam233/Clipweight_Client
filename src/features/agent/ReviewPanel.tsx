@@ -511,12 +511,30 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
                   <span className="text-on-surface-variant shrink-0">{i18nT('planReview.headingFont')}</span>
                   <input
                     type="text"
+                    data-testid="vd-heading-font"
                     value={asText(visualDir.typography?.heading_font || 'Noto Sans SC')}
                     onChange={(e) => {
                       const val = e.target.value;
                       setVisualDir((v) => ({
                         ...v,
                         typography: { ...(v.typography || {}), heading_font: val },
+                      }));
+                      setPlanDirty(true);
+                    }}
+                    className="w-full rounded-cw-xs border border-outline-variant/40 bg-surface px-2 py-0.5 text-caption text-on-surface"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5 flex-1 min-w-[140px]">
+                  <span className="text-on-surface-variant shrink-0">{i18nT('closeoutR2.captionFont')}</span>
+                  <input
+                    type="text"
+                    data-testid="vd-caption-font"
+                    value={asText(visualDir.typography?.caption_font || 'Noto Sans SC')}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setVisualDir((v) => ({
+                        ...v,
+                        typography: { ...(v.typography || {}), caption_font: val },
                       }));
                       setPlanDirty(true);
                     }}
@@ -531,7 +549,9 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
                 const captionWcag = evaluateWcagAA(captionHex, surfaceHex, 4.5);
                 const primaryWcag = evaluateWcagAA(primaryHex, surfaceHex, 3.0);
                 const hFont = asText(visualDir.typography?.heading_font || 'Noto Sans SC');
+                const cFont = asText(visualDir.typography?.caption_font || 'Noto Sans SC');
                 const hCheck = fontChecks[hFont];
+                const cCheck = fontChecks[cFont];
                 return (
                   <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-outline-variant/20 text-[11px]">
                     {captionWcag && (
@@ -560,7 +580,7 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
                     )}
                     <span
                       className="rounded border border-outline-variant/30 px-2 py-0.5 text-on-surface"
-                      style={{ fontFamily: `"${hFont}", sans-serif`, backgroundColor: surfaceHex, color: captionHex }}
+                      style={{ fontFamily: `"${cFont}", "${hFont}", sans-serif`, backgroundColor: surfaceHex, color: captionHex }}
                       data-testid="vd-font-preview"
                     >
                       {i18nT('closeoutR2.fontSample')}
@@ -570,6 +590,14 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
                         {i18nT('closeoutR2.fontFallbackHint', {
                           v0: asText(hCheck.requested),
                           v1: asText(hCheck.resolved_name),
+                        })}
+                      </span>
+                    )}
+                    {cCheck && cCheck.fallback_used && cFont !== hFont && (
+                      <span className="text-warning" data-testid="vd-caption-font-fallback-hint">
+                        {i18nT('closeoutR2.fontFallbackHint', {
+                          v0: asText(cCheck.requested),
+                          v1: asText(cCheck.resolved_name),
                         })}
                       </span>
                     )}

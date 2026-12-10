@@ -425,7 +425,34 @@ export function EditorLayout() {
           <ReviewPanel
             brief={reviewMode === 'brief' ? creativeBrief : null}
             planMarkdown={reviewMode === 'plan' ? (productionPlan?.markdown_content || productionPlan?.markdown || '') : undefined}
-            planView={reviewMode === 'plan' ? ((productionPlan?.plan as unknown as PlanView | undefined) ?? null) : undefined}
+            planView={reviewMode === 'plan' ? (() => {
+              const direct = (productionPlan?.plan as unknown as PlanView | undefined) ?? null;
+              if (direct && (direct.sections?.length ?? 0) > 0) return direct;
+              const rawScenes = Array.isArray(productionPlan?.scenes) ? productionPlan.scenes : [];
+              if (!rawScenes.length) return direct;
+              let cursor = 0;
+              const sections = rawScenes.map((raw, idx) => {
+                const sc = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+                const dur = Math.max(0.5, Number(sc.duration_sec ?? 5));
+                const t0 = cursor;
+                cursor += dur;
+                return {
+                  id: String(sc.scene_id || sc.id || `A${String(idx + 1).padStart(2, '0')}`),
+                  name: String(sc.title || sc.name || ''),
+                  t0,
+                  t1: cursor,
+                  purpose: String(sc.description || sc.purpose || ''),
+                  style_override: (sc.style_override && typeof sc.style_override === 'object')
+                    ? (sc.style_override as NonNullable<PlanView['sections']>[number]['style_override'])
+                    : undefined,
+                };
+              });
+              const totalDur = (productionPlan as unknown as Record<string, unknown> | null)?.total_duration_sec;
+              return {
+                target_duration_sec: Number(totalDur || cursor),
+                sections,
+              } satisfies PlanView;
+            })() : undefined}
             plan={reviewMode === 'plan' ? productionPlan : undefined}
             onBack={handleCloseReview}
           />

@@ -204,6 +204,8 @@ export interface RequirementsChatRequest {
   message: string;
   /** 当前编辑器项目 id（中止后续跑要靠它定位原工作区/成片写回） */
   project_id?: string;
+  /** R4-FE-1（#5）：用户在 Copilot 输入栏通过 @幕/@片段/@轨道 显式引用的上下文实体 */
+  context_refs?: Array<{ kind: 'scene' | 'clip' | 'track'; id: string; label: string }>;
 }
 
 // ── Persona Forge ──

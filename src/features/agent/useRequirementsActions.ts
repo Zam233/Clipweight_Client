@@ -346,7 +346,15 @@ export function useRequirementsActions(params: {
       if (isStaleChat()) return;
       // S8：一旦收到任意流式分片/事件，严禁回退调用一次性 chat 造成双发重复消息
       if (!receivedAnyChunk && Object.keys(res).length === 0) {
-        res = await requirementsApi.chat({ session_id: sessionId, message, project_id: _pid }, signal);
+        res = await requirementsApi.chat(
+          {
+            session_id: sessionId,
+            message,
+            project_id: _pid,
+            ...(contextRefs && contextRefs.length > 0 ? { context_refs: contextRefs } : {}),
+          },
+          signal,
+        );
       }
       if (isStaleChat()) return;
 
