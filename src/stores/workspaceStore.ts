@@ -30,7 +30,7 @@ interface WorkspaceState {
   };
   timelineHeight: number;
   timelineCollapsed: boolean;
-  activeBottomTab: 'timeline' | 'keyframes' | 'audio' | 'plugins';
+  activeBottomTab: 'timeline' | 'subtitles' | 'keyframes' | 'audio' | 'plugins';
   mobilePanel: MobilePanelName | null;
   rightActiveTab: RightDockTab;
   activePreset: WorkspacePreset | 'custom';
@@ -42,7 +42,7 @@ interface WorkspaceState {
   setPanelWidth: (panel: keyof WorkspacePanel, width: number) => void;
   setTimelineHeight: (height: number) => void;
   toggleTimelineCollapsed: () => void;
-  setActiveBottomTab: (tab: 'timeline' | 'keyframes' | 'audio' | 'plugins') => void;
+  setActiveBottomTab: (tab: 'timeline' | 'subtitles' | 'keyframes' | 'audio' | 'plugins') => void;
   applyPreset: (preset: WorkspacePreset) => void;
   resetLayout: () => void;
 }

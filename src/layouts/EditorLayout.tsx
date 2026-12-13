@@ -13,6 +13,7 @@ import { keybindingEngine } from '@/features/keyboard/KeybindingEngine';
 import { AssetPanel } from '@/features/assets/AssetPanel';
 import { PreviewPanel } from '@/features/preview/PreviewPanel';
 import { TimelinePanel } from '@/features/timeline/components/TimelinePanel';
+import { SubtitleStudioPanel } from '@/features/subtitles/SubtitleStudioPanel';
 import { PropertiesPanel } from '@/features/properties/PropertiesPanel';
 import { AnimationContextMount } from '@/features/animation/AnimationContextMount';
 import { CopilotDock } from '@/features/copilot/CopilotDock';
@@ -256,16 +257,19 @@ export function EditorLayout() {
               className="shrink-0 overflow-hidden relative flex flex-col"
               style={{ height: timelineHeight }}
             >
-              {bottomItems.length > 0 && isDesktop && (
+              {isDesktop && (
                 <div className="flex items-center gap-1 border-b border-outline-variant/20 bg-surface-dim px-2 py-1 shrink-0" role="tablist">
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={activeBottomTab !== 'plugins'}
+                    data-testid="bottom-tab-timeline"
+                    aria-selected={activeBottomTab !== 'subtitles' && activeBottomTab !== 'plugins'}
                     onClick={() => setActiveBottomTab?.('timeline')}
                     className={cn(
                       'rounded-cw-xs px-2 py-0.5 text-caption transition-colors cursor-pointer',
-                      activeBottomTab !== 'plugins' ? 'bg-primary-container text-on-primary-container font-medium' : 'text-on-surface-variant hover:text-on-surface',
+                      activeBottomTab !== 'subtitles' && activeBottomTab !== 'plugins'
+                        ? 'bg-primary-container text-on-primary-container font-medium'
+                        : 'text-on-surface-variant hover:text-on-surface',
                     )}
                   >
                     {i18nT('editor.k_4f8ef925')}
@@ -273,20 +277,51 @@ export function EditorLayout() {
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={activeBottomTab === 'plugins'}
-                    onClick={() => setActiveBottomTab?.('plugins')}
+                    data-testid="bottom-tab-subtitles"
+                    aria-selected={activeBottomTab === 'subtitles'}
+                    onClick={() => setActiveBottomTab?.('subtitles')}
                     className={cn(
                       'rounded-cw-xs px-2 py-0.5 text-caption transition-colors cursor-pointer',
-                      activeBottomTab === 'plugins' ? 'bg-primary-container text-on-primary-container font-medium' : 'text-on-surface-variant hover:text-on-surface',
+                      activeBottomTab === 'subtitles'
+                        ? 'bg-primary-container text-on-primary-container font-medium'
+                        : 'text-on-surface-variant hover:text-on-surface',
                     )}
                   >
-                    {i18nT('feat_timeline.bottomTabPlugins')} ({bottomItems.length})
+                    {i18nT('subtitleProd.studioTab')}
                   </button>
+                  {bottomItems.length > 0 && (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeBottomTab === 'plugins'}
+                      onClick={() => setActiveBottomTab?.('plugins')}
+                      className={cn(
+                        'rounded-cw-xs px-2 py-0.5 text-caption transition-colors cursor-pointer',
+                        activeBottomTab === 'plugins'
+                          ? 'bg-primary-container text-on-primary-container font-medium'
+                          : 'text-on-surface-variant hover:text-on-surface',
+                      )}
+                    >
+                      {i18nT('feat_timeline.bottomTabPlugins')} ({bottomItems.length})
+                    </button>
+                  )}
                 </div>
               )}
-              <div className={cn('flex-1 min-h-0 overflow-hidden relative', bottomItems.length > 0 && activeBottomTab === 'plugins' && 'hidden')}>
+              <div
+                className={cn(
+                  'flex-1 min-h-0 overflow-hidden relative',
+                  isDesktop && (activeBottomTab === 'subtitles' || (bottomItems.length > 0 && activeBottomTab === 'plugins')) && 'hidden',
+                )}
+              >
                 <ErrorBoundary region={i18nT('editor.k_4f8ef925')}><TimelinePanel /></ErrorBoundary>
               </div>
+              {isDesktop && activeBottomTab === 'subtitles' && (
+                <div className="flex-1 min-h-0 overflow-hidden">
+                  <ErrorBoundary region={i18nT('subtitleProd.studioTab')}>
+                    <SubtitleStudioPanel />
+                  </ErrorBoundary>
+                </div>
+              )}
               {bottomItems.length > 0 && isDesktop && (
                 <div className={cn('flex-1 min-h-0 overflow-y-auto px-3 py-2', activeBottomTab !== 'plugins' && 'hidden')}>
                   <Slot name="editor.bottom-panel" context={panelContext} />

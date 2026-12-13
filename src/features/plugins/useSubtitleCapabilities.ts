@@ -4,7 +4,7 @@
  * 复用后端既有 `GET /api/plugin/capabilities`：
  * - 30s TTL 缓存 + 监听 `onPluginSlotsInvalidated`（插件启停/安装/卸载后立即刷新）；
  * - 聚合 `semantic_capabilities` 与 `tools[].capability` / `tools[].name`；
- * - 供 `FileMediaMenu`、`SubtitleToolsPage`、`CreatePage` 动态控制字幕入口启停，杜绝死按钮 404/500。
+ * - 供 `FileMediaMenu`、`SubtitleStudioPanel`、`CreatePage` 动态控制字幕入口启停，杜绝死按钮 404/500。
  */
 import { useEffect, useState } from 'react';
 import { getApiClient } from '@/services/api/client';

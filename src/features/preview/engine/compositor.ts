@@ -14,6 +14,7 @@ import { t as i18nT } from '@/i18n';
 import { TRACK_COLORS } from '@/types/timeline';
 import type { Clip, Keyframe, Timeline, Track } from '@/types/timeline';
 import { captionFontSize, textLayout } from '../captionLayout';
+import { drawChapterOverlays, drawProductionCaption } from './subtitleOverlayRenderer';
 import { orderTracksForComposite } from '../compositeOrder';
 import { drawMgFrame, emptyFidelity, mgParamsOf, mgSpecOf } from '../mgRenderer';
 import { motionPreviewState } from '@/features/textMotion/adapter';
@@ -339,9 +340,24 @@ export function compositeTimelineClips(
         drawn += 1;
         continue;
       }
+      const isCaptionClip = track.kind === 'caption' || clip.kind === 'caption';
+      if (isCaptionClip && timeline.subtitle_config) {
+        if (timeline.subtitle_config.enabled === false) {
+          continue;
+        }
+        const hasCustomMg = !!(clip.metadata && (clip.metadata.mg_def || clip.metadata.motion_spec));
+        if (!hasCustomMg) {
+          drawProductionCaption(ctx, clip, timeline.subtitle_config, fx, fy, fw, fh, t);
+          drawn += 1;
+          continue;
+        }
+      }
       drawClipToPreview(ctx, clip, track, fx, fy, fw, fh, t, dpr, perf, playing);
       drawn += 1;
     }
+  }
+  if (timeline.chapter_config) {
+    drawChapterOverlays(ctx, timeline.chapter_config, fx, fy, fw, fh, t);
   }
   return drawn;
 }

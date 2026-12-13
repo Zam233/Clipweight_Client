@@ -178,9 +178,114 @@ export interface Timeline {
   markers?: TimelineMarker[];
   /** M1: 一等幕/场景区间列表 */
   scenes?: TimelineSceneSpan[];
+  /** 全局字幕生产配置（总开关/样式/双语/关键词/逐字高亮） */
+  subtitle_config?: SubtitleProductionConfig;
+  /** 全局章节标签与章节卡配置 */
+  chapter_config?: ChapterProductionConfig;
+  /** 字幕与章节惰性生成及永久留存状态账本 */
+  subtitle_feature_state?: SubtitleFeatureState;
   /** P2-03: 时间线级元数据（后端消费：loudnorm 响度开关 / soft_subtitle 等） */
   metadata?: Record<string, unknown>;
 }
+
+export type BilingualLang = 'off' | 'en' | 'ja' | 'ko' | 'es';
+export type SubtitlePosition = 'bottom' | 'high' | 'top';
+export type ChapterTagPosition = 'top_left' | 'top_right';
+export type FeatureGenStatus = 'not_generated' | 'generating' | 'ready' | 'error';
+
+export interface CaptionWordTiming {
+  word: string;
+  start_sec: number;
+  end_sec: number;
+}
+
+export interface CaptionKeywordSpan {
+  text: string;
+  start: number;
+  end: number;
+}
+
+export interface SubtitleProductionConfig {
+  enabled: boolean;
+  font_family: string;
+  font_weight: number;
+  font_size: number;
+  max_chars_per_line: number;
+  font_color: string;
+  stroke_color: string;
+  stroke_width: number;
+  position: SubtitlePosition;
+  offset_y_px: number;
+  bilingual_lang: BilingualLang;
+  bilingual_font_scale: number;
+  keyword_highlight: boolean;
+  keyword_color: string;
+  keyword_scale: number;
+  word_highlight: boolean;
+  word_highlight_color: string;
+  word_dim_opacity: number;
+}
+
+export interface ChapterItem {
+  id: string;
+  scene_id?: string;
+  index: number;
+  title: string;
+  start_sec: number;
+  end_sec: number;
+  card_duration_sec?: number;
+}
+
+export interface ChapterProductionConfig {
+  chapter_tag_enabled: boolean;
+  chapter_card_enabled: boolean;
+  chapter_tag_position: ChapterTagPosition;
+  chapters: ChapterItem[];
+}
+
+export interface SubtitleFeatureRecord {
+  status: FeatureGenStatus;
+  generated_at?: string;
+  count?: number;
+  source?: string;
+  error?: string;
+}
+
+export interface SubtitleFeatureState {
+  subtitles?: SubtitleFeatureRecord;
+  bilingual?: Record<string, SubtitleFeatureRecord>;
+  keyword_highlight?: SubtitleFeatureRecord;
+  word_highlight?: SubtitleFeatureRecord;
+  chapters?: SubtitleFeatureRecord;
+}
+
+export const DEFAULT_SUBTITLE_CONFIG: SubtitleProductionConfig = {
+  enabled: true,
+  font_family: 'Noto Sans SC',
+  font_weight: 700,
+  font_size: 60,
+  max_chars_per_line: 18,
+  font_color: '#FFFFFF',
+  stroke_color: 'rgba(14, 20, 16, 0.9)',
+  stroke_width: 2.0,
+  position: 'bottom',
+  offset_y_px: 0,
+  bilingual_lang: 'off',
+  bilingual_font_scale: 0.72,
+  keyword_highlight: false,
+  keyword_color: '#FACC15',
+  keyword_scale: 1.15,
+  word_highlight: false,
+  word_highlight_color: '#4ADE80',
+  word_dim_opacity: 0.55,
+};
+
+export const DEFAULT_CHAPTER_CONFIG: ChapterProductionConfig = {
+  chapter_tag_enabled: false,
+  chapter_card_enabled: true,
+  chapter_tag_position: 'top_left',
+  chapters: [],
+};
 
 /** M8: 时间轴标记 */
 export interface TimelineMarker {

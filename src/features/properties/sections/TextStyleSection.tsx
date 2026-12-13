@@ -3,8 +3,9 @@
  */
 import { useTranslation } from 'react-i18next';
 import { t as i18nT } from '@/i18n';
-import { Type } from 'lucide-react';
+import { Captions, Type } from 'lucide-react';
 import { useTimelineStore } from '@/stores/timelineStore';
+import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { CollapsibleSection, Row } from '../controls/CollapsibleSection';
 import { NumericField } from '../controls/NumericField';
 import { Slot } from '@/features/plugins/Slot';
@@ -226,7 +227,17 @@ export function TextStyleSection({
           />
         </Row>
         {/* R3-FE-1（#1）：复用既有 props.section 槽位承接第三方字幕插件动作（双语翻译/花字模板等） */}
-        <div className="mt-2">
+        <div className="mt-2 space-y-2">
+          {trackKind === 'caption' && (
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().setActiveBottomTab('subtitles')}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-cw-xs border border-outline-variant/30 bg-surface-container px-2.5 py-1.5 text-caption text-on-surface hover:border-primary/50 hover:text-primary transition-colors cursor-pointer"
+            >
+              <Captions className="w-3.5 h-3.5" />
+              {i18nT('subtitleProd.openStudio')}
+            </button>
+          )}
           <Slot
             name="props.section"
             context={{ hasSelection: true, clipKind: trackKind === 'caption' ? 'caption' : 'text', trackKind }}
