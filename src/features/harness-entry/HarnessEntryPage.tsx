@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui';
 import { Slot } from '@/features/plugins/Slot';
-import { projectApi, typeMakerApi, workspaceApi } from '@/services/api';
+import { assetApi, projectApi, typeMakerApi, voiceApi, workspaceApi } from '@/services/api';
 import { useProjectStore } from '@/stores/projectStore';
 import { useHarnessEntryStore } from '@/stores/harnessEntryStore';
 import { toast } from '@/stores/toastStore';
@@ -11,11 +11,19 @@ import { asText } from '@/lib/render';
 import { RecognitionCard } from './RecognitionCard';
 import type { HarnessAsset } from '@/types/harnessEntry';
 
-const POLL_INTERVAL_MS = 1200;
-const POLL_MAX_ATTEMPTS = 120;
+const POLL_INTERVAL_MS = 1500;
+const POLL_MAX_ATTEMPTS = 96;
+const UPLOAD_CONCURRENCY = 3;
+const TERMINAL_RECOGNITION_STATUSES = new Set(['ready', 'partial', 'failed']);
 
 function fileLocalId(file: File): string {
   return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
+interface VoiceOptionItem {
+  voice_id: string;
+  voice_name?: string;
+  provider?: string;
 }
 
 /** Harness 化创作入口（#13）：主输入框复合内容 + 多模态上传识别回显 + 下置配置栏。 */
@@ -42,6 +50,8 @@ export function HarnessEntryPage() {
   const [prepareError, setPrepareError] = useState('');
   const [starting, setStarting] = useState(false);
   const [types, setTypes] = useState<Array<{ id: string; name: string }>>([]);
+  const [voices, setVoices] = useState<VoiceOptionItem[]>([]);
+  const [materialSources, setMaterialSources] = useState<Array<{ id: string; name: string }>>([]);
   const [dubValues, setDubValues] = useState<Record<string, unknown>>({});
   const [dubUploading, setDubUploading] = useState(false);
   const [dubReceipt, setDubReceipt] = useState('');
@@ -51,9 +61,10 @@ export function HarnessEntryPage() {
   } | null>(null);
   const dubFileRef = useRef<File | null>(null);
   const dubFileKeyRef = useRef<string | null>(null);
-  const projectIdRef = useRef('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const aliveRef = useRef(true);
+  const ensureWorkspacePromiseRef = useRef<Promise<{ projectId: string; root: string } | null> | null>(null);
+  const sseConnectedRef = useRef(false);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -62,17 +73,21 @@ export function HarnessEntryPage() {
     };
   }, []);
 
-  useEffect(() => {
-    projectIdRef.current = draftProjectId;
-  }, [draftProjectId]);
-
-  // 进入入口：确保草稿项目 + 工作区存在（上传走 workspace materials）
-  useEffect(() => {
-    if (workspaceReady && draftProjectId) return;
-    let cancelled = false;
-    setPreparing(true);
-    setPrepareError('');
-    (async () => {
+  // 按需懒创建草稿项目与工作区：仅在真实上传素材/配音或点击「开始创作」时创建，
+  // 杜绝用户仅浏览 /create 即在磁盘留下大量孤儿空项目；并发调用合并为单次创建。
+  const ensureDraftWorkspace = useCallback(async (): Promise<{ projectId: string; root: string } | null> => {
+    const cur = useHarnessEntryStore.getState();
+    if (cur.workspaceReady && cur.draftProjectId) {
+      return { projectId: cur.draftProjectId, root: cur.workspaceRoot };
+    }
+    if (ensureWorkspacePromiseRef.current) {
+      return ensureWorkspacePromiseRef.current;
+    }
+    const run = (async () => {
+      if (aliveRef.current) {
+        setPreparing(true);
+        setPrepareError('');
+      }
       try {
         const draft = useHarnessEntryStore.getState();
         const name = draft.intakeText.trim().slice(0, 24) || t('harnessEntry.draftName');
@@ -83,25 +98,27 @@ export function HarnessEntryPage() {
           auto_index: true,
           vision: true,
         });
-        if (cancelled) return;
-        setDraftProject(project.id, ws?.root || '');
+        const root = ws?.root || '';
+        setDraftProject(project.id, root);
+        return { projectId: project.id, root };
       } catch (e) {
-        if (cancelled) return;
-        setPrepareError(asText((e as { message?: unknown })?.message ?? e));
+        if (aliveRef.current) {
+          setPrepareError(asText((e as { message?: unknown })?.message ?? e));
+        }
+        return null;
       } finally {
-        if (!cancelled) setPreparing(false);
+        ensureWorkspacePromiseRef.current = null;
+        if (aliveRef.current) setPreparing(false);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    ensureWorkspacePromiseRef.current = run;
+    return run;
+  }, [setDraftProject, t]);
 
-  // 视频类型列表（失败时使用默认类型）
+  // 加载视频类型、音色列表（供 create.dub 插件 optionSources）与真实素材库源列表
   useEffect(() => {
     let cancelled = false;
-    typeMakerApi.list()
+    typeMakerApi.list?.()
       .then((rows) => {
         if (cancelled || !Array.isArray(rows)) return;
         const out = rows
@@ -114,39 +131,137 @@ export function HarnessEntryPage() {
         if (out.length > 0) setTypes(out);
       })
       .catch(() => {});
+
+    voiceApi?.list?.()
+      .then((vs) => {
+        if (!cancelled && Array.isArray(vs)) setVoices(vs as VoiceOptionItem[]);
+      })
+      .catch(() => {});
+
+    assetApi?.listSources?.()
+      .then((srcs) => {
+        if (!cancelled && Array.isArray(srcs)) {
+          setMaterialSources(
+            srcs
+              .filter((s) => !!s && typeof s === 'object')
+              .map((s) => ({ id: asText(s.id), name: asText(s.name) || asText(s.id) }))
+              .filter((s) => s.id),
+          );
+        }
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
   }, []);
 
+  // 不变量 #25：为 create.dub 插件提供白名单 voices 动态选项源，避免音色下拉框出现「暂无可用选项」
+  const dubOptionSources = useMemo(
+    () => ({
+      voices: voices.map((v) => ({
+        value: v.voice_id,
+        label: v.provider
+          ? `${asText(v.voice_name) || v.voice_id}（${asText(v.provider)}）`
+          : (asText(v.voice_name) || v.voice_id),
+      })),
+    }),
+    [voices],
+  );
+
+  const fetchRecognitionOnce = useCallback(
+    async (projectId: string, assetId: string, localId: string): Promise<string | null> => {
+      try {
+        const rec = await workspaceApi.recognition(projectId, assetId);
+        if (!aliveRef.current) return null;
+        const st = String(rec.status || 'pending');
+        updateAsset(localId, {
+          status: st,
+          recognition: rec,
+          error: rec.error ? asText(rec.error) : undefined,
+        });
+        return st;
+      } catch (e) {
+        const status = (e as { response?: { status?: number } })?.response?.status;
+        if (status !== 404 && aliveRef.current) {
+          updateAsset(localId, {
+            status: 'failed',
+            error: asText((e as { message?: unknown })?.message ?? e),
+          });
+          return 'failed';
+        }
+        return null;
+      }
+    },
+    [updateAsset],
+  );
+
+  // 工作区 SSE 实时订阅识别事件（recognition_started|updated|ready|failed），优先于轮询
+  useEffect(() => {
+    if (!draftProjectId || !workspaceReady) return;
+    if (typeof EventSource === 'undefined' || typeof workspaceApi.eventsStreamUrl !== 'function') {
+      sseConnectedRef.current = false;
+      return;
+    }
+    let closed = false;
+    const es = new EventSource(workspaceApi.eventsStreamUrl(draftProjectId, 0));
+    es.onopen = () => {
+      if (!closed) sseConnectedRef.current = true;
+    };
+    es.onmessage = (evt) => {
+      if (closed || !aliveRef.current) return;
+      try {
+        const parsed = JSON.parse(String(evt.data || '{}')) as {
+          detail?: { type?: string; asset_id?: string };
+          events?: Array<{ detail?: { type?: string; asset_id?: string } }>;
+        };
+        const list = Array.isArray(parsed.events) ? parsed.events : [parsed];
+        const currentAssets = useHarnessEntryStore.getState().assets;
+        for (const item of list) {
+          const detail = item?.detail;
+          const evType = String(detail?.type || '');
+          const aid = String(detail?.asset_id || '');
+          if (!aid || !evType.startsWith('recognition_')) continue;
+          const target = currentAssets.find((a) => a.assetId === aid);
+          if (target) {
+            void fetchRecognitionOnce(draftProjectId, aid, target.id);
+          }
+        }
+      } catch {
+        // 忽略 ping/非 JSON 帧
+      }
+    };
+    es.onerror = () => {
+      sseConnectedRef.current = false;
+    };
+    return () => {
+      closed = true;
+      sseConnectedRef.current = false;
+      es.close();
+    };
+  }, [draftProjectId, workspaceReady, fetchRecognitionOnce]);
+
+  // 轮询兜底：仅在 SSE 不可用或尚未推送终态时工作，一旦卡片已被 SSE 推至终态立即停止
   const pollRecognition = useCallback(
     async (projectId: string, assetId: string, localId: string) => {
       for (let attempt = 0; attempt < POLL_MAX_ATTEMPTS; attempt++) {
         if (!aliveRef.current) return;
-        try {
-          const rec = await workspaceApi.recognition(projectId, assetId);
-          updateAsset(localId, {
-            status: rec.status || 'pending',
-            recognition: rec,
-            error: rec.error ? asText(rec.error) : undefined,
-          });
-          if (['ready', 'partial', 'failed'].includes(String(rec.status))) return;
-        } catch (e) {
-          const status = (e as { response?: { status?: number } })?.response?.status;
-          if (status !== 404) {
-            updateAsset(localId, {
-              status: 'failed',
-              error: asText((e as { message?: unknown })?.message ?? e),
-            });
-            return;
-          }
+        const cur = useHarnessEntryStore.getState().assets.find((a) => a.id === localId);
+        if (!cur || TERMINAL_RECOGNITION_STATUSES.has(String(cur.status))) return;
+        // 首次立即拉一次状态；后续若 SSE 已连通则降低轮询频率仅作兜底
+        if (attempt === 0 || !sseConnectedRef.current || attempt % 4 === 0) {
+          const st = await fetchRecognitionOnce(projectId, assetId, localId);
+          if (st && TERMINAL_RECOGNITION_STATUSES.has(st)) return;
         }
         await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
       }
       if (!aliveRef.current) return;
-      updateAsset(localId, { status: 'failed', error: t('harnessEntry.recognitionTimeout') });
+      const latest = useHarnessEntryStore.getState().assets.find((a) => a.id === localId);
+      if (latest && !TERMINAL_RECOGNITION_STATUSES.has(String(latest.status))) {
+        updateAsset(localId, { status: 'failed', error: t('harnessEntry.recognitionTimeout') });
+      }
     },
-    [t, updateAsset],
+    [fetchRecognitionOnce, t, updateAsset],
   );
 
   const uploadOne = useCallback(
@@ -173,11 +288,12 @@ export function HarnessEntryPage() {
         const res = await workspaceApi.upload(projectId, file);
         if (!aliveRef.current) return;
         const assetId = String(res.asset_id || res.sha256 || res.rel_path || '');
+        const initialStatus = String(res.recognition?.status || 'pending');
         updateAsset(localId, {
           assetId,
           relPath: String(res.rel_path || ''),
           kind: String(res.kind || ''),
-          status: String(res.recognition?.status || 'pending'),
+          status: initialStatus,
         });
         if (assetId) {
           void pollRecognition(projectId, assetId, localId);
@@ -193,25 +309,34 @@ export function HarnessEntryPage() {
     [addAsset, pollRecognition, updateAsset],
   );
 
+  // 多文件受限并发上传（UPLOAD_CONCURRENCY = 3），替代原先串行阻塞
   const handleFiles = useCallback(
     async (files: FileList | File[] | null) => {
       if (!files) return;
       const list = Array.from(files).filter((f) => f && f.size >= 0);
       if (list.length === 0) return;
-      if (!draftProjectId || !workspaceReady) {
-        toast(prepareError || t('harnessEntry.workspacePreparing'), 'info');
+      const wsInfo = await ensureDraftWorkspace();
+      if (!wsInfo) {
+        toast(prepareError || t('harnessEntry.workspacePreparing'), 'error');
         return;
       }
       setUploading(true);
       try {
-        for (const file of list) {
-          await uploadOne(draftProjectId, file);
-        }
+        let cursor = 0;
+        const workerCount = Math.min(UPLOAD_CONCURRENCY, list.length);
+        await Promise.all(
+          Array.from({ length: workerCount }, async () => {
+            while (cursor < list.length) {
+              const file = list[cursor++];
+              await uploadOne(wsInfo.projectId, file);
+            }
+          }),
+        );
       } finally {
         if (aliveRef.current) setUploading(false);
       }
     },
-    [draftProjectId, prepareError, setUploading, t, uploadOne, workspaceReady],
+    [ensureDraftWorkspace, prepareError, setUploading, t, uploadOne],
   );
 
   const handleRetry = useCallback(
@@ -232,20 +357,20 @@ export function HarnessEntryPage() {
   );
 
   const toggleMaterial = useCallback(
-    (assetId: string) => {
-      if (!assetId) return;
+    (sourceId: string) => {
+      if (!sourceId) return;
       setSelectedMaterials(
-        selectedMaterialIds.includes(assetId)
-          ? selectedMaterialIds.filter((x) => x !== assetId)
-          : [...selectedMaterialIds, assetId],
+        selectedMaterialIds.includes(sourceId)
+          ? selectedMaterialIds.filter((x) => x !== sourceId)
+          : [...selectedMaterialIds, sourceId],
       );
     },
     [selectedMaterialIds, setSelectedMaterials],
   );
 
   const uploadDubFile = useCallback(async (file: File) => {
-    const pid = projectIdRef.current;
-    if (!pid) {
+    const wsInfo = await ensureDraftWorkspace();
+    if (!wsInfo) {
       setDubError(t('harnessEntry.workspacePreparing'));
       return;
     }
@@ -253,7 +378,7 @@ export function HarnessEntryPage() {
     setDubError('');
     setDubReceipt('');
     try {
-      const res = await workspaceApi.upload(pid, file);
+      const res = await workspaceApi.upload(wsInfo.projectId, file);
       if (!aliveRef.current) return;
       const info = {
         assetId: String(res.asset_id || res.sha256 || res.rel_path || ''),
@@ -269,7 +394,7 @@ export function HarnessEntryPage() {
     } finally {
       if (aliveRef.current) setDubUploading(false);
     }
-  }, [t]);
+  }, [ensureDraftWorkspace, t]);
 
   // 稳定回调：Slot/PluginLayoutRenderer 依赖回调身份；内联箭头函数会导致重渲染循环
   const handleDubValues = useCallback((vals: Record<string, unknown>) => {
@@ -295,10 +420,6 @@ export function HarnessEntryPage() {
   }, [uploadDubFile]);
 
   const handleStart = useCallback(async () => {
-    if (!draftProjectId || !workspaceReady) {
-      toast(prepareError || t('harnessEntry.workspacePreparing'), 'error');
-      return;
-    }
     const text = intakeText.trim();
     const uploadedAssets = assets.filter((a) => a.assetId && a.status !== 'uploading');
     if (!text && uploadedAssets.length === 0) {
@@ -307,13 +428,19 @@ export function HarnessEntryPage() {
     }
     setStarting(true);
     try {
+      const wsInfo = await ensureDraftWorkspace();
+      if (!wsInfo) {
+        toast(prepareError || t('harnessEntry.workspacePreparing'), 'error');
+        return;
+      }
+      const targetProjectId = wsInfo.projectId;
       const st = useProjectStore.getState();
       const firstLine = text.split('\n')[0].trim().slice(0, 40);
-      st.setProjectId(draftProjectId);
+      st.setProjectId(targetProjectId);
       st.setProjectName(firstLine || t('harnessEntry.draftName'));
       st.setPluginId(videoTypeId || 'knowledge_longform');
       st.setPersonaId('default');
-      st.setWorkspaceRoot(useHarnessEntryStore.getState().workspaceRoot);
+      st.setWorkspaceRoot(wsInfo.root);
       st.setWorkspaceAutoIndex(true);
       st.setWorkspaceVisionIndex(true);
       st.setRequirementsTopic('');
@@ -337,27 +464,32 @@ export function HarnessEntryPage() {
         st.setAudioPath(uploadedDub.relPath || uploadedDub.saved);
         st.setAudioDurationSec(0);
       }
-      await navigate({ to: '/editor/$projectId', params: { projectId: draftProjectId } });
+      await navigate({ to: '/editor/$projectId', params: { projectId: targetProjectId } });
+      // 跳转成功后立即重置草稿，确保再次进入 /create 开启全新项目而不污染旧工作区
+      useHarnessEntryStore.getState().resetHarnessEntry();
+      dubFileRef.current = null;
+      dubFileKeyRef.current = null;
+      setUploadedDub(null);
+      setDubReceipt('');
+      setDubError('');
     } catch (e) {
       toast(asText((e as { message?: unknown })?.message ?? e), 'error');
     } finally {
-      setStarting(false);
+      if (aliveRef.current) setStarting(false);
     }
   }, [
     assets,
-    draftProjectId,
     dubValues,
-    uploadedDub,
+    ensureDraftWorkspace,
     intakeText,
     navigate,
     prepareError,
     selectedMaterialIds,
     t,
+    uploadedDub,
     videoTypeId,
-    workspaceReady,
   ]);
 
-  const uploadedAssets = assets.filter((a) => a.assetId);
   const videoTypeOptions = types.length > 0
     ? types
     : [{ id: 'knowledge_longform', name: 'knowledge_longform' }];
@@ -406,13 +538,13 @@ export function HarnessEntryPage() {
               type="button"
               variant="secondary"
               size="sm"
-              disabled={uploading || preparing || !workspaceReady}
+              disabled={uploading || preparing}
               onClick={() => fileInputRef.current?.click()}
             >
               {uploading ? t('harnessEntry.uploading') : t('harnessEntry.addFiles')}
             </Button>
             <span className="text-caption text-on-surface-variant">{t('harnessEntry.uploadHint')}</span>
-            {(preparing || (!workspaceReady && !prepareError)) && (
+            {preparing && (
               <span className="text-caption text-on-surface-variant">
                 {t('harnessEntry.workspacePreparing')}
               </span>
@@ -444,18 +576,18 @@ export function HarnessEntryPage() {
               <label className="text-label-sm text-on-surface-variant block">
                 {t('harnessEntry.materialsLabel')}
               </label>
-              {uploadedAssets.length === 0 ? (
+              {materialSources.length === 0 ? (
                 <p className="text-caption text-on-surface-variant/70">{t('harnessEntry.noMaterials')}</p>
               ) : (
                 <div className="flex flex-wrap gap-2" data-testid="harness-material-picker">
-                  {uploadedAssets.map((a) => (
-                    <label key={a.id} className="flex items-center gap-1.5 text-caption cursor-pointer">
+                  {materialSources.map((src) => (
+                    <label key={src.id} className="flex items-center gap-1.5 text-caption cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={selectedMaterialIds.includes(a.assetId)}
-                        onChange={() => toggleMaterial(a.assetId)}
+                        checked={selectedMaterialIds.includes(src.id)}
+                        onChange={() => toggleMaterial(src.id)}
                       />
-                      <span className="truncate max-w-[160px]">{a.fileName}</span>
+                      <span className="truncate max-w-[160px]">{src.name}</span>
                     </label>
                   ))}
                 </div>
@@ -483,7 +615,8 @@ export function HarnessEntryPage() {
               </span>
               <Slot
                 name="create.dub"
-                context={{ backendOnline: true }}
+                context={{ backendOnline: true, hasTimeline: false }}
+                optionSources={dubOptionSources}
                 fallback={<p className="text-caption text-on-surface-variant/70">{t('harnessEntry.ttsFallback')}</p>}
                 onValuesChange={handleDubValues}
               />
@@ -506,7 +639,7 @@ export function HarnessEntryPage() {
             <Button
               type="button"
               data-testid="harness-start"
-              disabled={starting || uploading || preparing || !workspaceReady}
+              disabled={starting || uploading || preparing}
               onClick={() => void handleStart()}
             >
               {starting ? t('harnessEntry.starting') : t('harnessEntry.startCreate')}

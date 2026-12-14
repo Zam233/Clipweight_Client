@@ -13,8 +13,11 @@ const { mocks } = vi.hoisted(() => ({
     workspaceRecognition: vi.fn(),
     workspaceRecognize: vi.fn(),
     typeList: vi.fn(),
+    voiceList: vi.fn(),
+    assetListSources: vi.fn(),
     navigate: vi.fn(),
     toast: vi.fn(),
+    lastOptionSources: null as Record<string, Array<{ value: string; label: string }>> | null,
   },
 }));
 
@@ -25,32 +28,44 @@ vi.mock('@/services/api', () => ({
     upload: mocks.workspaceUpload,
     recognition: mocks.workspaceRecognition,
     recognize: mocks.workspaceRecognize,
+    eventsStreamUrl: (pid: string, since = 0) => `/api/workspace/${pid}/events/stream?since=${since}`,
   },
   typeMakerApi: { list: mocks.typeList },
+  voiceApi: { list: mocks.voiceList },
+  assetApi: { listSources: mocks.assetListSources },
 }));
 
 vi.mock('@/features/plugins/Slot', () => ({
   Slot: ({
     fallback,
+    optionSources,
     onValuesChange,
-  }: { fallback?: React.ReactNode; onValuesChange?: (v: Record<string, unknown>) => void }) => (
-    <>
-      <button
-        type="button"
-        data-testid="mock-dub-pick"
-        onClick={() => onValuesChange?.({
-          voice_id: 'v1',
-          auto_dub: true,
-          audio_file: new File(['voice-bytes'], 'voice.wav', {
-            type: 'audio/wav', lastModified: 2,
-          }),
-        })}
-      >
-        pick
-      </button>
-      {fallback}
-    </>
-  ),
+  }: {
+    fallback?: React.ReactNode;
+    optionSources?: Record<string, Array<{ value: string; label: string }>>;
+    onValuesChange?: (v: Record<string, unknown>) => void;
+  }) => {
+    mocks.lastOptionSources = optionSources ?? null;
+    return (
+      <>
+        <span data-testid="mock-dub-voices-count">{optionSources?.voices?.length ?? 0}</span>
+        <button
+          type="button"
+          data-testid="mock-dub-pick"
+          onClick={() => onValuesChange?.({
+            voice_id: 'v1',
+            auto_dub: true,
+            audio_file: new File(['voice-bytes'], 'voice.wav', {
+              type: 'audio/wav', lastModified: 2,
+            }),
+          })}
+        >
+          pick
+        </button>
+        {fallback}
+      </>
+    );
+  },
 }));
 
 vi.mock('@/stores/toastStore', () => ({ toast: mocks.toast }));
@@ -76,11 +91,19 @@ const READY_RECOGNITION = {
 beforeEach(() => {
   vi.clearAllMocks();
   cleanup();
+  mocks.lastOptionSources = null;
   useHarnessEntryStore.getState().resetHarnessEntry();
   useProjectStore.getState().resetProject();
   mocks.projectCreate.mockResolvedValue({ id: 'proj_harness_1' });
   mocks.workspaceCreate.mockResolvedValue({ project_id: 'proj_harness_1', root: '/ws/proj' });
   mocks.typeList.mockResolvedValue([]);
+  mocks.voiceList.mockResolvedValue([
+    { voice_id: 'v1', voice_name: '沉稳男声', provider: 'cosyvoice' },
+  ]);
+  mocks.assetListSources.mockResolvedValue([
+    { id: 'lib_tech', name: '科技 B-roll 库' },
+    { id: 'lib_game', name: '游戏素材库' },
+  ]);
   mocks.workspaceUpload.mockResolvedValue({
     saved: '/ws/proj/materials/video/talk.mp4',
     kind: 'video',
@@ -95,10 +118,17 @@ beforeEach(() => {
 });
 
 describe('HarnessEntryPage', () => {
-  it('creates draft workspace, uploads file and shows recognition summary + transcript', async () => {
+  it('does NOT create orphan draft projects on mount; lazily creates workspace on first upload and shows recognition', async () => {
     render(<HarnessEntryPage />);
-    await waitFor(() => expect(mocks.workspaceCreate).toHaveBeenCalled());
-    expect(mocks.projectCreate).toHaveBeenCalled();
+
+    // 挂载阶段加载音色 optionSources 与真实素材库，但绝不提前创建孤儿项目
+    await waitFor(() => expect(screen.getByTestId('mock-dub-voices-count').textContent).toBe('1'));
+    expect(mocks.lastOptionSources?.voices).toEqual([
+      { value: 'v1', label: '沉稳男声（cosyvoice）' },
+    ]);
+    expect(screen.getByText('科技 B-roll 库')).toBeTruthy();
+    expect(mocks.projectCreate).not.toHaveBeenCalled();
+    expect(mocks.workspaceCreate).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByTestId('harness-intake-text'), {
       target: { value: '把这段口播剪掉停顿和口误，配字幕' },
@@ -110,6 +140,8 @@ describe('HarnessEntryPage', () => {
     Object.defineProperty(input, 'files', { value: [file], configurable: true });
     fireEvent.change(input);
 
+    await waitFor(() => expect(mocks.projectCreate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.workspaceCreate).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(mocks.workspaceUpload).toHaveBeenCalledWith('proj_harness_1', file));
     await waitFor(() => expect(screen.getByTestId('harness-transcript-preview-talk.mp4:11:1')).toBeTruthy());
     expect(screen.getByTestId('harness-silences-talk.mp4:11:1').textContent).toBeTruthy();
@@ -122,7 +154,7 @@ describe('HarnessEntryPage', () => {
     expect(screen.getByText('转写段 2')).toBeTruthy();
   });
 
-  it('host-uploads a plugin File control value and shows receipt, handing audioPath to project store', async () => {
+  it('host-uploads a plugin File control value lazily and hands audioPath + voiceId to project store', async () => {
     mocks.workspaceUpload.mockImplementation(async (_pid: string, file: File) => {
       if (file.name === 'voice.wav') {
         return {
@@ -146,12 +178,11 @@ describe('HarnessEntryPage', () => {
       };
     });
     render(<HarnessEntryPage />);
-    await waitFor(() => expect(mocks.workspaceCreate).toHaveBeenCalled());
+    expect(mocks.projectCreate).not.toHaveBeenCalled();
+
     fireEvent.click(screen.getByTestId('mock-dub-pick'));
+    await waitFor(() => expect(mocks.workspaceCreate).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByTestId('harness-dub-receipt')).toBeTruthy());
-    await waitFor(() => expect(mocks.workspaceUpload).toHaveBeenCalled());
-    const dubCall = mocks.workspaceUpload.mock.calls.find((c) => (c[1] as File).name === 'voice.wav');
-    expect(dubCall).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId('harness-dub-receipt').textContent).toContain('voice.wav'));
 
     fireEvent.change(screen.getByTestId('harness-intake-text'), { target: { value: '用上传配音' } });
@@ -163,11 +194,14 @@ describe('HarnessEntryPage', () => {
     expect(st.autoDub).toBe(true);
   });
 
-  it('starts creation by handing intake text and source assets to project store', async () => {
+  it('passes real materialSourceIds separately from uploaded sourceAssets and resets draft store after navigation', async () => {
     render(<HarnessEntryPage />);
-    await waitFor(() => expect(mocks.workspaceCreate).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByText('科技 B-roll 库')).toBeTruthy());
 
+    // 勾选真实素材库
+    fireEvent.click(screen.getByLabelText('科技 B-roll 库'));
     fireEvent.change(screen.getByTestId('harness-intake-text'), { target: { value: '剪口播' } });
+
     const file = new File(['video-bytes'], 'talk.mp4', { type: 'video/mp4', lastModified: 1 });
     const input = screen.getByTestId('harness-file-input') as HTMLInputElement;
     Object.defineProperty(input, 'files', { value: [file], configurable: true });
@@ -179,8 +213,30 @@ describe('HarnessEntryPage', () => {
     expect(mocks.navigate).toHaveBeenCalledWith({
       to: '/editor/$projectId', params: { projectId: 'proj_harness_1' },
     });
+
     const st = useProjectStore.getState();
     expect(st.requirementsIntakeText).toBe('剪口播');
+    expect(st.materialSourceIds).toEqual(['lib_tech']);
     expect(st.requirementsSourceAssets[0]).toMatchObject({ asset_id: 'sha1', rel_path: 'video/talk.mp4', kind: 'video' });
+
+    // 跳转后草稿必须被清空，防止下次进入 /create 污染旧项目
+    const draft = useHarnessEntryStore.getState();
+    expect(draft.draftProjectId).toBe('');
+    expect(draft.workspaceReady).toBe(false);
+    expect(draft.intakeText).toBe('');
+    expect(draft.assets).toEqual([]);
+  });
+
+  it('handles concurrent multi-file uploads with a single lazy workspace creation', async () => {
+    render(<HarnessEntryPage />);
+    const f1 = new File(['v1'], 'clip1.mp4', { type: 'video/mp4', lastModified: 11 });
+    const f2 = new File(['v2'], 'clip2.mp4', { type: 'video/mp4', lastModified: 22 });
+    const input = screen.getByTestId('harness-file-input') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [f1, f2], configurable: true });
+    fireEvent.change(input);
+
+    await waitFor(() => expect(mocks.workspaceUpload).toHaveBeenCalledTimes(2));
+    expect(mocks.projectCreate).toHaveBeenCalledTimes(1);
+    expect(mocks.workspaceCreate).toHaveBeenCalledTimes(1);
   });
 });
