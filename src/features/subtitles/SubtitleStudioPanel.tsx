@@ -8,7 +8,7 @@
  * - Tab 2「全局字幕与章节设置」：嵌入共享 SubtitleChapterSettingsPanel(mode="editor")，
  *   连接按需惰性生成与永久留存状态机。
  */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useTranslation } from 'react-i18next';
 import { t as i18nT } from '@/i18n';
@@ -40,6 +40,7 @@ import { useHistoryStore } from '@/stores/historyStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { toast } from '@/stores/toastStore';
+import { Slot } from '@/features/plugins/Slot';
 import { useSubtitleCapabilities } from '@/features/plugins/useSubtitleCapabilities';
 import {
   projectSubtitlesApi,
@@ -125,10 +126,35 @@ export function SubtitleStudioPanel() {
   const [useRegex, setUseRegex] = useState(false);
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [includeBilingual, setIncludeBilingual] = useState(true);
+  const [findScope, setFindScope] = useState<'all' | 'selected'>('all');
 
-  // Proofread diff modal
+  // Proofread diff modal + optional reference script override
+  const [showProofreadInput, setShowProofreadInput] = useState(false);
+  const [proofreadRefScript, setProofreadRefScript] = useState('');
   const [proofreadItems, setProofreadItems] = useState<ProofreadCorrection[] | null>(null);
   const [proofreadSelected, setProofreadSelected] = useState<Record<number, boolean>>({});
+
+  // 水合项目字幕配置与状态账本（#4）
+  const hydratedProjectRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!projectId || hydratedProjectRef.current === projectId) return;
+    hydratedProjectRef.current = projectId;
+    let alive = true;
+    void projectSubtitlesApi
+      .getConfig(projectId)
+      .then((res) => {
+        if (!alive || !res) return;
+        if (res.subtitle_config) setSubtitleConfig(res.subtitle_config);
+        if (res.chapter_config) setChapterConfig(res.chapter_config);
+        if (res.feature_state) setSubtitleFeatureState(res.feature_state);
+      })
+      .catch(() => {
+        // 离线或单测无后端时静默跳过，保留本地 timelineStore 状态
+      });
+    return () => {
+      alive = false;
+    };
+  }, [projectId, setSubtitleConfig, setChapterConfig, setSubtitleFeatureState]);
 
   // Resegment popover
   const [showResegment, setShowResegment] = useState(false);
@@ -171,7 +197,11 @@ export function SubtitleStudioPanel() {
     overscan: 8,
   });
 
-  // Live find/replace preview
+  // Live find/replace preview (respecting all vs selected scope)
+  const effectiveFindScopeIds = useMemo(
+    () => (findScope === 'selected' && selectedCaptionIds.length > 0 ? selectedCaptionIds : undefined),
+    [findScope, selectedCaptionIds],
+  );
   const findPreview = useMemo(() => {
     if (!showFindReplace || !findText) {
       return { matches: [], updatesById: {}, hitCount: 0 };
@@ -182,8 +212,9 @@ export function SubtitleStudioPanel() {
       regex: useRegex,
       caseSensitive,
       includeBilingual,
+      scopeIds: effectiveFindScopeIds,
     });
-  }, [showFindReplace, findText, replaceText, useRegex, caseSensitive, includeBilingual, captionClips]);
+  }, [showFindReplace, findText, replaceText, useRegex, caseSensitive, includeBilingual, effectiveFindScopeIds, captionClips]);
 
   const pushHistory = useCallback((label: string) => {
     useHistoryStore.getState().pushState(useTimelineStore.getState().timeline, label);
@@ -250,14 +281,18 @@ export function SubtitleStudioPanel() {
   }, [projectId, exportFormat, exportIncludeBi, exportStyled]);
 
   // ── 3. 错字校对 Diff ──────────────────────────────────
-  const handleProofread = useCallback(async () => {
+  const handleProofread = useCallback(async (overrideScript?: string) => {
     if (!projectId) {
       toast(i18nT('subtitleProd.noProject'), 'error');
       return;
     }
     setBusyAction('proofread');
     try {
-      const res = await projectSubtitlesApi.proofread(projectId, { apply: false });
+      const refText = (overrideScript ?? proofreadRefScript).trim();
+      const res = await projectSubtitlesApi.proofread(projectId, {
+        apply: false,
+        ...(refText ? { reference_script: refText } : {}),
+      });
       if (!res.corrections || res.corrections.length === 0) {
         toast(i18nT('subtitleProd.proofreadClean'), 'success');
         return;
@@ -266,12 +301,13 @@ export function SubtitleStudioPanel() {
       res.corrections.forEach((c) => { checked[c.index] = true; });
       setProofreadSelected(checked);
       setProofreadItems(res.corrections);
+      setShowProofreadInput(false);
     } catch (err) {
       toast(extractSubtitleApiError(err, i18nT('subtitleProd.actionFailed')), 'error');
     } finally {
       setBusyAction(null);
     }
-  }, [projectId]);
+  }, [projectId, proofreadRefScript]);
 
   const handleApplyProofread = useCallback(async () => {
     if (!proofreadItems) return;
@@ -303,7 +339,57 @@ export function SubtitleStudioPanel() {
     setProofreadItems(null);
   }, [proofreadItems, proofreadSelected, captionClips, pushHistory, batchUpdateClips, projectId]);
 
-  // ── 4. 查找替换 ───────────────────────────────────────
+  // ── 4. 查找替换（替换下一处 / 全部替换）────────────────
+  const handleReplaceNext = useCallback(async () => {
+    if (findPreview.error) {
+      toast(findPreview.error, 'error');
+      return;
+    }
+    const firstMatch = findPreview.matches[0];
+    if (!firstMatch) {
+      toast(i18nT('subtitleProd.findNoHit'), 'info');
+      return;
+    }
+    const patch = findPreview.updatesById[firstMatch.clipId];
+    if (!patch) return;
+    pushHistory('Replace next subtitle');
+    batchUpdateClips({ [firstMatch.clipId]: patch });
+    const targetClip = captionClips.find((c) => c.id === firstMatch.clipId);
+    if (targetClip) {
+      selectClip(targetClip.id, false);
+      usePreviewStore.getState().setCurrentTime(targetClip.start_sec);
+    }
+    if (projectId) {
+      try {
+        await projectSubtitlesApi.batch(projectId, {
+          scope: { clip_ids: [firstMatch.clipId] },
+          find_replace: {
+            find: findText,
+            replace: replaceText,
+            regex: useRegex,
+            case_sensitive: caseSensitive,
+            include_bilingual: includeBilingual,
+          },
+        });
+      } catch {
+        // 本地状态已生效
+      }
+    }
+    toast(i18nT('subtitleProd.replaceDone', { count: firstMatch.count }), 'success');
+  }, [
+    findPreview,
+    pushHistory,
+    batchUpdateClips,
+    captionClips,
+    selectClip,
+    projectId,
+    findText,
+    replaceText,
+    useRegex,
+    caseSensitive,
+    includeBilingual,
+  ]);
+
   const handleReplaceAll = useCallback(async () => {
     if (findPreview.error) {
       toast(findPreview.error, 'error');
@@ -318,6 +404,7 @@ export function SubtitleStudioPanel() {
     if (projectId) {
       try {
         await projectSubtitlesApi.batch(projectId, {
+          scope: effectiveFindScopeIds ? { clip_ids: effectiveFindScopeIds } : undefined,
           find_replace: {
             find: findText,
             replace: replaceText,
@@ -336,6 +423,7 @@ export function SubtitleStudioPanel() {
     pushHistory,
     batchUpdateClips,
     projectId,
+    effectiveFindScopeIds,
     findText,
     replaceText,
     useRegex,
@@ -693,18 +781,31 @@ export function SubtitleStudioPanel() {
               {i18nT('subtitleProd.export')}
             </Button>
 
-            {/* Proofread */}
-            <Button
-              variant="outline"
-              size="sm"
-              data-testid="subtitle-btn-proofread"
-              disabled={busyAction !== null || !caps.has('subtitle_align')}
-              title={caps.has('subtitle_align') ? '' : i18nT('subtitleProd.capMissingHint')}
-              onClick={() => void handleProofread()}
-            >
-              {busyAction === 'proofread' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileCheck2 className="w-3.5 h-3.5" />}
-              {i18nT('subtitleProd.proofread')}
-            </Button>
+            {/* Proofread + optional paste reference script */}
+            <div className="inline-flex items-center gap-0.5">
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="subtitle-btn-proofread"
+                disabled={busyAction !== null || !caps.has('subtitle_align')}
+                title={caps.has('subtitle_align') ? '' : i18nT('subtitleProd.capMissingHint')}
+                onClick={() => void handleProofread()}
+              >
+                {busyAction === 'proofread' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileCheck2 className="w-3.5 h-3.5" />}
+                {i18nT('subtitleProd.proofread')}
+              </Button>
+              <Button
+                variant={showProofreadInput ? 'secondary' : 'ghost'}
+                size="sm"
+                data-testid="subtitle-btn-proofread-script"
+                disabled={busyAction !== null || !caps.has('subtitle_align')}
+                title={i18nT('subtitleProd.proofreadPasteScript')}
+                onClick={() => setShowProofreadInput((v) => !v)}
+                className="px-1.5 text-[11px]"
+              >
+                {i18nT('subtitleProd.refScriptShort')}
+              </Button>
+            </div>
 
             {/* Find & Replace */}
             <Button
@@ -789,7 +890,49 @@ export function SubtitleStudioPanel() {
               <ListChecks className="w-3.5 h-3.5" />
               {i18nT('subtitleProd.batchStyle')}
             </Button>
+            {/* 第三方字幕插件扩展工具条插槽（PRD §7.3） */}
+            <Slot
+              name="subtitle.toolbar"
+              context={{
+                hasSelection: selectedCaptionIds.length > 0,
+                clipKind: 'caption',
+                trackKind: 'caption',
+                hasTimeline: true,
+              }}
+            />
           </div>
+
+          {/* Proofread optional reference script bar */}
+          {showProofreadInput && (
+            <div
+              className="flex items-start gap-2 px-3 py-2 border-b border-outline-variant/20 bg-surface-container text-caption shrink-0"
+              data-testid="subtitle-proofread-script-bar"
+            >
+              <textarea
+                rows={2}
+                value={proofreadRefScript}
+                onChange={(e) => setProofreadRefScript(e.target.value)}
+                placeholder={i18nT('subtitleProd.proofreadRefPlaceholder')}
+                data-testid="subtitle-proofread-ref-input"
+                className="flex-1 px-2 py-1 rounded-cw-xs border border-outline-variant/30 bg-surface text-body-sm text-on-surface outline-none focus:border-primary resize-none"
+              />
+              <Button
+                size="sm"
+                data-testid="subtitle-proofread-run-custom"
+                disabled={busyAction === 'proofread'}
+                onClick={() => void handleProofread(proofreadRefScript)}
+              >
+                {i18nT('subtitleProd.proofreadRun')}
+              </Button>
+              <button
+                type="button"
+                onClick={() => setShowProofreadInput(false)}
+                className="text-on-surface-variant hover:text-on-surface cursor-pointer p-1"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Export inline bar */}
           {showExport && (
@@ -921,6 +1064,18 @@ export function SubtitleStudioPanel() {
                 <input type="checkbox" checked={includeBilingual} onChange={(e) => setIncludeBilingual(e.target.checked)} />
                 {i18nT('subtitleProd.includeBilingual')}
               </label>
+              <select
+                aria-label={i18nT('subtitleProd.findScope')}
+                data-testid="subtitle-find-scope"
+                value={findScope}
+                onChange={(e) => setFindScope(e.target.value as 'all' | 'selected')}
+                className="h-7 rounded-cw-xs border border-outline-variant/30 bg-surface px-1.5 text-[11px] text-on-surface"
+              >
+                <option value="all">{i18nT('subtitleProd.scopeAll')}</option>
+                <option value="selected" disabled={selectedCaptionIds.length === 0}>
+                  {i18nT('subtitleProd.scopeSelected')} ({selectedCaptionIds.length})
+                </option>
+              </select>
               {findPreview.error ? (
                 <span className="text-error">{findPreview.error}</span>
               ) : (
@@ -928,6 +1083,15 @@ export function SubtitleStudioPanel() {
                   {i18nT('subtitleProd.findHits', { count: findPreview.hitCount })}
                 </span>
               )}
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="subtitle-btn-replace-next"
+                disabled={findPreview.hitCount === 0 || Boolean(findPreview.error)}
+                onClick={() => void handleReplaceNext()}
+              >
+                {i18nT('subtitleProd.replaceNext')}
+              </Button>
               <Button
                 size="sm"
                 data-testid="subtitle-btn-replace-all"
@@ -1025,9 +1189,10 @@ export function SubtitleStudioPanel() {
           ) : (
             <div ref={scrollParentRef} className="flex-1 min-h-0 overflow-y-auto">
               {/* Header row */}
-              <div className="sticky top-0 z-10 grid grid-cols-[44px_118px_48px_1fr] gap-2 px-3 py-1 bg-surface-container border-b border-outline-variant/20 text-[11px] font-medium text-on-surface-variant">
+              <div className="sticky top-0 z-10 grid grid-cols-[40px_112px_48px_40px_1fr] gap-2 px-3 py-1 bg-surface-container border-b border-outline-variant/20 text-[11px] font-medium text-on-surface-variant">
                 <span>#</span>
                 <span>{i18nT('subtitleProd.colTime')}</span>
+                <span>{i18nT('subtitleProd.colDuration')}</span>
                 <span>{i18nT('subtitleProd.colChars')}</span>
                 <span>
                   {showBilingualCol
@@ -1073,7 +1238,7 @@ export function SubtitleStudioPanel() {
                         usePreviewStore.getState().setCurrentTime(clip.start_sec);
                       }}
                       className={cn(
-                        'grid grid-cols-[44px_118px_48px_1fr] items-center gap-2 px-3 py-1 border-b border-outline-variant/15 text-caption transition-colors cursor-pointer',
+                        'grid grid-cols-[40px_112px_48px_40px_1fr] items-center gap-2 px-3 py-1 border-b border-outline-variant/15 text-caption transition-colors cursor-pointer',
                         isSelected ? 'bg-primary-container/35' : 'hover:bg-surface-container-low',
                       )}
                     >
@@ -1081,15 +1246,36 @@ export function SubtitleStudioPanel() {
                       <span className="font-mono text-[11px] text-on-surface-variant">
                         {formatSec(clip.start_sec)}–{formatSec(clip.start_sec + clip.duration_sec)}
                       </span>
+                      <span className="font-mono text-[11px] text-on-surface-variant">
+                        {Number(clip.duration_sec || 0).toFixed(1)}s
+                      </span>
                       <span className="font-mono text-on-surface-variant">{text.length}</span>
                       <div className="flex items-center gap-2 min-w-0">
                         <input
                           type="text"
                           value={text}
+                          data-caption-row={vRow.index}
                           aria-label={`caption-${vRow.index + 1}`}
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) => handleInlineTextChange(clip, e.target.value)}
                           onBlur={(e) => void handleInlineTextBlur(clip, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || (e.key === 'Tab' && !showBilingualCol)) {
+                              e.preventDefault();
+                              const delta = e.shiftKey ? -1 : 1;
+                              const nextIdx = vRow.index + delta;
+                              if (nextIdx >= 0 && nextIdx < captionClips.length) {
+                                rowVirtualizer.scrollToIndex(nextIdx);
+                                window.requestAnimationFrame(() => {
+                                  const nextEl = scrollParentRef.current?.querySelector<HTMLInputElement>(
+                                    `input[data-caption-row="${nextIdx}"]`,
+                                  );
+                                  nextEl?.focus();
+                                  nextEl?.select();
+                                });
+                              }
+                            }
+                          }}
                           className="flex-1 min-w-0 bg-transparent border border-transparent hover:border-outline-variant/30 focus:border-primary focus:bg-surface-container rounded-cw-xs px-1.5 py-0.5 text-body-sm text-on-surface outline-none"
                         />
                         {showBilingualCol && (

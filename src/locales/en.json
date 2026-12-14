@@ -3891,6 +3891,27 @@
     "wordColor": "Active color",
     "wordHighlight": "Word Highlight",
     "wordHint": "Dim upcoming words and illuminate spoken words",
-    "zoomPreview": "Zoom preview"
+    "zoomPreview": "Zoom preview",
+    "alignCenter": "Center",
+    "alignLeft": "Left",
+    "alignRight": "Right",
+    "colDuration": "Dur",
+    "copyStyle": "Copy Style",
+    "findScope": "Scope",
+    "pasteStyle": "Paste Style",
+    "proofreadPasteScript": "Paste custom reference script for proofreading",
+    "proofreadRefPlaceholder": "Optional: paste reference script to override project script...",
+    "proofreadRun": "Proofread",
+    "refScriptShort": "Script",
+    "replaceNext": "Replace Next",
+    "scopeAll": "All",
+    "scopeSelected": "Selected",
+    "shadowStyle": "Shadow",
+    "singleWeightHint": "This font only has one weight",
+    "styleCopied": "Caption style copied",
+    "stylePasted": "Pasted caption style to {{count}} clip(s)",
+    "textAlign": "Align",
+    "wcagPass": "Readable",
+    "wcagWarn": "Low contrast"
   }
 }

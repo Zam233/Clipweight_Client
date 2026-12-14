@@ -3891,6 +3891,27 @@
     "wordColor": "高亮色",
     "wordHighlight": "逐字高亮",
     "wordHint": "没念到的字变暗，念到亮起",
-    "zoomPreview": "放大预览"
+    "zoomPreview": "放大预览",
+    "alignCenter": "居中",
+    "alignLeft": "左对齐",
+    "alignRight": "右对齐",
+    "colDuration": "时长",
+    "copyStyle": "复制样式",
+    "findScope": "查找范围",
+    "pasteStyle": "粘贴样式",
+    "proofreadPasteScript": "粘贴临时参考口播稿进行校对",
+    "proofreadRefPlaceholder": "可选：粘贴参考口播稿以覆盖项目原稿进行错字校对...",
+    "proofreadRun": "按此稿校对",
+    "refScriptShort": "原稿",
+    "replaceNext": "替换下一处",
+    "scopeAll": "全轨",
+    "scopeSelected": "仅选中",
+    "shadowStyle": "阴影",
+    "singleWeightHint": "这个字体只有一种字重",
+    "styleCopied": "已复制字幕样式",
+    "stylePasted": "已将字幕样式粘贴到 {{count}} 条片段",
+    "textAlign": "对齐",
+    "wcagPass": "可读性达标",
+    "wcagWarn": "对比度偏低"
   }
 }

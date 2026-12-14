@@ -37,21 +37,39 @@ function timelineFingerprint(
   tl: {
     tracks?: Array<{
       id?: string;
-      clips?: Array<{ id?: string; start_sec?: number; duration_sec?: number; asset_id?: string }>;
+      clips?: Array<{
+        id?: string;
+        start_sec?: number;
+        duration_sec?: number;
+        asset_id?: string;
+        text?: string | null;
+        font_color?: string | null;
+        font_size?: number | null;
+        metadata?: Record<string, unknown>;
+      }>;
     }>;
+    subtitle_config?: unknown;
+    chapter_config?: unknown;
+    subtitle_feature_state?: unknown;
   } | null | undefined,
 ): string {
-  return (tl?.tracks || [])
+  const trackSig = (tl?.tracks || [])
     .map(
       (tr) =>
         `${tr.id ?? ''}:[${(tr.clips || [])
           .map(
             (c) =>
-              `${c.id ?? ''}@${Number(c.start_sec ?? 0).toFixed(3)}+${Number(c.duration_sec ?? 0).toFixed(3)}#${c.asset_id ?? ''}`,
+              `${c.id ?? ''}@${Number(c.start_sec ?? 0).toFixed(3)}+${Number(c.duration_sec ?? 0).toFixed(3)}#${c.asset_id ?? ''}:${c.text ?? ''}:${c.font_color ?? ''}:${c.font_size ?? ''}`,
           )
           .join(',')}]`,
     )
     .join('|');
+  const subSig = JSON.stringify([
+    tl?.subtitle_config ?? null,
+    tl?.chapter_config ?? null,
+    tl?.subtitle_feature_state ?? null,
+  ]);
+  return `${trackSig}||${subSig}`;
 }
 
 export function useEditorAiRuntime(): void {

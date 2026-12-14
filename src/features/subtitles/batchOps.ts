@@ -116,6 +116,9 @@ export interface MixedCaptionStyle {
   font_color: MixedOr<string>;
   stroke_color: MixedOr<string>;
   stroke_width: MixedOr<number>;
+  text_align: MixedOr<string>;
+  shadow_blur: MixedOr<number>;
+  shadow_color: MixedOr<string>;
 }
 
 function resolveCommon<T>(values: Array<T | null | undefined>): MixedOr<T> {
@@ -136,6 +139,9 @@ export function computeMixedCaptionStyle(clips: Clip[]): MixedCaptionStyle {
     font_color: resolveCommon(clips.map((c) => c.font_color)),
     stroke_color: resolveCommon(clips.map((c) => c.stroke_color)),
     stroke_width: resolveCommon(clips.map((c) => c.stroke_width)),
+    text_align: resolveCommon(clips.map((c) => c.text_align)),
+    shadow_blur: resolveCommon(clips.map((c) => c.shadow_blur)),
+    shadow_color: resolveCommon(clips.map((c) => c.shadow_color)),
   };
 }
 

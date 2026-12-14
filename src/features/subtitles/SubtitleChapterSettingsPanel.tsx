@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { evaluateWcagAA } from '@/lib/colorContrast';
 import { fontApi } from '@/services/api/font';
 import { drawChapterOverlays, drawProductionCaption } from '@/features/preview/engine/subtitleOverlayRenderer';
 import type {
@@ -46,6 +47,8 @@ const FONT_OPTIONS = [
 ];
 
 const WEIGHT_OPTIONS = [400, 500, 600, 700, 800];
+
+const SINGLE_WEIGHT_FONTS = new Set(['Impact', 'Arial']);
 
 const TEXT_COLOR_SWATCHES = [
   '#FFFFFF',
@@ -171,6 +174,22 @@ function LiveSubtitlePreviewCanvas({
   large?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [simTime, setSimTime] = useState(2.2);
+
+  // 开启逐字高亮时循环模拟播放头扫描进度（未开启时保持静态 2.2s，零多余重绘）
+  useEffect(() => {
+    if (!sub.enabled || !sub.word_highlight) {
+      setSimTime(2.2);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSimTime((prev) => {
+        const next = prev + 0.18;
+        return next > 4.0 ? 0.1 : Math.round(next * 100) / 100;
+      });
+    }, 180);
+    return () => window.clearInterval(timer);
+  }, [sub.enabled, sub.word_highlight]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -233,10 +252,9 @@ function LiveSubtitlePreviewCanvas({
           : [{ id: 'ch_sample', index: 0, title: 'A01 · 核心数据拆解', start_sec: 0, end_sec: 10, card_duration_sec: 0 }],
     };
 
-    // 播放到 2.2s，方便一眼看清逐字高亮「已读亮起 / 未读压暗」效果
-    drawProductionCaption(ctx, sampleClip, sub, 0, 0, W, H, 2.2);
-    drawChapterOverlays(ctx, { ...sampleChapter, chapter_card_enabled: false }, 0, 0, W, H, 2.2);
-  }, [sub, chap, bgColor, large]);
+    drawProductionCaption(ctx, sampleClip, sub, 0, 0, W, H, simTime);
+    drawChapterOverlays(ctx, { ...sampleChapter, chapter_card_enabled: false }, 0, 0, W, H, simTime);
+  }, [sub, chap, bgColor, large, simTime]);
 
   return (
     <canvas
@@ -371,12 +389,20 @@ export function SubtitleChapterSettingsPanel({
                 </select>
               </label>
               <label className="flex flex-col gap-1">
-                <span className="text-caption text-on-surface-variant">{i18nT('subtitleProd.fontWeight')}</span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-caption text-on-surface-variant">{i18nT('subtitleProd.fontWeight')}</span>
+                  {SINGLE_WEIGHT_FONTS.has(sub.font_family) && (
+                    <span className="text-[10px] text-on-surface-variant/80" data-testid="sub-single-weight-hint">
+                      {i18nT('subtitleProd.singleWeightHint')}
+                    </span>
+                  )}
+                </div>
                 <select
                   data-testid="sub-font-weight"
+                  disabled={SINGLE_WEIGHT_FONTS.has(sub.font_family)}
                   value={sub.font_weight}
                   onChange={(e) => onChangeSubtitle({ font_weight: Number(e.target.value) })}
-                  className="bg-surface rounded-cw-xs border border-outline-variant/40 px-2 py-1 text-caption text-on-surface"
+                  className="bg-surface rounded-cw-xs border border-outline-variant/40 px-2 py-1 text-caption text-on-surface disabled:opacity-60"
                 >
                   {WEIGHT_OPTIONS.map((w) => (
                     <option key={w} value={w}>{w}</option>
@@ -427,7 +453,27 @@ export function SubtitleChapterSettingsPanel({
 
           {/* 颜色与描边 */}
           <div className="space-y-2 pt-2 border-t border-outline-variant/20">
-            <div className="text-[11px] font-medium text-on-surface-variant">{i18nT('subtitleProd.groupColor')}</div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-on-surface-variant">{i18nT('subtitleProd.groupColor')}</span>
+              {(() => {
+                const bgHex = visualStyleBg.startsWith('#') ? visualStyleBg.slice(0, 7) : '#0D1B14';
+                const check = evaluateWcagAA(sub.font_color, bgHex);
+                if (!check) return null;
+                return (
+                  <span
+                    data-testid="sub-wcag-contrast"
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium',
+                      check.pass
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                    )}
+                  >
+                    WCAG {check.ratio.toFixed(1)}:1 · {check.pass ? i18nT('subtitleProd.wcagPass') : i18nT('subtitleProd.wcagWarn')}
+                  </span>
+                );
+              })()}
+            </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-caption text-on-surface-variant w-12 shrink-0">{i18nT('subtitleProd.textColor')}</span>
               {TEXT_COLOR_SWATCHES.map((hex) => (

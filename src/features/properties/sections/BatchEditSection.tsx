@@ -4,14 +4,21 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { t as i18nT } from '@/i18n';
-import { Captions, Layers, RotateCcw } from 'lucide-react';
+import { Captions, ClipboardCopy, ClipboardPaste, Layers, RotateCcw } from 'lucide-react';
 import { Button, Slider } from '@/components/ui';
 import { CollapsibleSection, Row } from '../controls/CollapsibleSection';
 import { NumericField } from '../controls/NumericField';
 import { round2 } from '../historyBridge';
+import {
+  extractCopyableAttributes,
+  filterFieldsForKind,
+  splitPastedAttributes,
+  useClipAttributeClipboard,
+} from '../clipAttributeClipboard';
 import { computeMixedCaptionStyle } from '@/features/subtitles/batchOps';
 import { useTimelineStore } from '@/stores/timelineStore';
-import type { Clip } from '@/types/timeline';
+import { toast } from '@/stores/toastStore';
+import type { Clip, TextAlign } from '@/types/timeline';
 
 const BATCH_FONT_OPTIONS = [
   'Noto Sans SC',
@@ -58,6 +65,33 @@ export function BatchEditSection({
     () => computeMixedCaptionStyle(captionOrTextClips),
     [captionOrTextClips],
   );
+
+  const clipboardFields = useClipAttributeClipboard((s) => s.fields);
+  const setClipboard = useClipAttributeClipboard((s) => s.set);
+
+  const copyCaptionStyle = () => {
+    const first = captionOrTextClips[0];
+    if (!first) return;
+    const fields = extractCopyableAttributes(first);
+    setClipboard(fields, first.kind);
+    toast(i18nT('subtitleProd.styleCopied'), 'success');
+  };
+
+  const pasteCaptionStyle = () => {
+    if (!clipboardFields || captionOrTextClips.length === 0) return;
+    pushHistory();
+    const updatesById: Record<string, Partial<Clip>> = {};
+    for (const c of captionOrTextClips) {
+      const filtered = filterFieldsForKind(clipboardFields, c.kind);
+      if (Object.keys(filtered).length > 0) {
+        updatesById[c.id] = splitPastedAttributes(filtered, c);
+      }
+    }
+    if (Object.keys(updatesById).length > 0) {
+      useTimelineStore.getState().batchUpdateClips(updatesById);
+      toast(i18nT('subtitleProd.stylePasted', { count: Object.keys(updatesById).length }), 'success');
+    }
+  };
 
   const applyToEntireCaptionTrack = () => {
     const first = captionOrTextClips[0];
@@ -247,7 +281,59 @@ export function BatchEditSection({
               />
             </div>
           </Row>
+          <Row label={i18nT('subtitleProd.textAlign')}>
+            <select
+              data-testid="batch-caption-align"
+              value={mixedStyle.text_align === 'MIXED' ? '__mixed__' : (mixedStyle.text_align ?? '')}
+              onChange={(e) => {
+                if (e.target.value === '__mixed__' || !e.target.value) return;
+                pushHistory();
+                set({ text_align: e.target.value as TextAlign });
+              }}
+              className="flex-1 bg-surface-container rounded-cw-xs px-2 py-1 text-caption text-on-surface border border-outline-variant/30"
+            >
+              {mixedStyle.text_align === 'MIXED' && <option value="__mixed__">Mixed</option>}
+              <option value="">{i18nT('subtitleProd.followGlobal')}</option>
+              <option value="left">{i18nT('subtitleProd.alignLeft')}</option>
+              <option value="center">{i18nT('subtitleProd.alignCenter')}</option>
+              <option value="right">{i18nT('subtitleProd.alignRight')}</option>
+            </select>
+          </Row>
+          <Row label={i18nT('subtitleProd.shadowStyle')}>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="color"
+                data-testid="batch-caption-shadow-color"
+                value={typeof mixedStyle.shadow_color === 'string' && mixedStyle.shadow_color.startsWith('#') ? mixedStyle.shadow_color.slice(0, 7) : '#000000'}
+                onChange={(e) => { pushHistory(); set({ shadow_color: e.target.value }); }}
+                className="h-5 w-7 rounded border border-outline-variant/40 bg-transparent cursor-pointer"
+              />
+              <NumericField
+                value={typeof mixedStyle.shadow_blur === 'number' ? mixedStyle.shadow_blur : null}
+                placeholder={mixedStyle.shadow_blur === 'MIXED' ? 'Mixed' : 'px'}
+                min={0}
+                max={24}
+                step={1}
+                compact
+                onChange={(v) => { pushHistory(); set({ shadow_blur: Math.max(0, v) }); }}
+              />
+            </div>
+          </Row>
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <Button size="sm" variant="outline" data-testid="batch-caption-copy-style" onClick={copyCaptionStyle}>
+              <ClipboardCopy className="w-3 h-3" />
+              {i18nT('subtitleProd.copyStyle')}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="batch-caption-paste-style"
+              disabled={!clipboardFields}
+              onClick={pasteCaptionStyle}
+            >
+              <ClipboardPaste className="w-3 h-3" />
+              {i18nT('subtitleProd.pasteStyle')}
+            </Button>
             <Button size="sm" variant="outline" onClick={applyToEntireCaptionTrack}>
               {i18nT('subtitleProd.applyToTrack')}
             </Button>

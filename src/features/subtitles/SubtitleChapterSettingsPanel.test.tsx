@@ -69,4 +69,20 @@ describe('SubtitleChapterSettingsPanel — 规划书与编辑器共用设置面�
     expect(onForceRegenerate).toHaveBeenCalledWith('subtitles', undefined);
     confirmSpy.mockRestore();
   });
+
+  it('展示 WCAG 对比度徽标与单字重字体提示', () => {
+    render(
+      <SubtitleChapterSettingsPanel
+        mode="editor"
+        subtitleConfig={{ enabled: true, font_family: 'Impact', font_color: '#FFFFFF' }}
+        chapterConfig={{}}
+        visualStyleBg="#0D1B14"
+        onChangeSubtitle={vi.fn()}
+        onChangeChapter={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('sub-single-weight-hint')).toBeTruthy();
+    expect(screen.getByTestId('sub-wcag-contrast').textContent).toContain('WCAG');
+  });
 });
