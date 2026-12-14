@@ -37,7 +37,7 @@ import { ExecPermissionDialog } from '@/features/supervisor/ExecPermissionDialog
 import type { PendingExecApproval } from '@/types/supervisor';
 
 function SceneTeamBoardSection({ taskId }: { taskId: string }) {
-  const sceneStatusById = useTaskStore((s) => s.sceneStatusById);
+  const sceneStatusById = useTaskStore((s) => s.sceneStatusById) || {};
   const openTab = useCopilotStore((s) => s.openTab);
   const scenes = React.useMemo(
     () =>
@@ -845,6 +845,8 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
   const resume = useTaskStore((s) => s.resume);
   const cancel = useTaskStore((s) => s.cancel);
   const inject = useTaskStore((s) => s.inject);
+  // 订阅场景状态（渲染期不再直读 getState；测试 stub/局部 mock 缺字段时也能安全降级）
+  const storeSceneStatus = useTaskStore((s) => s.sceneStatusById) || {};
   // PRD B11：「查看结果」滚到产物区（终态任务不重新跑，只让人看结论）
   const [showArtifacts, setShowArtifacts] = React.useState(false);
   /**
@@ -967,7 +969,7 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
       </div>
 
       {task && (() => {
-        const storeScenes = useTaskStore.getState().sceneStatusById || {};
+        const storeScenes = storeSceneStatus;
         const fallbackScenes = Object.values(storeScenes).map((entry) => ({
           scene_id: entry.scene_id,
           status: entry.status,

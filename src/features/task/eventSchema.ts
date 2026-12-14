@@ -58,6 +58,16 @@ export const EVENT_TYPE_KEYS = [
   // - soft_landing：撞上限进入收口模式（工具面收成只读 + 换提示词），是状态广播不是终态
   'goal_update',
   'soft_landing',
+  // M1–M4 成熟工作流事件（2026-12-04，与后端 EVENT_TYPES 同步）
+  'visual_comment_status',
+  'subagent_state_change',
+  'scene_team_init',
+  'scene_status_update',
+  'scene_team_merge',
+  'delivery_summary',
+  // #13 Harness 化创作入口：口播剪辑决策事件（2026-12-14，与后端 EVENT_TYPES 同步）
+  'speech_edit_plan_updated',
+  'speech_edit_plan_applied',
 ] as const satisfies readonly TaskEventType[];
 
 export type KnownEventKind = (typeof EVENT_TYPE_KEYS)[number];
@@ -291,7 +301,10 @@ export type ParsedEvent =
   // 目标语义 / 软着陆（后端 2026-11-02）：状态广播，不是终态；字段见 `control`
   | (ParsedEventBase & { kind: 'goal_update' | 'soft_landing'; control: Record<string, unknown> })
   | (ParsedEventBase & { kind: 'task_end' | 'gate_hit' | 'degradation' | 'artifact'
-      | 'checkpoint' | 'inject' | 'plan' | 'replan' | 'task_start'; end: TaskEndDetail & Record<string, unknown> })
+      | 'checkpoint' | 'inject' | 'plan' | 'replan' | 'task_start'
+      | 'visual_comment_status' | 'subagent_state_change' | 'scene_team_init'
+      | 'scene_status_update' | 'scene_team_merge' | 'delivery_summary'
+      | 'speech_edit_plan_updated' | 'speech_edit_plan_applied'; end: TaskEndDetail & Record<string, unknown> })
   | (ParsedEventBase & { kind: 'unknown' });
 
 /** 解析单个事件：永不抛异常，未知类型走 `unknown` 分支。 */

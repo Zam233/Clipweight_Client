@@ -3720,7 +3720,9 @@
     "sceneTeamInit": "幕团队初始化",
     "sceneStatusUpdate": "幕进度更新",
     "sceneTeamMerge": "幕补丁合入",
-    "deliverySummary": "交付摘要"
+    "deliverySummary": "交付摘要",
+    "speechEditPlanUpdated": "口播剪辑计划更新",
+    "speechEditPlanApplied": "口播剪辑计划已应用"
   },
   "closeoutR1": {
     "needField": "缺字段：{{v0}}",

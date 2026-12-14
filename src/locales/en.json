@@ -3720,7 +3720,9 @@
     "sceneTeamInit": "Scene team init",
     "sceneStatusUpdate": "Scene status update",
     "sceneTeamMerge": "Scene team merge",
-    "deliverySummary": "Delivery summary"
+    "deliverySummary": "Delivery summary",
+    "speechEditPlanUpdated": "Speech edit plan updated",
+    "speechEditPlanApplied": "Speech edit plan applied"
   },
   "closeoutR1": {
     "needField": "Missing: {{v0}}",
