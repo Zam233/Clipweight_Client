@@ -352,6 +352,8 @@ describe('C4：编辑器工具栏插件按钮走受限代理', () => {
     }));
     vi.doMock('@/features/plugins/usePluginSlots', () => ({
       usePluginSlots: () => items,
+      // 能力门禁 useSubtitleCapabilities 订阅插件失效广播；局部 mock 必须补齐该导出
+      onPluginSlotsInvalidated: () => () => {},
     }));
     // 顶部已静态 import 过本模块（无插件 mock 的版本），必须重置注册表才能让
     // 动态 import 拿到带 mock 的实例。
