@@ -3966,6 +3966,13 @@
     "planConflict": "版本冲突，请刷新后重试",
     "planSaved": "已保存（v{{v0}}）",
     "planConfirmSent": "已发送给 Agent",
-    "confirmMessage": "已确认口播剪辑计划 v{{v0}}，请使用当前可用的剪辑能力把它应用到时间线。"
+    "confirmMessage": "已确认口播剪辑计划 v{{v0}}，请使用当前可用的剪辑能力把它应用到时间线。",
+    "dubUploading": "音频上传中…",
+    "dubUploaded": "已上传配音：{{v0}}",
+    "dubUploadFailed": "配音上传失败：{{v0}}",
+    "planSummaryTitle": "口播素材与识别摘要",
+    "planSummaryEmpty": "暂无口播原片识别摘要",
+    "planSummaryTranscript": "转写：",
+    "planSummaryStatus": "识别状态："
   }
 }

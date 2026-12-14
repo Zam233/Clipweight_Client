@@ -43,6 +43,15 @@ export function HarnessEntryPage() {
   const [starting, setStarting] = useState(false);
   const [types, setTypes] = useState<Array<{ id: string; name: string }>>([]);
   const [dubValues, setDubValues] = useState<Record<string, unknown>>({});
+  const [dubUploading, setDubUploading] = useState(false);
+  const [dubReceipt, setDubReceipt] = useState('');
+  const [dubError, setDubError] = useState('');
+  const [uploadedDub, setUploadedDub] = useState<{
+    assetId: string; relPath: string; saved: string; fileName: string;
+  } | null>(null);
+  const dubFileRef = useRef<File | null>(null);
+  const dubFileKeyRef = useRef<string | null>(null);
+  const projectIdRef = useRef('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const aliveRef = useRef(true);
 
@@ -52,6 +61,10 @@ export function HarnessEntryPage() {
       aliveRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    projectIdRef.current = draftProjectId;
+  }, [draftProjectId]);
 
   // 进入入口：确保草稿项目 + 工作区存在（上传走 workspace materials）
   useEffect(() => {
@@ -230,6 +243,57 @@ export function HarnessEntryPage() {
     [selectedMaterialIds, setSelectedMaterials],
   );
 
+  const uploadDubFile = useCallback(async (file: File) => {
+    const pid = projectIdRef.current;
+    if (!pid) {
+      setDubError(t('harnessEntry.workspacePreparing'));
+      return;
+    }
+    setDubUploading(true);
+    setDubError('');
+    setDubReceipt('');
+    try {
+      const res = await workspaceApi.upload(pid, file);
+      if (!aliveRef.current) return;
+      const info = {
+        assetId: String(res.asset_id || res.sha256 || res.rel_path || ''),
+        relPath: String(res.rel_path || ''),
+        saved: String(res.saved || ''),
+        fileName: file.name,
+      };
+      setUploadedDub(info);
+      setDubReceipt(t('harnessEntry.dubUploaded', { v0: file.name }));
+    } catch (e) {
+      if (!aliveRef.current) return;
+      setDubError(asText((e as { message?: unknown })?.message ?? e));
+    } finally {
+      if (aliveRef.current) setDubUploading(false);
+    }
+  }, [t]);
+
+  // 稳定回调：Slot/PluginLayoutRenderer 依赖回调身份；内联箭头函数会导致重渲染循环
+  const handleDubValues = useCallback((vals: Record<string, unknown>) => {
+    setDubValues(vals);
+    const entry = Object.entries(vals).find(
+      ([, v]) => typeof File !== 'undefined' && v instanceof File,
+    ) as [string, File] | undefined;
+    if (!entry) {
+      if (dubFileRef.current) {
+        dubFileRef.current = null;
+        dubFileKeyRef.current = null;
+        setUploadedDub(null);
+        setDubReceipt('');
+        setDubError('');
+      }
+      return;
+    }
+    const [key, file] = entry;
+    if (dubFileRef.current === file) return;
+    dubFileRef.current = file;
+    dubFileKeyRef.current = key;
+    void uploadDubFile(file);
+  }, [uploadDubFile]);
+
   const handleStart = useCallback(async () => {
     if (!draftProjectId || !workspaceReady) {
       toast(prepareError || t('harnessEntry.workspacePreparing'), 'error');
@@ -269,6 +333,10 @@ export function HarnessEntryPage() {
       const voiceId = typeof dubValues.voice_id === 'string' ? dubValues.voice_id : '';
       st.setVoiceId(voiceId || null);
       if (typeof dubValues.auto_dub === 'boolean') st.setAutoDub(dubValues.auto_dub);
+      if (uploadedDub) {
+        st.setAudioPath(uploadedDub.relPath || uploadedDub.saved);
+        st.setAudioDurationSec(0);
+      }
       await navigate({ to: '/editor/$projectId', params: { projectId: draftProjectId } });
     } catch (e) {
       toast(asText((e as { message?: unknown })?.message ?? e), 'error');
@@ -279,6 +347,7 @@ export function HarnessEntryPage() {
     assets,
     draftProjectId,
     dubValues,
+    uploadedDub,
     intakeText,
     navigate,
     prepareError,
@@ -416,8 +485,20 @@ export function HarnessEntryPage() {
                 name="create.dub"
                 context={{ backendOnline: true }}
                 fallback={<p className="text-caption text-on-surface-variant/70">{t('harnessEntry.ttsFallback')}</p>}
-                onValuesChange={(vals) => setDubValues(vals)}
+                onValuesChange={handleDubValues}
               />
+              {(dubUploading || dubReceipt || dubError) && (
+                <p
+                  data-testid="harness-dub-receipt"
+                  className={`text-caption ${dubError ? 'text-error' : 'text-on-surface-variant'}`}
+                >
+                  {dubUploading
+                    ? t('harnessEntry.dubUploading')
+                    : dubError
+                      ? t('harnessEntry.dubUploadFailed', { v0: dubError })
+                      : dubReceipt}
+                </p>
+              )}
             </div>
           </div>
 

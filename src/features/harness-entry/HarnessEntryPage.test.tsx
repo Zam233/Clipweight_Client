@@ -30,7 +30,27 @@ vi.mock('@/services/api', () => ({
 }));
 
 vi.mock('@/features/plugins/Slot', () => ({
-  Slot: ({ fallback }: { fallback?: React.ReactNode }) => <>{fallback}</>,
+  Slot: ({
+    fallback,
+    onValuesChange,
+  }: { fallback?: React.ReactNode; onValuesChange?: (v: Record<string, unknown>) => void }) => (
+    <>
+      <button
+        type="button"
+        data-testid="mock-dub-pick"
+        onClick={() => onValuesChange?.({
+          voice_id: 'v1',
+          auto_dub: true,
+          audio_file: new File(['voice-bytes'], 'voice.wav', {
+            type: 'audio/wav', lastModified: 2,
+          }),
+        })}
+      >
+        pick
+      </button>
+      {fallback}
+    </>
+  ),
 }));
 
 vi.mock('@/stores/toastStore', () => ({ toast: mocks.toast }));
@@ -100,6 +120,47 @@ describe('HarnessEntryPage', () => {
     expect(screen.getByText('你好')).toBeTruthy();
     expect(screen.getByText('世界')).toBeTruthy();
     expect(screen.getByText('转写段 2')).toBeTruthy();
+  });
+
+  it('host-uploads a plugin File control value and shows receipt, handing audioPath to project store', async () => {
+    mocks.workspaceUpload.mockImplementation(async (_pid: string, file: File) => {
+      if (file.name === 'voice.wav') {
+        return {
+          saved: '/ws/proj/materials/audio/voice.wav',
+          kind: 'audio',
+          rel_path: 'audio/voice.wav',
+          sha256: 'aud1',
+          asset_id: 'aud1',
+          recognition: { status: 'ready' },
+          scan: { scanned: 1, changed: 1, new: 1, deduped: 0, indexed: 1, deferred: 0, failed: 0 },
+        };
+      }
+      return {
+        saved: '/ws/proj/materials/video/talk.mp4',
+        kind: 'video',
+        rel_path: 'video/talk.mp4',
+        sha256: 'sha1',
+        asset_id: 'sha1',
+        recognition: { status: 'ready' },
+        scan: { scanned: 1, changed: 1, new: 1, deduped: 0, indexed: 1, deferred: 0, failed: 0 },
+      };
+    });
+    render(<HarnessEntryPage />);
+    await waitFor(() => expect(mocks.workspaceCreate).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('mock-dub-pick'));
+    await waitFor(() => expect(screen.getByTestId('harness-dub-receipt')).toBeTruthy());
+    await waitFor(() => expect(mocks.workspaceUpload).toHaveBeenCalled());
+    const dubCall = mocks.workspaceUpload.mock.calls.find((c) => (c[1] as File).name === 'voice.wav');
+    expect(dubCall).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('harness-dub-receipt').textContent).toContain('voice.wav'));
+
+    fireEvent.change(screen.getByTestId('harness-intake-text'), { target: { value: '用上传配音' } });
+    fireEvent.click(screen.getByTestId('harness-start'));
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalled());
+    const st = useProjectStore.getState();
+    expect(st.audioPath).toBe('audio/voice.wav');
+    expect(st.voiceId).toBe('v1');
+    expect(st.autoDub).toBe(true);
   });
 
   it('starts creation by handing intake text and source assets to project store', async () => {

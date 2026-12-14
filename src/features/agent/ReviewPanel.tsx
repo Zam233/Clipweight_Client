@@ -14,6 +14,7 @@ import { uid } from '@/lib/utils';
 import { asText, textList } from '@/lib/render';
 import { PlanReviewPanel, type PlanView } from '@/features/plan/PlanReviewPanel';
 import { SubtitleChapterSettingsPanel } from '@/features/subtitles/SubtitleChapterSettingsPanel';
+import { HarnessPlanSummary } from '@/features/harness-entry/HarnessPlanSummary';
 import {
   DEFAULT_CHAPTER_CONFIG,
   DEFAULT_SUBTITLE_CONFIG,
@@ -629,6 +630,11 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
                   </div>
                 );
               })()}
+            </div>
+          )}
+          {isPlanReview && (
+            <div className="mb-4" data-testid="plan-harness-summary-section">
+              <HarnessPlanSummary />
             </div>
           )}
           {isPlanReview && (

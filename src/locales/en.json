@@ -3966,6 +3966,13 @@
     "planConflict": "Version conflict, refresh and retry",
     "planSaved": "Saved (v{{v0}})",
     "planConfirmSent": "Sent to agent",
-    "confirmMessage": "Confirmed speech edit plan v{{v0}}. Please apply it to the timeline using the currently available editing capabilities."
+    "confirmMessage": "Confirmed speech edit plan v{{v0}}. Please apply it to the timeline using the currently available editing capabilities.",
+    "dubUploading": "Uploading audio…",
+    "dubUploaded": "Voice audio uploaded: {{v0}}",
+    "dubUploadFailed": "Voice audio upload failed: {{v0}}",
+    "planSummaryTitle": "Talking-head sources & recognition",
+    "planSummaryEmpty": "No talking-head recognition summary yet",
+    "planSummaryTranscript": "Transcript:",
+    "planSummaryStatus": "Recognition status:"
   }
 }
