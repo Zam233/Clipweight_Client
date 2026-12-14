@@ -152,6 +152,9 @@ export function EditorPage() {
     beatBpm: number | null;
     shotFloorPolicy: string;
     shotCapPolicy: string;
+    /** #13：Harness 入口复合输入原文与原素材引用 */
+    intakeText: string;
+    sourceAssets: Array<Record<string, unknown>>;
   } | null>(null);
 
   // Auto-start the requirements Agent when launched from HomePage (panel-independent).
@@ -197,6 +200,8 @@ export function EditorPage() {
             beatBpm: preResetProject.beatBpm,
             shotFloorPolicy: preResetProject.shotFloorPolicy,
             shotCapPolicy: preResetProject.shotCapPolicy,
+            intakeText: preResetProject.requirementsIntakeText,
+            sourceAssets: preResetProject.requirementsSourceAssets,
           };
         }
         const pendingTopic = pendingReqRef.current.topic;
@@ -267,11 +272,14 @@ export function EditorPage() {
         // 旧实现把这些恢复放在 setLoading(false) 之后的后台续跑里：auto-start 的
         // effect 依赖 [ready, projectId]，ready 一变 true 就用空 topic 跑完并返回，
         // 之后再 setRequirementsTopic 也不会重跑 → 用户看到「创建项目后 Agent 没启动」。
-        if (pendingTopic) {
+        if (pendingTopic || pendingReqRef.current?.intakeText
+            || (pendingReqRef.current?.sourceAssets?.length ?? 0) > 0) {
           const pending = pendingReqRef.current!;
           useProjectStore.getState().setRequirementsTopic(pending.topic);
           useProjectStore.getState().setRequirementsScript(pending.script);
           useProjectStore.getState().setRequirementsAudioDuration(pending.audioDur);
+          useProjectStore.getState().setRequirementsIntakeText(pending.intakeText || '');
+          useProjectStore.getState().setRequirementsSourceAssets(pending.sourceAssets || []);
           useProjectStore.getState().setMaterialSourceIds(pending.materialSourceIds);
           useProjectStore.getState().setScriptText(pending.scriptText);
           useProjectStore.getState().setVideoMode(pending.videoMode);
