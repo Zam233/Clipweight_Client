@@ -1,38 +1,39 @@
 # ClipWright 前端未来演进规划（Future Plan · Frontend）
 
-- **文档日期**：2026-12-03（**最近进度更新：2026-12-10 · R1–R4 全量收口**）
+- **文档日期**：2026-12-03（**最近进度更新：2026-12-14 · 全量对账：字幕生产 S3/S4 收口 → #16 / #8 完成；剩余 10 项待推进；#13 需求补强：纯口播视频自动剪成片（Harness 主导）**；本次对账分支：`feat/zam_full_harness_capability`）
 - **所属分支**：`doc/zam_future_plan`（进度跟踪分支：`ref/zam_harness_engine_refined`，前序分支 `ref/zam_mature_agent_workflow_refined` 见前端 PR [#30](https://github.com/Zam233/Clipweight_Client/pull/30) / 后端 PR [#35](https://github.com/Zam233/Clipwright_Enigine/pull/35)）
 - **配套后端规划**：[Clipwright_Enigine · 后端未来演进规划（2026-12-03）](https://github.com/Zam233/Clipwright_Enigine/blob/doc/zam_future_plan/docs/future-plan-backend-2026-12-03.md)（合入后长期链接：[`main`](https://github.com/Zam233/Clipwright_Enigine/blob/main/docs/future-plan-backend-2026-12-03.md)）
 - **规划目标**：承接首页/编辑器/Provider/插件/SSE 重构完成后的新基线，将 11 项未来计划拆解为前端侧的 **UX 交互设计、组件与 Store 架构、插件插槽体系（SlotRegistry v2）与后端契约对接清单**，按优先级分阶段落地。
 
 ---
 
-## 一、全局优先级与当前进度总览（2026-12-10 扩容更新）
+## 一、全局优先级与当前进度总览（2026-12-14 对账更新）
 
 > 与后端规划保持同一优先级口径。状态说明：`✅ 已完成` / `🟡 部分落地` / `❌ 未开始`。
-> 截至 2026-12-10（M1–M4 + R1–R4 收口轮），**8 项存量规划（#10 / #7 / #3 / #5 / #2 / #1 / #6 及后端 #12）已全部收口完成**；同日结合下一代产品演进方向，深化 `#11` / `#4` 并新增 **`#13`–`#20`** 共 8 项新规划。当前全部 **12 项待推进事项**统一单列于文末 **§六**。
+> 截至 2026-12-14 对账（代码核验，非仅凭历史勾选）：**已收口完成 10 项**（此前 R1–R4 的 #10 / #7 / #3 / #5 / #2 / #1 / #6、后端 #12 前端适配，加上字幕生产 S3/S4 的 **#16 / #8**）；当前 **10 项待推进**（6 项未开始 + 4 项部分落地），统一单列于文末 **§六**。
+> 对账依据：前端 `feat/zam_full_harness_capability` 分支 `b01888c`（含字幕生产 S3/S4）与后端 `feat/zam_subtitle_production` 分支 `f13bc25` 的实际代码；`npx vitest run src/features/subtitles`（29 passed）与 `python -m pytest tests/test_subtitle_production_s1_s2.py -q`（8 passed）通过。
 
 | 优先级 | 编号 | 计划项 | 当前状态 | 前端职责定位 | 已落地摘要 / 演进方向 | 建议里程碑 |
 |---|---|---|---|---|---|---|
 | **P0** | **#10** | 规划书细化（动画风格、配色、偏好字体、报价） | ✅ 已完成 | **前后端协同** | `ReviewPanel` 视觉总纲、WCAG 对比度实时校验、标题/字幕字体实时回退检测、`PlanReviewPanel` 单场 `style_override` 徽标与编辑器、`PATCH /plan` 保存与执行前报价条 | Phase 1 |
-| **P0** | **#11** | 视频类型六元组合化（工具 + Skill + 素材库 + 视频/动画风格 + 提示词，彻底铲除量化参数） | ❌ 未开始 | **前后端协同** | 彻底移除数值量化表单，重构为六元组合编辑器（依赖后端 Type Bundle v2 API） | Phase 1 |
-| **P0** | **#13** | 真正 Harness 化创作入口（素材自动识别 + 主输入框复合内容 + 下置素材库/TTS插件/类型） | ❌ 未开始 | **前后端协同** | 上传图/视/音/口播自动识别回显；主输入框承接画面规划与口播稿；素材库、TTS 配音（前端提供接口、插件贡献 UI）、视频类型统一下置于主输入框下方 | Phase 1 |
+| **P0** | **#11** | 视频类型六元组合化（工具 + Skill + 素材库 + 视频/动画风格 + 提示词，彻底铲除量化参数） | ❌ 未开始 | **前后端协同** | 彻底移除数值量化表单，重构为六元组合编辑器（依赖后端 Type Bundle v2 API）。对账：`TypeDetailPage` 仍为 `shot_params` 数值表单，后端 `category_spec.py` 仍为 `ParamRule`/`PromptBundle` 旧结构 | Phase 1 |
+| **P0** | **#13** | 真正 Harness 化创作入口（素材自动识别 + 主输入框复合内容 + 下置素材库/TTS插件/类型 + 纯口播视频自动剪成片） | ❌ 未开始 | **前后端协同** | 上传图/视/音/口播/口播原片自动识别回显；主输入框承接画面规划与口播稿；素材库、TTS 配音（前端提供接口、插件贡献 UI）、视频类型统一下置于主输入框下方；**新增**：纯口播原视频经 Harness Agent 主导剪辑决策（静音/口误/重说/停顿剔除与跳剪、原声保留、字幕时间重映射）自动剪成成片（禁止硬编码/固定链路，判断交模型、执行交插件能力、编排由主 Agent 自主决策）。对账：尚未实现（`CreatePage` 仍为分步向导，上传仅接收音频用于配音） | Phase 1 |
 | **P0** | **#14** | Persona 六元组合化（彻底铲除量化参数）+ ChatForge 重构 | ❌ 未开始 | **前后端协同** | Persona 同源六元组合；ChatForge 支持对话 + 文档输入，由 LLM 自动生成/选择 Skill 并联动多选素材库/视频风格/动画风格/提示词 | Phase 1 |
 | **P0** | **#15** | 新版《创作规划书》重构 + HTML 框架 / 可切换 CSS 视觉风格预览 | ❌ 未开始 | **前后端协同** | 左侧大纲（概览+分幕跳转）、基础要求、HTML 固定骨架 + 切换 CSS 实时预览视觉风格（含 16:9/9:16 与「+创建我的风格」）、可编辑分镜表（拆镜/并镜/换 MG/选材） | Phase 1 |
 | **P0** | **#17** | 需求 Agent × 多结构 Agent 并行分幕规划并合入分镜表 | ❌ 未开始 | 前端协同 | 展示多结构 Agent 按幕并行规划分镜进度，合入后实时点亮新版规划书分幕大纲与分镜表 | Phase 1 |
 | **P0** | **#7** | Subagent 工具补齐与主 Agent ↔ Subagent 关系补齐 | ✅ 已完成 | 前端配合 | `TaskRuns` 血缘树（`parent_run_id`/`scene_id`）与配额/缺键明细、`CopilotSubagentTab` 谱系/配额/无截断全文与复活追问、`taskStore` 子会话索引 | Phase 1 |
 | **P0** | **#3** | Harness 工作流调整与优化 | ✅ 已完成 | 前端配合 | `TaskFinishSummary` 按幕状态展示已完成/待续跑并一键触发续跑（`CopilotTaskRunTab` → `AgentPanel` 闭环）、批注回执 SSE、`BudgetBar` 预算条 | Phase 1 |
-| **P1** | **#16** | 规划书内嵌字幕与章节可视化设置 | ❌ 未开始 | **前后端协同** | 左侧实时效果预览（叠加当前 CSS 风格），右侧字幕总开关/字体字重字号/字色描边/位置偏移/双语/关键词与逐字高亮 + 章节标签/章节卡开关 | Phase 2 |
-| **P1** | **#19** | 主页面与副驾驶就近动态切换 Provider / 模型 / Reasoning Effort | ❌ 未开始 | **前端主导** | 从设置页前移到主输入框下方与 Copilot 对话框附近，按 Provider 分组动态切模型与推理强度，会话内即时生效 | Phase 2 |
-| **P1** | **#20** | 编辑器状态栏实时运行遥测（Steps / Tokens / 平均 Token 速度） | ❌ 未开始 | **前端主导** | 编辑器底部 `StatusBar` 实时展示当前任务步数（steps）、累计 token 与平均速度（tok/s），严守 60 tok/s 零额外重绘红线 | Phase 2 |
-| **P1** | **#18** | Material / 需求 Agent 联网与 Headless Chrome 浏览器截图插件 | ❌ 未开始 | 前端配合 | 素材来源卡片支持展示网页/截图溯源（URL/截图时间），Copilot 轨迹展示结构化浏览器操作与截屏缩略图 | Phase 2 |
-| **P1** | **#8** | 编辑器字幕批量编辑样式、文字 | ❌ 未开始 | **前端主导** | 尚未开发（高频剪辑生产力，支持批量样式、查找替换、虚拟表格校对与单步撤销） | Phase 2 |
+| **P1** | **#16** | 规划书内嵌字幕与章节可视化设置 | ✅ 已完成 | **前后端协同** | `SubtitleChapterSettingsPanel`（规划书/编辑器共用）已接入 `ReviewPanel` 与编辑器「字幕」Tab：左侧实时预览（字幕/双语/关键词/逐字/章节，支持放大）、右侧完整字幕+章节控件与 WCAG/字体回退提示；后端 `SubtitleProductionConfig`/`ChapterProductionConfig` + 惰性生成永久留存 + ASS 渲染。对账：S3/S4 已落地（预览暂叠加 `visual_direction` 背景色，完整 CSS 主题待 #15） | Phase 2 |
+| **P1** | **#19** | 主页面与副驾驶就近动态切换 Provider / 模型 / Reasoning Effort | 🟡 部分落地 | **前端主导** | 对账：副驾驶 `ComposerBar` 已有 Reasoning Effort 下拉（`reasoningEffort` → proceed `reasoning_effort`）；**尚无** Provider/模型就近切换，主创作入口无选择器，后端无会话级 provider/model 覆写接口 | Phase 2 |
+| **P1** | **#20** | 编辑器状态栏实时运行遥测（Steps / Tokens / 平均 Token 速度） | ❌ 未开始 | **前端主导** | 编辑器底部 `StatusBar` 实时展示当前任务步数（steps）、累计 token 与平均速度（tok/s），严守 60 tok/s 零额外重绘红线。对账：`StatusBar` 仅有运行态/流健康/时间码，无 steps/tokens/tok/s；后端无 `tokens_per_sec` 遥测事件 | Phase 2 |
+| **P1** | **#18** | Material / 需求 Agent 联网与 Headless Chrome 浏览器截图插件 | 🟡 部分落地 | 前端配合 | 素材来源卡片支持展示网页/截图溯源（URL/截图时间），Copilot 轨迹展示结构化浏览器操作与截屏缩略图。对账：后端已有 `web_search`/`web_fetch` 内置工具（`structure` 角色可选 web_search，`research` 角色可选 web_search+web_fetch；`material` 尚未开放，`requirements` 未接）；`plugins/headless_chrome` 仅服务动画渲染，**无** `browser_snapshot/act/screenshot` 插件与前端溯源/截屏预览 | Phase 2 |
+| **P1** | **#8** | 编辑器字幕批量编辑样式、文字 | ✅ 已完成 | **前端主导** | `SubtitleStudioPanel`（虚拟滚动表格 + 导入导出 + 校对 Diff + 查找替换 + 合并/偏移 + 重切/重新对齐）、`BatchEditSection` 字幕批量样式（Mixed/整轨应用/跟随全局/剪贴板）、`batchOps` 纯函数与单次撤销；后端 `/subtitles/batch` 等接口已落地（S1–S4 测试通过） | Phase 2 |
 | **P1** | **#5** | 前端 Agent Copilot 效果与功能优化 | ✅ 已完成 | **前端主导** | 预览框选批注、`SceneTeamBoard`、`ComposerBar` `@scene/@clip/@track` 延迟补全与快捷起手式、工具折叠、多图上传、`DeliverySummaryCard`、窄栏防折行/审批跳链/亮色对比度精修 | Phase 2 |
 | **P1** | **#2** | 需求 Agent 细化 & 场景级 Subagent 团队 | ✅ 已完成 | 前端协同 | `SceneTeamBoard`、时间轴 18px 幕色带、`TimelineDiffView` 按幕分组、单幕重跑 API、配合后端需求前置探测与跨幕素材去重 | Phase 2 |
-| **P1** | **#1** | 字幕功能可插拔化 | ✅ 已完成 | **前后端协同** | `useSubtitleCapabilities` 能力驱动门禁、`FileMediaMenu`/`TextStyleSection`/`SubtitleToolsPage` 动态入口 + `503 capability_missing` 引导 + 插槽接入、`DubStep` 退役硬编码过渡兜底（不变量 #25） | Phase 2 |
+| **P1** | **#1** | 字幕功能可插拔化 | ✅ 已完成 | **前后端协同** | `useSubtitleCapabilities` 能力驱动门禁、`FileMediaMenu`/`TextStyleSection` 动态入口 + `503 capability_missing` 引导 + 插槽接入、`DubStep` 退役硬编码过渡兜底（不变量 #25）；原独立 `SubtitleToolsPage` 已在 S4 退场，入口收口到编辑器字幕工作台 | Phase 2 |
 | **P1** | **#6** | 各个 Agent 提示词体系优化 | ✅ 已完成 | 前端轻配合 | `PluginsPanel` 接入 `/api/plugin/prompt-symbols` 5 层覆盖来源链双语徽章与只读预览；`ProvidersPage` 同步补齐 #12 动画双角色选模 | Phase 2 |
-| **P2** | **#9** | 前端各个位置都允许插件注入（全域插槽化） | ❌ 仅增 1 槽（15→16） | **前端主导** | 已新增 `preview.toolbar` 插槽，其余 20+ 全域插槽与高亮调试未开始 | Phase 3 |
-| **P2** | **#4** | 动画效果专项升级（动效、布局与 CSS 风格统合） | 🟡 产物溯源已落地，渲染未升 | 前端协同 | 未来独立分支专项优化 LLM 动画动效/布局/效果，升级 `mgRenderer` 保真预览、物理曲线与 CSS 视觉主题联动 | Phase 3 |
+| **P2** | **#9** | 前端各个位置都允许插件注入（全域插槽化） | 🟡 仅增 2 槽（15→17） | **前端主导** | 对账：已新增 `preview.toolbar` 与 `subtitle.toolbar`（`SLOT_NAMES` 现 17 个），其余 20+ 全域插槽与开发者模式「高亮所有插件注入点」仍未开始 | Phase 3 |
+| **P2** | **#4** | 动画效果专项升级（动效、布局与 CSS 风格统合） | 🟡 部分落地 | 前端协同 | 对账：`MotionSpecSection` 已支持 spring/cubic-bezier/steps 参数表单与贝塞尔预设，`mgRenderer` 已映射 linear/ease/back-out/elastic/bounce 曲线；但无 spring/stagger 物理预览、无 CSS 视觉主题联动（依赖 #15）、`mgFidelity` 无「一键后端高清预览渲染」 | Phase 3 |
 
 ---
 
@@ -155,7 +156,7 @@
 ### P2-1（#9）前端各个位置都允许插件注入（SlotRegistry v2 全域插槽化）
 
 #### 现状盘点
-- 当前 [slots.ts](../src/features/plugins/slots.ts) 冻结了 **15 个插槽**：`nav.primary`、`nav.settings`、`page`、`editor.left-panel`、`editor.right-panel`、`editor.bottom-panel`、`editor.toolbar`、`timeline.tool`、`timeline.context-menu`、`props.section`、`export.preset`、`settings.section`、`create.dub`、`app.overlay`、`shortcut`。
+- 当前 [slots.ts](../src/features/plugins/slots.ts) 冻结了 **17 个插槽**：`nav.primary`、`nav.settings`、`page`、`editor.left-panel`、`editor.right-panel`、`editor.bottom-panel`、`editor.toolbar`、`timeline.tool`、`timeline.context-menu`、`props.section`、`export.preset`、`settings.section`、`create.dub`、`preview.toolbar`、`subtitle.toolbar`、`app.overlay`、`shortcut`（2026-12-14 对账更新：已新增 `preview.toolbar` 与 `subtitle.toolbar`）。
 - 仍有多个高频页面与局部交互区尚未开放插件注入。
 
 #### SlotRegistry v2 扩容清单（走正式契约评审）
@@ -206,17 +207,24 @@
 
 ---
 
-## 六、未完成事项清单（单列汇总 · 2026-12-10 扩容更新）
+## 六、未完成事项清单（单列汇总 · 2026-12-14 对账更新）
 
-> 截至 2026-12-10，此前主干已落地的全部收口项（**#10 / #7 / #3 / #5 / #2 / #1 / #6** 及后端 **#12** 双角色选模前端适配）已在分支 `ref/zam_harness_engine_refined` 全部完成并验收通过。
-> 以下列出当前**全部 12 项待推进的前端事项**（含 2026-12-10 新增的 `#13`–`#20` 与深化升级的 `#11` / `#4`），按优先级分块排期。
+> 截至 2026-12-14，已完成 10 项（此前 R1–R4 的 **#10 / #7 / #3 / #5 / #2 / #1 / #6** 及后端 **#12** 双角色选模前端适配，加上字幕生产 S3/S4 的 **#16 / #8**）。
+> 以下列出当前**全部 10 项待推进的前端事项**（6 项未开始 + 4 项部分落地），按优先级分块排期。
 
 ### A. P0 · 核心架构与创作体验重构（5 项）
 
-1. **【P0 · #13 新增】真正的 Harness 化创作入口重构**
-   - **多模态素材自动识别回显**：用户上传图片、视频、音乐、口播音频后，前端自动调用识别结果并以结构化标签/摘要回显（画面描述、分辨率、时长、BPM/情绪、口播转写片段），无需人工二次填表；
-   - **主输入框复合内容承接**：主输入框直接支持混合输入画面规划、口播稿、选材约束与指令，由后端自动解构；
-   - **核心配置收敛至主输入框正下方**：将 **素材库（多选）**、**TTS 配音（前端提供受控 Slot/协议接口，由配音插件贡献前端 UI 能力，宿主不写死厂商）**、**视频类型** 统一紧凑排布于主输入框下方，取代冗长的多步表单。
+1. **【P0 · #13】真正的 Harness 化创作入口重构（❌ 未开始）**（PRD：[harness-creation-entry-prd-2026-12-14.md](./harness-creation-entry-prd-2026-12-14.md)；Coding Plan：[harness-creation-entry-coding-plan-2026-12-14.md](./harness-creation-entry-coding-plan-2026-12-14.md)）
+   - **多模态素材自动识别回显**：用户上传图片、视频、音乐、口播音频、**纯口播原片视频**后，前端自动调用识别结果并以结构化标签/摘要回显（画面描述、分辨率、时长、BPM/情绪、口播转写片段），无需人工二次填表；
+   - **主输入框复合内容承接**：主输入框直接支持混合输入画面规划、口播稿、选材约束、禁区规则与制作指令，由后端自动解构；
+   - **核心配置收敛至主输入框正下方**：将 **素材库（多选）**、**TTS 配音（前端提供受控 Slot/协议接口，由配音插件贡献前端 UI 能力，宿主不写死厂商）**、**视频类型** 统一紧凑排布于主输入框下方，取代冗长的多步表单；
+   - **纯口播视频自动剪成片（Harness 主导，禁止硬编码 / 纯链路实现）**：
+     - **输入与识别**：上传单段带口播语音的原视频即可作为创作入口（无需另交文稿、无需 TTS 配音）；经由插件语义能力提供视频音轨抽取、ASR 转写与词级时间戳、静音/停顿检测、镜头/场景切点检测等识别结果，并以转写稿、口播结构与素材信息结构化回显（识别能力可替换/接管，遵守不变量 #11/#12/#19）；
+     - **Agent 主导剪辑决策（Harness 负责判断）**：主 Agent 在 agent 循环中结合识别结果、用户指令与创作规划，经模型判断生成 **口播剪辑决策（EDL）**：逐句/逐段保留或删除（静音、停顿、口误、重说、口水词、重复句、跑题），并决定保留段落的顺序/拆分/合并与可选叠加（B-roll、字幕、花字、章节）；**判断必须交给模型**，不得在入口/管线中写死固定规则（如固定静音阈值）作为主路径；离线启发式只能作为插件内明确的降级回退并标注来源；
+     - **能力执行落时间线**：主 Agent 通过语义能力调用（工具名由 `capabilities.py` 在调用时刻解析、插件声明 `supported_agents` 与 `capability`，不写死工具名或具体能力名）把 EDL 落到 `Timeline`：按保留片段对原视频视频轨与原声音频轨同步源内裁切、删除段形成跳剪、剪切点对齐语句边界、字幕按保留语音时间重映射对齐、音画保持同步；支持修改 EDL 后重放/重算；
+     - **Harness 编排自主决策，禁止硬编码编排**：主 Agent 在 agent 循环中**根据用户需求、任务上下文/黑板与当前可用能力**自主决定下一步——是否派生子 Agent、派发哪些/多少个、调用哪些工具与能力、并发/串行/重试/收口顺序全部由主 Agent 运行时判断；子 Agent 职责与可用能力按运行时能力矩阵（`subagent_policy` + 插件 `supported_agents`）动态解析；**禁止在代码或提示词里写死阶段顺序（如 structure → edit → quality）、固定子 Agent 名单或固定调用序列**；不得新增写死的「口播自动剪辑」固定串行管线；插件增删/能力变化时编排随之自适应；
+     - **缺失与降级**：识别或剪辑能力缺失/插件禁用时如实报告并给出启用引导（接口 503 `capability_missing`，Agent 侧跳过、改用其他可用能力或如实降级并留日志），不崩盘、不伪造结果；
+     - **端到端验收**：单段口播原视频（无外部文稿、不依赖 TTS）→ 上传自动识别回显 → 主 Agent 经 harness 生成并执行（或确认后执行）口播粗剪 → 原声口播成片时间线 → 预览/渲染成片；要求成片语音连贯、删除段（静音/口误/重说）不残留、口型/音频/字幕严格同步、时间线可撤销可再编辑；并通过「替换/禁用某能力后 Agent 按能力矩阵真实降级或改用其他能力」「主 Agent 的派发对象/能力选择来自运行时决策（可从任务轨迹与子 run 血缘核验）、插件能力变化时编排自适应」的用例证明不是硬编码编排与流水线。
 2. **【P0 · #11 深化】视频类型彻底六元组合化 UI 改版（零量化参数）**
    - `TypesPage` / `TypeDetailPage` / `TypeSpecEditor` **彻底铲除**既有数值量化参数表单，重构为 **「工具 + Skill + 素材库 + 视频风格（CSS）+ 动画风格 + 提示词」** 六元组合编辑器；
    - 主创作入口选型时清晰呈现该类型绑定的六元组合摘要。
@@ -234,34 +242,30 @@
    - 确认创意简报后，Copilot 面板实时展示需求 Agent 派出的多个 `structure_agent` 按幕并行规划分镜的进度（每幕规划状态与产出镜数）；
    - 各幕分镜合入完成后自动点亮新版《创作规划书》的左侧分幕大纲与分镜表，支持逐幕审阅与局部修改。
 
-### B. P1 · 规划书字幕、动态选模、遥测与剪辑生产力（5 项）
+### B. P1 · 规划书字幕、动态选模、遥测与剪辑生产力（3 项）
 
-6. **【P1 · #16 新增】规划书内嵌「字幕与章节设置」可视化页**
-   - 左右分栏：左侧为**实时效果预览画布**（叠加当前选中的 CSS 视觉风格 + 字幕与章节实时生效，支持点击放大）；
-   - 右侧「字幕设置」提供：总开关（关闭/开启字幕）、字体/字重/字号滑块与每行字数、字色/描边色预设色块与自定义色值、位置（贴底/偏高/最高 + Y 偏移滑块）、双语语种切换（关/英/日/韩/西）、**关键词高亮**（开关/高亮色/放大）、**逐字高亮**（开关/高亮色）；
-   - 右侧下方「章节设置」提供：`章节标签` 与 `章节卡` 独立开关并实时反映在左侧预览中。
-7. **【P1 · #19 新增】主页面与副驾驶就近动态切换 Provider / 模型 / Reasoning Effort**
+6. **【P1 · #19】主页面与副驾驶就近动态切换 Provider / 模型 / Reasoning Effort（🟡 部分落地）**
    - 不再强依赖进入「设置中心」修改当前模型与推理强度，在**主创作输入框附近**与**编辑器 AI 副驾驶输入框附近**提供轻量就近选择器；
    - 支持按 **Provider 分组**展示可用模型列表，并按所选模型动态呈现 `reasoning_effort` 档位切换，会话/任务级即时生效。
-8. **【P1 · #20 新增】编辑器底部状态栏实时运行遥测（Steps / Tokens / 平均 Token 速度）**
+   - 对账现状：`ComposerBar` 已有 Reasoning Effort 下拉并随 proceed 传 `reasoning_effort`；Provider/模型选择器、主创作入口选择器、后端会话级 provider/model 覆写接口均未实现。
+7. **【P1 · #20】编辑器底部状态栏实时运行遥测（Steps / Tokens / 平均 Token 速度）（❌ 未开始）**
    - 在 `EditorLayout` 底部 `StatusBar` 常驻展示当前 Agent 任务的实时运行指标：**已执行步数（`steps`）**、**累计 Token 数**、**平均 Token 速度（`tok/s`）**；
    - 采用独立轻订阅 + rAF/节流刷新，严格守住 `useEditorAiBadge.perf.test.tsx` 的 60 tok/s 零额外重绘红线。
-9. **【P1 · #18 新增】Material / 需求 Agent 联网与 Headless Chrome 截图素材前端配合**
+   - 对账现状：`StatusBar` 仅有运行态/流健康/时间码；后端无 `tokens_per_sec` 遥测事件。
+8. **【P1 · #18】Material / 需求 Agent 联网与 Headless Chrome 截图素材前端配合（🟡 部分落地）**
    - 素材面板与分镜表素材需求卡片支持展示来自网页抓取/Headless Chrome 截屏的溯源标签（来源 URL、截图时间、缩略图预览）；
    - Copilot 轨迹工具行对 `browser_snapshot` / `browser_act` / `browser_screenshot` 等浏览器工具调用提供清晰折叠摘要与截屏预览。
-10. **【P1 · #8】编辑器字幕批量编辑样式与文字（前端主导，可独立先行）**
-    - `BatchEditSection` 支持多选 `caption/text` 批量修改字体/字号/配色/描边/阴影/位置（含 `Mixed` 占位、「应用到整条字幕轨」、「同步规划书偏好样式」、单次入撤销栈 `Ctrl+Z` 回滚）；
-    - `clipAttributeClipboard` 补齐字幕样式复制与批量粘贴；
-    - 新建虚拟滚动表格工作台 `SubtitleBatchPanel`：行内连续校对、普通/正则查找替换预览、合并短句/智能拆行/清标点/整体时间偏移、常用样式预设模板，并在该工作台工具栏同步挂接字幕插件插槽。
+   - 对账现状：`web_search`/`web_fetch` 内置工具已存在；`subagent_policy` 中 `structure` 角色可选 `web_search`、`research` 角色可选 `web_search + web_fetch`，`material` 角色未开放、`requirements_agent` 未接入；`plugins/headless_chrome` 仅用于动画渲染，尚无浏览器操控/截图插件与前端溯源展示。
 
 ### C. P2 · 全域插槽化与动画效果专项升级（2 项）
 
-11. **【P2 · #9】前端全域插件注入（SlotRegistry v2）**
-    - 当前仅扩容 1 个 `preview.toolbar`（15 → 16）；其余 20+ 高频位置待走契约评审并接入（首页卡片、创作向导主输入框下置插件槽、项目列表、监视器只读叠层、时间轴轨道头/片段角标/标尺菜单、Copilot 顶栏/输入栏/消息操作/扩展标签、字幕批量工作台、导出页、全局状态栏与命令面板）；
+9. **【P2 · #9】前端全域插件注入（SlotRegistry v2）（🟡 仅增 2 槽）**
+    - 当前已扩容 `preview.toolbar` 与 `subtitle.toolbar`（15 → 17）；其余 20+ 高频位置待走契约评审并接入（首页卡片、创作向导主输入框下置插件槽、项目列表、监视器只读叠层、时间轴轨道头/片段角标/标尺菜单、Copilot 顶栏/输入栏/消息操作/扩展标签、字幕批量工作台、导出页、全局状态栏与命令面板）；
     - 补齐宿主受控写动作回调与开发者模式「高亮所有插件注入点」调试开关。
-12. **【P2 · #4 深化】LLM 动画动效、布局与高保真预览专项优化（独立未来分支）**
+10. **【P2 · #4 深化】LLM 动画动效、布局与高保真预览专项优化（独立未来分支）（🟡 部分落地）**
     - 配合后端动画专项优化分支，升级 `mgRenderer.ts` / `motionSpecOverlay` 支持物理缓动曲线（spring / overshoot / stagger）、逐词动态文字、动态数据图表安全近似预览，并与 `#15` 的 **CSS 视觉主题** 保持视觉风格一致；
     - `mgFidelity` 差异弹窗提供「一键触发后端单场高清预览渲染」入口；`MgSpecSection` / `MotionSpecSection` 支持一键跟随规划书 CSS 主题令牌、动效强度滑块与缓动曲线图示预览。
+    - 对账现状：`MotionSpecSection` 已支持 spring/cubic-bezier/steps 参数表单与贝塞尔预设，`mgRenderer` 已映射 linear/ease/back-out/elastic/bounce 曲线；但无 spring/stagger 物理预览、无 CSS 视觉主题联动（依赖 #15）、`mgFidelity` 无「一键后端高清预览渲染」。
 
 ### 归档：R1–R4 已收口完成项（2026-12-10）
 
@@ -270,3 +274,9 @@
 - ✅ **#5 & #2**：`ComposerBar` `@scene/@clip/@track` 延迟补全 + 快捷起手式（含非流式回退路径 `context_refs` 透传）、亮色主题对比度（含 `tailwind-merge` 自定义字号 token 修复 `c28ab37`）、`CopilotTaskRunTab` 窄栏防折行与审批跳链。
 - ✅ **#1**：`useSubtitleCapabilities` 能力探测门禁、`FileMediaMenu`/`TextStyleSection`/`SubtitleToolsPage` 动态门禁 + `503 capability_missing` 引导 + 插件插槽、`DubStep` 退役过渡期硬编码表单（不变量 #25）。
 - ✅ **#6 & #12（前端适配）**：`PluginsPanel` 5 层提示词来源链双语徽章与只读预览；`ProvidersPage` 补齐 `animation_planner` / `animation_codegen` 双角色选模。
+
+### 归档：字幕生产 S3/S4 已收口完成项（2026-12-14 对账）
+
+- ✅ **#16**：字幕生产 PRD（`docs/subtitle-production-prd-2026-12-10.md`）S3/S4 已落地——`SubtitleChapterSettingsPanel`（规划书 `ReviewPanel` + 编辑器「字幕」Tab 共用，含预览点击放大）、`subtitleOverlayRenderer` 画布字幕/双语/关键词/逐字/章节预览、后端 `SubtitleProductionConfig`/`ChapterProductionConfig` 与 `services/subtitle_production.py` 惰性生成永久留存状态机、`render.py`/`subtitle_builtin` ASS 烧录。2026-12-14 复跑：前端 `src/features/subtitles` 29 passed；后端 `tests/test_subtitle_production_s1_s2.py` 8 passed。
+- ✅ **#8**：`SubtitleStudioPanel`（虚拟滚动表格 + 导入导出 + 校对 Diff + 普通/正则查找替换 + 合并/时间偏移 + 重切/重新对齐 + 字幕插件插槽）、`BatchEditSection` 字幕批量样式（Mixed/整轨应用/跟随全局/剪贴板）、`batchOps.ts` 纯函数与单步撤销；后端 `/api/project/{id}/subtitles/batch` 等 10 条接口（S1/S2）。
+- 备注：后端未来规划文档 `J:\Clipwright\docs\future-plan-backend-2026-12-03.md` 位于后端仓库（当前分支 `feat/zam_subtitle_production`），本次未同步更新，其中 #16/#8 仍显示旧状态。
