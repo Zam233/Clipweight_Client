@@ -27,6 +27,7 @@ import type { TaskEvent } from '@/types/task';
 import { supervisorApi } from '@/services/api';
 import { ThinkingDisclosure } from './ThinkingDisclosure';
 import { RunningSubagents } from './RunningSubagents';
+import { SpeechEditPlanPanel } from '@/features/harness-entry/SpeechEditPlanPanel';
 import { SceneTeamBoard } from './SceneTeamBoard';
 import { LiveStreamBanner } from './LiveStreamBanner';
 import { CopilotSimpleRunView } from './CopilotSimpleRunView';
@@ -994,6 +995,9 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
           />
         );
       })()}
+
+      {/* #13：口播剪辑决策审阅/编辑（确认消息交回主 Agent 自主应用，不绕过 Harness） */}
+      <SpeechEditPlanPanel taskId={effectiveTaskId} />
 
       {/* 只有拿到**完整** task（含 usage/limits）才渲染用量；只有 id 的半成品对象
           会让这里读 undefined 崩掉——宁可少一块，也不要把面板打崩 */}

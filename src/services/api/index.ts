@@ -44,6 +44,8 @@ export type {
   BackendConfigField, BackendConfigGroup, BackendConfigResponse, SettingsUpdateResult,
 } from './backendConfig';
 export { workspaceApi } from './workspace';
+export { speechEditApi } from './speechEdit';
+export type { SpeechEditPlanItemPatch } from './speechEdit';
 export type {
   ScanReport, WorkspaceDoc, WorkspaceEvent, WorkspaceEventsBatch, WorkspaceMaterial,
   WorkspaceReport, WorkspaceReportBody, WorkspaceStatus,

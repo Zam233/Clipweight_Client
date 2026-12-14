@@ -3947,6 +3947,23 @@
     "sceneCutCount": "Scene cuts: {{v0}}",
     "segmentCount": "Transcript segments: {{v0}}",
     "expandTranscript": "Show transcript",
-    "collapseTranscript": "Hide transcript"
+    "collapseTranscript": "Hide transcript",
+    "planTitle": "Talking-head cut plan",
+    "planVersion": "v{{v0}}",
+    "planEstimated": "Est. {{v0}}",
+    "planFallback": "heuristic fallback",
+    "planKeep": "Keep",
+    "planCut": "Cut",
+    "planSave": "Save changes",
+    "planSaving": "Saving…",
+    "planConfirm": "Confirm & apply",
+    "planConfirming": "Applying…",
+    "planRefresh": "Refresh",
+    "planLoadFailed": "Failed to load cut plan: {{v0}}",
+    "planSaveFailed": "Save failed: {{v0}}",
+    "planConflict": "Version conflict, refresh and retry",
+    "planSaved": "Saved (v{{v0}})",
+    "planConfirmSent": "Sent to agent",
+    "confirmMessage": "Confirmed speech edit plan v{{v0}}. Please apply it to the timeline using the currently available editing capabilities."
   }
 }

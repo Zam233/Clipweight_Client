@@ -3947,6 +3947,23 @@
     "sceneCutCount": "镜头切点 {{v0}}",
     "segmentCount": "转写段 {{v0}}",
     "expandTranscript": "展开转写稿",
-    "collapseTranscript": "收起转写稿"
+    "collapseTranscript": "收起转写稿",
+    "planTitle": "口播剪辑计划",
+    "planVersion": "版本 {{v0}}",
+    "planEstimated": "预计时长 {{v0}}",
+    "planFallback": "启发式回退",
+    "planKeep": "保留",
+    "planCut": "删除",
+    "planSave": "保存修改",
+    "planSaving": "保存中…",
+    "planConfirm": "确认并应用",
+    "planConfirming": "应用中…",
+    "planRefresh": "刷新",
+    "planLoadFailed": "读取口播剪辑计划失败：{{v0}}",
+    "planSaveFailed": "保存失败：{{v0}}",
+    "planConflict": "版本冲突，请刷新后重试",
+    "planSaved": "已保存（v{{v0}}）",
+    "planConfirmSent": "已发送给 Agent",
+    "confirmMessage": "已确认口播剪辑计划 v{{v0}}，请使用当前可用的剪辑能力把它应用到时间线。"
   }
 }
