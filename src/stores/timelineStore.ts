@@ -1,7 +1,22 @@
 import { create } from 'zustand';
 import { t as i18nT } from '@/i18n';
-import type { Timeline, Track, Clip, ClipKind, TimelineMarker } from '@/types/timeline';
-import { createEmptyTimeline, createDefaultClip, computeTotalDuration } from '@/types/timeline';
+import type {
+  ChapterProductionConfig,
+  Clip,
+  ClipKind,
+  SubtitleFeatureState,
+  SubtitleProductionConfig,
+  Timeline,
+  TimelineMarker,
+  Track,
+} from '@/types/timeline';
+import {
+  createDefaultClip,
+  createEmptyTimeline,
+  computeTotalDuration,
+  DEFAULT_CHAPTER_CONFIG,
+  DEFAULT_SUBTITLE_CONFIG,
+} from '@/types/timeline';
 import { uid } from '@/lib/utils';
 import { useSelectionStore } from './selectionStore';
 import { usePreviewStore } from './previewStore';
@@ -25,6 +40,16 @@ interface TimelineState {
   updateTimelineMeta: (meta: Partial<Pick<Timeline, 'width' | 'height' | 'fps' | 'duration_sec'>>) => void;
   /** M8: 批量设置时间轴标记（引擎变更回调写回 store，随项目保存持久化） */
   setTimelineMarkers: (markers: TimelineMarker[]) => void;
+  /** 全局字幕配置增量更新 */
+  setSubtitleConfig: (patch: Partial<SubtitleProductionConfig>) => void;
+  /** 全局章节配置增量更新 */
+  setChapterConfig: (patch: Partial<ChapterProductionConfig>) => void;
+  /** 更新字幕/章节惰性生成状态账本 */
+  setSubtitleFeatureState: (featureState: SubtitleFeatureState) => void;
+  /** 整轨替换字幕片段（用于导入/重切/重新对齐/惰性生成回写） */
+  replaceCaptionClips: (clips: Clip[]) => void;
+  /** 原子批量更新多条片段（单次写入供单步 Ctrl+Z 撤销） */
+  batchUpdateClips: (updatesById: Record<string, Partial<Clip>>) => void;
 
   // Track actions
   addTrack: (kind: ClipKind, name?: string, index?: number) => string;
@@ -192,6 +217,96 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
       timeline: { ...state.timeline, markers },
       isDirty: true,
     })),
+
+  setSubtitleConfig: (patch) =>
+    set((state) => ({
+      timeline: {
+        ...state.timeline,
+        subtitle_config: {
+          ...DEFAULT_SUBTITLE_CONFIG,
+          ...(state.timeline.subtitle_config ?? {}),
+          ...patch,
+        },
+      },
+      isDirty: true,
+    })),
+
+  setChapterConfig: (patch) =>
+    set((state) => ({
+      timeline: {
+        ...state.timeline,
+        chapter_config: {
+          ...DEFAULT_CHAPTER_CONFIG,
+          ...(state.timeline.chapter_config ?? {}),
+          ...patch,
+        },
+      },
+      isDirty: true,
+    })),
+
+  setSubtitleFeatureState: (featureState) =>
+    set((state) => ({
+      timeline: {
+        ...state.timeline,
+        subtitle_feature_state: featureState,
+      },
+    })),
+
+  replaceCaptionClips: (clips) =>
+    set((state) => {
+      const hasCaptionTrack = state.timeline.tracks.some((t) => t.kind === 'caption');
+      const tracks = hasCaptionTrack
+        ? state.timeline.tracks.map((t) =>
+            t.kind === 'caption' && !t.locked
+              ? { ...t, clips: clips.map((c) => ({ ...c, track_id: t.id })) }
+              : t,
+          )
+        : [
+            ...state.timeline.tracks,
+            {
+              id: uid('track'),
+              name: i18nT('timeline.captionTrack', { defaultValue: '字幕轨' }),
+              kind: 'caption' as const,
+              index: state.timeline.tracks.length,
+              clips: clips.map((c) => ({ ...c })),
+              locked: false,
+              muted: false,
+            },
+          ];
+      return {
+        timeline: {
+          ...state.timeline,
+          tracks,
+          duration_sec: computeTotalDuration(tracks),
+        },
+        isDirty: true,
+      };
+    }),
+
+  batchUpdateClips: (updatesById) =>
+    set((state) => {
+      const ids = Object.keys(updatesById);
+      if (ids.length === 0) return state;
+      const tracks = state.timeline.tracks.map((t) => {
+        if (t.locked) return t;
+        let touched = false;
+        const nextClips = t.clips.map((c) => {
+          const patch = updatesById[c.id];
+          if (!patch) return c;
+          touched = true;
+          return { ...c, ...patch };
+        });
+        return touched ? { ...t, clips: nextClips } : t;
+      });
+      return {
+        timeline: {
+          ...state.timeline,
+          tracks,
+          duration_sec: computeTotalDuration(tracks),
+        },
+        isDirty: true,
+      };
+    }),
 
   updateTimelineMeta: (meta) =>
     set((state) => {

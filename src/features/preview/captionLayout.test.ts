@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { captionBaselineY, captionFontSize, textLayout } from './captionLayout';
+import {
+  captionBaselineY,
+  captionFontSize,
+  resolveCaptionAnchorY,
+  textLayout,
+  wrapCaptionLines,
+} from './captionLayout';
 
 describe('captionBaselineY — ASS bottom anchor (h-text_h-20)', () => {
   it('anchors the caption baseline 20px above the frame bottom (1080 → 1060)', () => {
@@ -75,5 +81,22 @@ describe('textLayout — X3 预览/导出锚点对齐（drawtext 语义）', () 
     const l = textLayout({ ...base, trackIndex: 0, textAlign: 'left' });
     expect(l.align).toBe('left');
     expect(l.x).toBeCloseTo(1920 * 0.05, 5);
+  });
+});
+
+describe('resolveCaptionAnchorY & wrapCaptionLines — 全局字幕版位与换行（S3）', () => {
+  it('bottom/high/top 映射到不同垂直位置并叠加 offset_y_px', () => {
+    const b = resolveCaptionAnchorY('bottom', 0, 1080, 60);
+    const h = resolveCaptionAnchorY('high', 0, 1080, 60);
+    const t = resolveCaptionAnchorY('top', 0, 1080, 60);
+    expect(t).toBeLessThan(h);
+    expect(h).toBeLessThan(b);
+    expect(resolveCaptionAnchorY('bottom', -60, 1080, 60)).toBeLessThan(b);
+    expect(resolveCaptionAnchorY('top', 40, 1080, 60)).toBeGreaterThan(t);
+  });
+
+  it('wrapCaptionLines 按 maxCharsPerLine 拆行并保留显式换行', () => {
+    expect(wrapCaptionLines('一二三四五六七八九十', 6)).toEqual(['一二三四五六', '七八九十']);
+    expect(wrapCaptionLines('第一行\n第二行', 18)).toEqual(['第一行', '第二行']);
   });
 });

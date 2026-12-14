@@ -45,7 +45,6 @@ const VideoEditorPage = lazyPage(() => import('./pages/admin/VideoEditorPage'), 
 const WebhooksPage = lazyPage(() => import('./pages/admin/WebhooksPage'), 'WebhooksPage');
 const FontsPage = lazyPage(() => import('./pages/admin/FontsPage'), 'FontsPage');
 const MgPreviewPage = lazyPage(() => import('./pages/admin/MgPreviewPage'), 'MgPreviewPage');
-const SubtitleToolsPage = lazyPage(() => import('./pages/admin/SubtitleToolsPage'), 'SubtitleToolsPage');
 const ScriptToolsPage = lazyPage(() => import('./pages/admin/ScriptToolsPage'), 'ScriptToolsPage');
 const SchedulerPage = lazyPage(() => import('./pages/admin/SchedulerPage'), 'SchedulerPage');
 const BackendConfigPage = lazyPage(() => import('./pages/admin/BackendConfigPage'), 'BackendConfigPage');
@@ -319,13 +318,6 @@ const mgPreviewRoute = createRoute({
   errorComponent: RouteErrorFallback,
 });
 
-const subtitleToolsRoute = createRoute({
-  getParentRoute: () => settingsLayoutRoute,
-  path: '/settings/subtitle-tools',
-  component: SubtitleToolsPage,
-  errorComponent: RouteErrorFallback,
-});
-
 const preprocessRoute = createRoute({
   getParentRoute: () => settingsLayoutRoute,
   path: '/settings/preprocess',
@@ -409,7 +401,6 @@ const routeTree = rootRoute.addChildren([
       videoEditorRoute,
       fontsRoute,
       mgPreviewRoute,
-      subtitleToolsRoute,
       preprocessRoute,
       pipelineAdminRoute,
       supervisorAdminRoute,

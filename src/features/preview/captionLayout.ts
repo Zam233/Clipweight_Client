@@ -17,6 +17,53 @@ export function captionBaselineY(fh: number, bottomMargin = 20): number {
   return fh - bottomMargin;
 }
 
+/** 根据全局 SubtitleProductionConfig 计算字幕垂直中心坐标（对齐后端 ASS Alignment + MarginV + offset_y_px）。 */
+export function resolveCaptionAnchorY(
+  position: 'bottom' | 'high' | 'top' | string | undefined,
+  offsetYPx: number,
+  fh: number,
+  fontSize: number,
+): number {
+  const scale = fh / 1080;
+  const pos = (position || 'bottom').toLowerCase();
+  const offsetScaled = (Number(offsetYPx) || 0) * scale;
+  const mid = fontSize / 2;
+  let y: number;
+  if (pos === 'top') {
+    y = 64 * scale + mid + offsetScaled;
+  } else if (pos === 'high') {
+    y = fh - 200 * scale - mid + offsetScaled;
+  } else {
+    y = fh - 48 * scale - mid + offsetScaled;
+  }
+  return Math.max(mid + 8, Math.min(fh - mid - 8, y));
+}
+
+/** 按每行最大字数将字幕正文折行（尽量在标点/空格处断行）。 */
+export function wrapCaptionLines(text: string, maxCharsPerLine = 18): string[] {
+  const clean = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (!clean) return [];
+  const limit = Math.max(6, Math.round(maxCharsPerLine || 18));
+  const out: string[] = [];
+  for (const para of clean.split('\n')) {
+    let cur = para.trim();
+    while (cur.length > limit) {
+      let cut = limit;
+      for (const sep of ['，', ',', '、', ' ', '。', '！', '？', ';', '；']) {
+        const pos = cur.lastIndexOf(sep, limit);
+        if (pos >= Math.max(4, Math.floor(limit / 2))) {
+          cut = pos + 1;
+          break;
+        }
+      }
+      out.push(cur.slice(0, cut).trim());
+      cur = cur.slice(cut).trim();
+    }
+    if (cur) out.push(cur);
+  }
+  return out;
+}
+
 /** Caption font size scaled to the frame via the min-dimension (portrait-safe). */
 export function captionFontSize(
   fontSize: number,

@@ -25,6 +25,14 @@ export { preprocessApi } from './preprocess';
 export { learningApi } from './learning';
 export { videoEditorApi } from './videoEditor';
 export { subtitleApi, sttApi } from './subtitle';
+export { projectSubtitlesApi } from './projectSubtitles';
+export type {
+  ProjectSubtitleConfigResponse,
+  EnsureFeatureResponse,
+  ProofreadCorrection,
+  ProofreadDiffPiece,
+  SubtitleBatchMatch,
+} from './projectSubtitles';
 export { visionApi } from './vision';
 export { backendConfigApi } from './backendConfig';
 export { providersApi, providersForKind, buildSourcePayload, KIND_ROLES, KIND_PROVIDER_KEY, ROLE_LABELS } from './providers';

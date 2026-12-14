@@ -3,7 +3,7 @@ import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { confirmBriefAction, confirmPlanAction } from './confirmActions';
 import { useAgentStore } from '@/stores/agentStore';
-import { requirementsApi } from '@/services/api';
+import { requirementsApi, projectSubtitlesApi } from '@/services/api';
 import { fontApi, type FontCheckResult } from '@/services/api/font';
 import type { PlanQuote, VisualDirection } from '@/services/api/requirements';
 import { evaluateWcagAA } from '@/lib/colorContrast';
@@ -13,6 +13,13 @@ import { Markdown } from '@/components/shared/Markdown';
 import { uid } from '@/lib/utils';
 import { asText, textList } from '@/lib/render';
 import { PlanReviewPanel, type PlanView } from '@/features/plan/PlanReviewPanel';
+import { SubtitleChapterSettingsPanel } from '@/features/subtitles/SubtitleChapterSettingsPanel';
+import {
+  DEFAULT_CHAPTER_CONFIG,
+  DEFAULT_SUBTITLE_CONFIG,
+  type ChapterProductionConfig,
+  type SubtitleProductionConfig,
+} from '@/types/timeline';
 import { DisplaySpecsBlock } from '@/features/genui/DisplaySpecsBlock';
 import { toast } from '@/stores/toastStore';
 import { MessageSquare, ThumbsDown, ThumbsUp, X, Send, Check, Loader2, ChevronLeft, Save, Sparkles, Clock } from 'lucide-react';
@@ -71,6 +78,14 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
   const [quote, setQuote] = useState<PlanQuote | null>(
     (planObj?.quote as PlanQuote | undefined) ?? null,
   );
+  const [subtitleCfg, setSubtitleCfg] = useState<SubtitleProductionConfig>({
+    ...DEFAULT_SUBTITLE_CONFIG,
+    ...((planObj?.subtitle_config as Partial<SubtitleProductionConfig> | undefined) ?? {}),
+  });
+  const [chapterCfg, setChapterCfg] = useState<ChapterProductionConfig>({
+    ...DEFAULT_CHAPTER_CONFIG,
+    ...((planObj?.chapter_config as Partial<ChapterProductionConfig> | undefined) ?? {}),
+  });
   useModalKeybindingGuard(true);
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -122,7 +137,17 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
         transition_style: visualDir.transition_preference,
         scene_patches: scenePatches,
       });
-      if (res.production_plan) setPlan(res.production_plan as never);
+      await projectSubtitlesApi.patchPlanSubtitleChapter(sessionId, {
+        subtitle_config: subtitleCfg,
+        chapter_config: chapterCfg,
+      });
+      if (res.production_plan) {
+        setPlan({
+          ...(res.production_plan as Record<string, unknown>),
+          subtitle_config: subtitleCfg,
+          chapter_config: chapterCfg,
+        } as never);
+      }
       if (res.quote) setQuote(res.quote);
       setPlanDirty(false);
       toast(i18nT('planReview.patchSaved'), 'success');
@@ -133,7 +158,7 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
     } finally {
       setSavingPatch(false);
     }
-  }, [sessionId, isPlanReview, editedPlanView, visualDir, setPlan]);
+  }, [sessionId, isPlanReview, editedPlanView, visualDir, subtitleCfg, chapterCfg, setPlan]);
 
   const onSelection = useCallback(() => {
     // 评注输入弹层打开时，忽略冒泡上来的 keyup/mouseup，避免清空 toolbarPos 导致输入框被卸载
@@ -604,6 +629,24 @@ export function ReviewPanel({ brief, planMarkdown, planView, plan, onBack }: Rev
                   </div>
                 );
               })()}
+            </div>
+          )}
+          {isPlanReview && (
+            <div className="mb-4" data-testid="plan-subtitle-chapter-section">
+              <SubtitleChapterSettingsPanel
+                mode="plan"
+                subtitleConfig={subtitleCfg}
+                chapterConfig={chapterCfg}
+                visualStyleBg={visualDir.color_palette?.surface || '#0D1B14'}
+                onChangeSubtitle={(patch) => {
+                  setSubtitleCfg((prev) => ({ ...prev, ...patch }));
+                  setPlanDirty(true);
+                }}
+                onChangeChapter={(patch) => {
+                  setChapterCfg((prev) => ({ ...prev, ...patch }));
+                  setPlanDirty(true);
+                }}
+              />
             </div>
           )}
           {planView && (

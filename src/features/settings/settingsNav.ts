@@ -1,5 +1,5 @@
 import {
-  Activity, Captions, Clapperboard, Clock, Cpu, FileText, Film, Gauge,
+  Activity, Clapperboard, Clock, Cpu, FileText, Film, Gauge,
   GraduationCap, Keyboard, LayoutTemplate, Layers, Palette, Puzzle,
   Ruler, Server, Shapes, SlidersHorizontal, Sparkles, Type, Webhook, Wrench,
 } from 'lucide-react';
@@ -249,18 +249,6 @@ export const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
     code: 'PREP',
     group: 'media',
     keywords: ['preprocess', 'bpm', 'scene', '素材预处理', '场景检测'],
-  },
-  {
-    id: 'subtitle-tools',
-    to: '/settings/subtitle-tools',
-    labelKey: 'nav.consoleSubtitleTools',
-    descKey: 'nav.consoleSubtitleToolsDesc',
-    fallbackLabel: '字幕与转写',
-    fallbackDesc: '音频转写 · 文案对齐 · SRT 导入导出 · STT 端点',
-    icon: Captions,
-    code: 'SUB',
-    group: 'media',
-    keywords: ['subtitle', 'srt', 'stt', 'caption', '字幕', '转写'],
   },
   {
     id: 'script-tools',
