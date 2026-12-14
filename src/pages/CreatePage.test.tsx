@@ -142,9 +142,12 @@ describe('CreatePage G6 & F-03: 文稿智能预判与防竞态', () => {
 });
 
 describe('CreatePage 配音上传与字幕切分', () => {
-  it('默认可看到上传按钮，输入文案展示字幕切分预览', async () => {
+  it('无插件贡献时显示插件缺失引导卡，输入文案仍展示字幕切分预览', async () => {
     render(<CreatePage />);
-    expect(screen.getByRole('button', { name: /上传配音文件/ })).toBeTruthy();
+    // 不变量 #25 最终态：内置配音表单已退役，入口归 create.dub 插件；无贡献时展示引导卡
+    expect(screen.getByTestId('dub-plugin-missing-card')).toBeTruthy();
+    expect(screen.getByTestId('dub-plugin-manage-link')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /上传配音文件/ })).toBeNull();
     fireEvent.change(screen.getByPlaceholderText(/粘贴口播文案/), {
       target: { value: '第一句。第二句。第三句。' },
     });
@@ -152,39 +155,10 @@ describe('CreatePage 配音上传与字幕切分', () => {
     expect(screen.getByText(/字幕切分预览/).textContent).toContain('3 段');
   });
 
-  it('B9：同内容配音重传 → 显示「已存在，已复用」而不是报错', async () => {
-    class FakeAudio {
-      preload = '';
-      duration = 0;
-      onloadedmetadata: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      set src(_v: string) { queueMicrotask(() => this.onerror?.()); }
-    }
-    const audioSpy = vi.spyOn(window, 'Audio').mockImplementation(() => new FakeAudio() as unknown as HTMLAudioElement);
-    Object.defineProperty(URL, 'createObjectURL', { value: vi.fn(() => 'blob:fake'), configurable: true });
-    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
-    try {
-      mocks.assetUpload.mockResolvedValue({
-        asset_id: 'asset_1',
-        filename: 'voice.mp3',
-        file_path: 'J:/lib/files/asset_1.mp3',
-        media_type: 'audio',
-        duration_sec: 12,
-        deduplicated: true,
-        status: 'reused',
-        used_count: 2,
-      });
-      const { container } = render(<CreatePage />);
-      const input = container.querySelector('input[accept=".wav,.mp3,.m4a,.mp4"]') as HTMLInputElement;
-      const file = new File([new Uint8Array([1, 2, 3])], 'voice.mp3', { type: 'audio/mpeg' });
-      fireEvent.change(input, { target: { files: [file] } });
-
-      expect(await screen.findByTestId('audio-upload-note')).toBeTruthy();
-      expect(screen.getByTestId('audio-upload-note').textContent).toBe('已存在，已复用');
-      expect(screen.getByText('voice.mp3')).toBeTruthy();
-    } finally {
-      audioSpy.mockRestore();
-    }
+  it('无插件贡献时不再渲染宿主内置配音上传输入（插件化收口）', () => {
+    const { container } = render(<CreatePage />);
+    expect(container.querySelector('input[accept=".wav,.mp3,.m4a,.mp4"]')).toBeNull();
+    expect(screen.getByTestId('dub-plugin-missing-card')).toBeTruthy();
   });
 });
 
