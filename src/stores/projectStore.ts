@@ -28,6 +28,9 @@ interface ProjectState {
   requirementsTopic: string;
   requirementsScript: string;
   requirementsAudioDuration: number;
+  /** #13：Harness 创作入口复合输入原文与原素材引用（随需求会话初始化透传） */
+  requirementsIntakeText: string;
+  requirementsSourceAssets: Array<Record<string, unknown>>;
   /** F-04：创作页的「视频提示词」（自由文本，随任务下发） */
   creativePrompt: string;
   /** F-04：提示词里的「不要什么」（映射到类型 anti_patterns / avoid） */
@@ -79,6 +82,8 @@ interface ProjectState {
   setRequirementsTopic: (v: string) => void;
   setRequirementsScript: (v: string) => void;
   setRequirementsAudioDuration: (v: number) => void;
+  setRequirementsIntakeText: (v: string) => void;
+  setRequirementsSourceAssets: (v: Array<Record<string, unknown>>) => void;
   setCreativePrompt: (v: string) => void;
   setCreativeAvoid: (v: string[]) => void;
   setMaterialSourceIds: (ids: string[]) => void;
@@ -117,6 +122,8 @@ export const useProjectStore = create<ProjectState>((set) => ({
   requirementsTopic: '',
   requirementsScript: '',
   requirementsAudioDuration: 0,
+  requirementsIntakeText: '',
+  requirementsSourceAssets: [],
   creativePrompt: '',
   creativeAvoid: [],
   materialSourceIds: [],
@@ -150,6 +157,8 @@ export const useProjectStore = create<ProjectState>((set) => ({
   setRequirementsTopic: (v) => set({ requirementsTopic: v }),
   setRequirementsScript: (v) => set({ requirementsScript: v }),
   setRequirementsAudioDuration: (v) => set({ requirementsAudioDuration: v }),
+  setRequirementsIntakeText: (v) => set({ requirementsIntakeText: v }),
+  setRequirementsSourceAssets: (v) => set({ requirementsSourceAssets: v }),
   setCreativePrompt: (v) => set({ creativePrompt: v }),
   setCreativeAvoid: (v) => set({ creativeAvoid: v }),
   setMaterialSourceIds: (ids) => set({ materialSourceIds: ids }),
@@ -187,6 +196,8 @@ export const useProjectStore = create<ProjectState>((set) => ({
       requirementsTopic: '',
       requirementsScript: '',
       requirementsAudioDuration: 0,
+      requirementsIntakeText: '',
+      requirementsSourceAssets: [],
       creativePrompt: '',
       creativeAvoid: [],
       materialSourceIds: [],

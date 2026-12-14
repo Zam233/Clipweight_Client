@@ -37,15 +37,17 @@ export function useRequirementsAutoStart(ready: boolean) {
     if (!ready) return; // 等待项目加载并恢复 requirements 数据后再启动
     if (autoStartedRef.current) return;
     const topicNow = useProjectStore.getState().requirementsTopic;
-    if (!topicNow) return;
+    const intakeNow = useProjectStore.getState().requirementsIntakeText;
+    if (!topicNow && !intakeNow) return;
     if (useAgentStore.getState().requirementsMessages.length > 0) return;
     autoStartedRef.current = true;
 
     const st = useProjectStore.getState();
-    const t = topicNow;
+    const t = topicNow || intakeNow;
     // 记录启动时归属的项目：只有项目被换掉才算"过期"，本 effect 的 cleanup 不取消自己。
     const forProjectId = st.projectId;
     st.setRequirementsTopic(''); // consume so it won't re-trigger
+    st.setRequirementsIntakeText('');
 
     const ag = useAgentStore.getState();
     ag.setRequirementsBusy(true);
@@ -68,6 +70,9 @@ export function useRequirementsAutoStart(ready: boolean) {
           category_plugin_id: st.pluginId || undefined,
           script_text: st.requirementsScript || undefined,
           audio_duration_sec: st.requirementsAudioDuration || undefined,
+          intake_text: intakeNow || undefined,
+          source_assets: (st.requirementsSourceAssets || []).length
+            ? st.requirementsSourceAssets : undefined,
           extra: {
             material_source_ids: st.materialSourceIds || [],
             audio_path: st.audioPath || undefined,
