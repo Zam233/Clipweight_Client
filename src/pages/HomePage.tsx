@@ -9,6 +9,7 @@ import {
 import { useProjectStore } from '@/stores/projectStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCreationDraftStore } from '@/stores/creationDraftStore';
+import { useHarnessEntryStore } from '@/stores/harnessEntryStore';
 import { useBackendHealthDetail } from './useBackendHealth';
 import {
   healthApi, personaApi, pluginApi, projectApi, typeMakerApi, voiceApi,
@@ -143,6 +144,8 @@ export function HomePage() {
     const trimmed = quickTopic.trim();
     if (trimmed) {
       useCreationDraftStore.getState().setTopic(trimmed);
+      // #13：新的 Harness 创作入口读取 intakeText（同时保留旧草稿以兼容旧测试/旧路径）
+      useHarnessEntryStore.getState().setIntakeText(trimmed);
     }
     void navigate({ to: '/create' });
   };
