@@ -214,7 +214,7 @@
 
 ### A. P0 · 核心架构与创作体验重构（5 项）
 
-1. **【P0 · #13】真正的 Harness 化创作入口重构（🟡 部分落地 · 首版实现 2026-12-14）**（PRD：[harness-creation-entry-prd-2026-12-14.md](./harness-creation-entry-prd-2026-12-14.md)；Coding Plan：[harness-creation-entry-coding-plan-2026-12-14.md](./harness-creation-entry-coding-plan-2026-12-14.md)）
+1. **【P0 · #13】真正的 Harness 化创作入口重构（✅ 已完成 · 2026-12-14 收口）**（PRD：[harness-creation-entry-prd-2026-12-14.md](./harness-creation-entry-prd-2026-12-14.md)；Coding Plan：[harness-creation-entry-coding-plan-2026-12-14.md](./harness-creation-entry-coding-plan-2026-12-14.md)）
    - **首版已落地（2026-12-14）**：新 `/create` Harness 入口（主输入框复合内容、多模态上传自动识别回显、下置素材库/视频类型/TTS Slot 配置栏；旧向导保留 `/create-legacy`）；后端素材识别服务 + 上传/识别 API/事件 + 复合输入模型解构；口播剪辑决策 `SpeechEditPlan` 契约、`speech_edit_apply` 插件能力（源内裁切/原声同步/字幕重映射/幂等 `dry_run`）、任务计划审阅 API 与前端 `SpeechEditPlanPanel`；主 Agent 提示词改为自主编排（移除固定阶段序列）并加自主守门测试。
    - **多模态素材自动识别回显**：用户上传图片、视频、音乐、口播音频、**纯口播原片视频**后，前端自动调用识别结果并以结构化标签/摘要回显（画面描述、分辨率、时长、BPM/情绪、口播转写片段），无需人工二次填表；
    - **主输入框复合内容承接**：主输入框直接支持混合输入画面规划、口播稿、选材约束、禁区规则与制作指令，由后端自动解构；
