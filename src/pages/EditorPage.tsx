@@ -331,8 +331,32 @@ export function EditorPage() {
           }
         if (!alive) return;
         if (!pendingTopic) {
-          // 非首页新启动 → 恢复项目保存的 Agent 状态（需求对话/简报/规划书/执行日志）
-          if (project.agent_state) useAgentStore.getState().restoreAgentState(project.agent_state);
+          // 非首页新启动 → 恢复项目保存的 Agent 状态（需求对话/简报/规划书/执行日志/口播素材引用）
+          if (project.agent_state) {
+            useAgentStore.getState().restoreAgentState(project.agent_state);
+            const agState = project.agent_state as Record<string, unknown>;
+            if (Array.isArray(agState.requirementsSourceAssets) && agState.requirementsSourceAssets.length > 0) {
+              useProjectStore.getState().setRequirementsSourceAssets(
+                agState.requirementsSourceAssets as Array<Record<string, unknown>>,
+              );
+            }
+            if (typeof agState.requirementsIntakeText === 'string' && agState.requirementsIntakeText) {
+              useProjectStore.getState().setRequirementsIntakeText(agState.requirementsIntakeText);
+            }
+            if (typeof agState.activeTaskId === 'string' && agState.activeTaskId) {
+              void useTaskStore.getState().load(agState.activeTaskId);
+            }
+          }
+          const rawProj = project as unknown as Record<string, unknown>;
+          if (
+            useProjectStore.getState().requirementsSourceAssets.length === 0
+            && Array.isArray(rawProj.requirements_source_assets)
+            && rawProj.requirements_source_assets.length > 0
+          ) {
+            useProjectStore.getState().setRequirementsSourceAssets(
+              rawProj.requirements_source_assets as Array<Record<string, unknown>>,
+            );
+          }
           // 服务端快照可能早于需求会话（旧实现只在时间线变化时才落盘 agent_state）
           // → 回退读本地草稿，否则刷新后会话/规划书卡片整个消失
           const _draft = loadRequirementsDraft();
@@ -352,6 +376,8 @@ export function EditorPage() {
             try {
               const remote = await requirementsApi.getSession(sid) as {
                 status?: string;
+                active_task_id?: string;
+                task_id?: string;
                 messages?: Array<{ role: string; content: string; timestamp: string }>;
                 creative_brief?: unknown;
                 production_plan?: unknown;
@@ -361,6 +387,10 @@ export function EditorPage() {
               // 状态本身就是权威值，不该依附于“有没有消息”才同步。
               if (remote?.status) {
                 ag.setRequirementsStatus(remote.status as never);
+              }
+              const remoteTaskId = String(remote?.active_task_id || remote?.task_id || '').trim();
+              if (remoteTaskId && useTaskStore.getState().activeTaskId !== remoteTaskId) {
+                void useTaskStore.getState().load(remoteTaskId);
               }
               if (Array.isArray(remote?.messages) && remote.messages.length > 0) {
                 ag.addRequirementsMessage({
@@ -439,6 +469,7 @@ export function EditorPage() {
     try {
       // 快照 Agent 状态（需求对话/简报/规划书/执行日志），随项目持久化，加载时恢复
       const ag = useAgentStore.getState();
+      const activeTid = useTaskStore.getState().activeTaskId || undefined;
       const agentState = {
         requirementsSessionId: ag.requirementsSessionId,
         requirementsStatus: ag.requirementsStatus,
@@ -446,6 +477,11 @@ export function EditorPage() {
         creativeBrief: ag.creativeBrief,
         productionPlan: ag.productionPlan,
         logEntries: ag.logEntries,
+        ...(activeTid ? { activeTaskId: activeTid } : {}),
+        ...(st.requirementsIntakeText ? { requirementsIntakeText: st.requirementsIntakeText } : {}),
+        ...(st.requirementsSourceAssets.length > 0
+          ? { requirementsSourceAssets: st.requirementsSourceAssets }
+          : {}),
       };
       await projectApi.save(st.projectId, {
         name: st.projectName,
