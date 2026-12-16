@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '@/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { HarnessEntryPage } from './HarnessEntryPage';
@@ -70,7 +71,14 @@ vi.mock('@/features/plugins/Slot', () => ({
 
 vi.mock('@/stores/toastStore', () => ({ toast: mocks.toast }));
 
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => mocks.navigate }));
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => mocks.navigate,
+  Link: ({ children, to, ...rest }: { children?: React.ReactNode; to?: string; [key: string]: unknown }) => (
+    <a href={typeof to === 'string' ? to : '#'} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 
 const READY_RECOGNITION = {
   asset_id: 'sha1', media_kind: 'video', rel_path: 'video/talk.mp4', status: 'ready',
@@ -238,5 +246,70 @@ describe('HarnessEntryPage', () => {
     await waitFor(() => expect(mocks.workspaceUpload).toHaveBeenCalledTimes(2));
     expect(mocks.projectCreate).toHaveBeenCalledTimes(1);
     expect(mocks.workspaceCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders 4-column video type cards with cover, description, and tags, and selects type on click', async () => {
+    mocks.typeList.mockResolvedValue([
+      {
+        id: 'knowledge_longform',
+        name: '知识区长片',
+        description: '高密度信息输出与强逻辑拆解',
+        builtin: true,
+        tags: ['知识', '科学科普'],
+        cover_url: '/api/type-maker/covers/knowledge_longform',
+        sort_order: 10,
+      },
+      {
+        id: 'talking_head',
+        name: '口播包装',
+        description: '上传口播视频自动去气口精剪',
+        builtin: true,
+        tags: ['口播', '自媒体'],
+        cover_url: '/api/type-maker/covers/talking_head',
+        sort_order: 20,
+      },
+    ]);
+
+    render(<HarnessEntryPage />);
+    await waitFor(() => expect(screen.getByTestId('harness-type-card-talking_head')).toBeTruthy());
+
+    expect(screen.getByText('上传口播视频自动去气口精剪')).toBeTruthy();
+    const img = screen.getByAltText('口播包装') as HTMLImageElement;
+    expect(img.getAttribute('src')).toBe('/api/type-maker/covers/talking_head');
+
+    fireEvent.click(screen.getByTestId('harness-type-card-talking_head'));
+    expect(useHarnessEntryStore.getState().videoTypeId).toBe('talking_head');
+  });
+
+  it('auto-suppresses TTS when Harness detects speech in uploaded asset and supports manual override', async () => {
+    render(<HarnessEntryPage />);
+    await waitFor(() => expect(screen.getByTestId('mock-dub-voices-count').textContent).toBe('1'));
+
+    // 先上传一段包含口播原声的视频
+    const file = new File(['video-bytes'], 'talk.mp4', { type: 'video/mp4', lastModified: 1 });
+    const input = screen.getByTestId('harness-file-input') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    fireEvent.change(input);
+
+    // 识别完成后，TTS 触发器自动切换为免配音提示态，且卡片显示口播微标
+    await waitFor(() => expect(screen.getByTestId('harness-speech-badge-talk.mp4:11:1')).toBeTruthy());
+    expect(screen.getByTestId('harness-tts-trigger').textContent).toContain('免配音');
+
+    // 直接启动（未手动覆盖）：默认不启用 TTS，voiceId 为 null
+    fireEvent.change(screen.getByTestId('harness-intake-text'), { target: { value: '精剪口播' } });
+    fireEvent.click(screen.getByTestId('harness-start'));
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1));
+    expect(useProjectStore.getState().autoDub).toBe(false);
+    expect(useProjectStore.getState().voiceId).toBeNull();
+  });
+
+  it('supports Ctrl+Enter shortcut to start creation', async () => {
+    render(<HarnessEntryPage />);
+    const textarea = screen.getByTestId('harness-intake-text');
+    fireEvent.change(textarea, { target: { value: '拍一条科技科普短片' } });
+    fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1));
+    expect(useProjectStore.getState().requirementsIntakeText).toBe('拍一条科技科普短片');
   });
 });

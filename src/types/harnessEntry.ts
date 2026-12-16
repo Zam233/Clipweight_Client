@@ -106,6 +106,8 @@ export interface HarnessAsset {
   size: number;
   status: string;
   error?: string;
+  /** 仅前端使用的本地 ObjectURL 预览（图片/视频首帧）；移除或重置时自动 revoke */
+  previewUrl?: string;
   recognition?: AssetRecognition | null;
 }
 

@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@/components/ui';
-import { Slot } from '@/features/plugins/Slot';
+import { Mic, Sparkles } from 'lucide-react';
 import { assetApi, projectApi, typeMakerApi, voiceApi, workspaceApi } from '@/services/api';
+import type { TypeListItem } from '@/services/api/typeMaker';
 import { useProjectStore } from '@/stores/projectStore';
 import { useHarnessEntryStore } from '@/stores/harnessEntryStore';
 import { toast } from '@/stores/toastStore';
-import { asText } from '@/lib/render';
+import { asText, textList } from '@/lib/render';
+import { HarnessComposer } from './HarnessComposer';
+import { HarnessTypeGrid } from './HarnessTypeGrid';
 import { RecognitionCard } from './RecognitionCard';
 import type { HarnessAsset } from '@/types/harnessEntry';
 
@@ -20,13 +22,28 @@ function fileLocalId(file: File): string {
   return `${file.name}:${file.size}:${file.lastModified}`;
 }
 
+function createLocalPreviewUrl(file: File): string | undefined {
+  if (
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function' ||
+    (!file.type.startsWith('image/') && !file.type.startsWith('video/'))
+  ) {
+    return undefined;
+  }
+  try {
+    return URL.createObjectURL(file);
+  } catch {
+    return undefined;
+  }
+}
+
 interface VoiceOptionItem {
   voice_id: string;
   voice_name?: string;
   provider?: string;
 }
 
-/** Harness 化创作入口（#13）：主输入框复合内容 + 多模态上传识别回显 + 下置配置栏。 */
+/** Harness 化旗舰创作台：居中 Slogan + 一体化多模态创作框（口播智能免配音）+ 紧凑识别条 + 4 列类型卡片网。 */
 export function HarnessEntryPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -49,19 +66,22 @@ export function HarnessEntryPage() {
   const [preparing, setPreparing] = useState(false);
   const [prepareError, setPrepareError] = useState('');
   const [starting, setStarting] = useState(false);
-  const [types, setTypes] = useState<Array<{ id: string; name: string }>>([]);
+  const [types, setTypes] = useState<TypeListItem[]>([]);
   const [voices, setVoices] = useState<VoiceOptionItem[]>([]);
   const [materialSources, setMaterialSources] = useState<Array<{ id: string; name: string }>>([]);
   const [dubValues, setDubValues] = useState<Record<string, unknown>>({});
   const [dubUploading, setDubUploading] = useState(false);
   const [dubReceipt, setDubReceipt] = useState('');
   const [dubError, setDubError] = useState('');
+  const [ttsManualOverride, setTtsManualOverride] = useState(false);
   const [uploadedDub, setUploadedDub] = useState<{
-    assetId: string; relPath: string; saved: string; fileName: string;
+    assetId: string;
+    relPath: string;
+    saved: string;
+    fileName: string;
   } | null>(null);
   const dubFileRef = useRef<File | null>(null);
   const dubFileKeyRef = useRef<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const aliveRef = useRef(true);
   const ensureWorkspacePromiseRef = useRef<Promise<{ projectId: string; root: string } | null> | null>(null);
   const sseConnectedRef = useRef(false);
@@ -73,8 +93,8 @@ export function HarnessEntryPage() {
     };
   }, []);
 
-  // 按需懒创建草稿项目与工作区：仅在真实上传素材/配音或点击「开始创作」时创建，
-  // 杜绝用户仅浏览 /create 即在磁盘留下大量孤儿空项目；并发调用合并为单次创建。
+  // 按需懒创建草稿项目与工作区：仅在真实上传素材/配音或点击「发送」时创建，
+  // 杜绝仅浏览 /create 即在磁盘留下孤儿空项目；并发调用合并为单次创建。
   const ensureDraftWorkspace = useCallback(async (): Promise<{ projectId: string; root: string } | null> => {
     const cur = useHarnessEntryStore.getState();
     if (cur.workspaceReady && cur.draftProjectId) {
@@ -115,17 +135,26 @@ export function HarnessEntryPage() {
     return run;
   }, [setDraftProject, t]);
 
-  // 加载视频类型、音色列表（供 create.dub 插件 optionSources）与真实素材库源列表
+  // 加载完整视频类型（含 description/tags/cover_url）、音色列表与真实素材库源
   useEffect(() => {
     let cancelled = false;
     typeMakerApi.list?.()
       .then((rows) => {
         if (cancelled || !Array.isArray(rows)) return;
-        const out = rows
+        const out: TypeListItem[] = rows
           .filter((r) => !!r && typeof r === 'object')
           .map((r) => {
-            const row = r as unknown as { id?: unknown; name?: unknown };
-            return { id: asText(row.id), name: asText(row.name) || asText(row.id) };
+            const row = r as unknown as Partial<TypeListItem>;
+            const id = asText(row.id);
+            return {
+              id,
+              name: asText(row.name) || id,
+              description: asText(row.description),
+              builtin: Boolean(row.builtin),
+              tags: textList(row.tags),
+              cover_url: asText(row.cover_url),
+              sort_order: typeof row.sort_order === 'number' ? row.sort_order : 100,
+            };
           })
           .filter((r) => r.id);
         if (out.length > 0) setTypes(out);
@@ -156,7 +185,7 @@ export function HarnessEntryPage() {
     };
   }, []);
 
-  // 不变量 #25：为 create.dub 插件提供白名单 voices 动态选项源，避免音色下拉框出现「暂无可用选项」
+  // 不变量 #25：为 create.dub 插件提供白名单 voices 动态选项源
   const dubOptionSources = useMemo(
     () => ({
       voices: voices.map((v) => ({
@@ -168,6 +197,35 @@ export function HarnessEntryPage() {
     }),
     [voices],
   );
+
+  // Harness 口播原声自动感知：资源识别出 audio.has_speech === true 时默认免 TTS 配音
+  const detectedSpeechNames = useMemo(
+    () =>
+      assets
+        .filter((a) => a.recognition?.audio?.has_speech === true)
+        .map((a) => a.fileName),
+    [assets],
+  );
+
+  const hasRecognizingAssets = useMemo(
+    () =>
+      assets.some(
+        (a) => a.status === 'uploading' || a.status === 'pending' || a.status === 'running',
+      ),
+    [assets],
+  );
+
+  const readyCount = useMemo(
+    () => assets.filter((a) => a.status === 'ready' || a.status === 'partial').length,
+    [assets],
+  );
+
+  const selectedVoiceLabel = useMemo(() => {
+    const vid = typeof dubValues.voice_id === 'string' ? dubValues.voice_id : '';
+    if (!vid) return '';
+    const hit = voices.find((v) => v.voice_id === vid);
+    return hit ? asText(hit.voice_name) || vid : vid;
+  }, [dubValues.voice_id, voices]);
 
   const fetchRecognitionOnce = useCallback(
     async (projectId: string, assetId: string, localId: string): Promise<string | null> => {
@@ -241,14 +299,13 @@ export function HarnessEntryPage() {
     };
   }, [draftProjectId, workspaceReady, fetchRecognitionOnce]);
 
-  // 轮询兜底：仅在 SSE 不可用或尚未推送终态时工作，一旦卡片已被 SSE 推至终态立即停止
+  // 轮询兜底：仅在 SSE 不可用或尚未推送终态时工作
   const pollRecognition = useCallback(
     async (projectId: string, assetId: string, localId: string) => {
       for (let attempt = 0; attempt < POLL_MAX_ATTEMPTS; attempt++) {
         if (!aliveRef.current) return;
         const cur = useHarnessEntryStore.getState().assets.find((a) => a.id === localId);
         if (!cur || TERMINAL_RECOGNITION_STATUSES.has(String(cur.status))) return;
-        // 首次立即拉一次状态；后续若 SSE 已连通则降低轮询频率仅作兜底
         if (attempt === 0 || !sseConnectedRef.current || attempt % 4 === 0) {
           const st = await fetchRecognitionOnce(projectId, assetId, localId);
           if (st && TERMINAL_RECOGNITION_STATUSES.has(st)) return;
@@ -269,6 +326,7 @@ export function HarnessEntryPage() {
       const localId = fileLocalId(file);
       const existing = useHarnessEntryStore.getState().assets.find((a) => a.id === localId);
       if (existing) return;
+      const previewUrl = createLocalPreviewUrl(file);
       addAsset({
         id: localId,
         assetId: '',
@@ -283,6 +341,7 @@ export function HarnessEntryPage() {
               : '',
         size: file.size,
         status: 'uploading',
+        previewUrl,
       });
       try {
         const res = await workspaceApi.upload(projectId, file);
@@ -309,7 +368,7 @@ export function HarnessEntryPage() {
     [addAsset, pollRecognition, updateAsset],
   );
 
-  // 多文件受限并发上传（UPLOAD_CONCURRENCY = 3），替代原先串行阻塞
+  // 多文件受限并发上传（UPLOAD_CONCURRENCY = 3）
   const handleFiles = useCallback(
     async (files: FileList | File[] | null) => {
       if (!files) return;
@@ -368,56 +427,66 @@ export function HarnessEntryPage() {
     [selectedMaterialIds, setSelectedMaterials],
   );
 
-  const uploadDubFile = useCallback(async (file: File) => {
-    const wsInfo = await ensureDraftWorkspace();
-    if (!wsInfo) {
-      setDubError(t('harnessEntry.workspacePreparing'));
-      return;
-    }
-    setDubUploading(true);
-    setDubError('');
-    setDubReceipt('');
-    try {
-      const res = await workspaceApi.upload(wsInfo.projectId, file);
-      if (!aliveRef.current) return;
-      const info = {
-        assetId: String(res.asset_id || res.sha256 || res.rel_path || ''),
-        relPath: String(res.rel_path || ''),
-        saved: String(res.saved || ''),
-        fileName: file.name,
-      };
-      setUploadedDub(info);
-      setDubReceipt(t('harnessEntry.dubUploaded', { v0: file.name }));
-    } catch (e) {
-      if (!aliveRef.current) return;
-      setDubError(asText((e as { message?: unknown })?.message ?? e));
-    } finally {
-      if (aliveRef.current) setDubUploading(false);
-    }
-  }, [ensureDraftWorkspace, t]);
+  const uploadDubFile = useCallback(
+    async (file: File) => {
+      const wsInfo = await ensureDraftWorkspace();
+      if (!wsInfo) {
+        setDubError(t('harnessEntry.workspacePreparing'));
+        return;
+      }
+      setDubUploading(true);
+      setDubError('');
+      setDubReceipt('');
+      try {
+        const res = await workspaceApi.upload(wsInfo.projectId, file);
+        if (!aliveRef.current) return;
+        const info = {
+          assetId: String(res.asset_id || res.sha256 || res.rel_path || ''),
+          relPath: String(res.rel_path || ''),
+          saved: String(res.saved || ''),
+          fileName: file.name,
+        };
+        setUploadedDub(info);
+        setDubReceipt(t('harnessEntry.dubUploaded', { v0: file.name }));
+      } catch (e) {
+        if (!aliveRef.current) return;
+        setDubError(asText((e as { message?: unknown })?.message ?? e));
+      } finally {
+        if (aliveRef.current) setDubUploading(false);
+      }
+    },
+    [ensureDraftWorkspace, t],
+  );
 
   // 稳定回调：Slot/PluginLayoutRenderer 依赖回调身份；内联箭头函数会导致重渲染循环
-  const handleDubValues = useCallback((vals: Record<string, unknown>) => {
-    setDubValues(vals);
-    const entry = Object.entries(vals).find(
-      ([, v]) => typeof File !== 'undefined' && v instanceof File,
-    ) as [string, File] | undefined;
-    if (!entry) {
-      if (dubFileRef.current) {
-        dubFileRef.current = null;
-        dubFileKeyRef.current = null;
-        setUploadedDub(null);
-        setDubReceipt('');
-        setDubError('');
+  const handleDubValues = useCallback(
+    (vals: Record<string, unknown>) => {
+      setDubValues(vals);
+      const entry = Object.entries(vals).find(
+        ([, v]) => typeof File !== 'undefined' && v instanceof File,
+      ) as [string, File] | undefined;
+      if (!entry) {
+        if (dubFileRef.current) {
+          dubFileRef.current = null;
+          dubFileKeyRef.current = null;
+          setUploadedDub(null);
+          setDubReceipt('');
+          setDubError('');
+        }
+        return;
       }
-      return;
-    }
-    const [key, file] = entry;
-    if (dubFileRef.current === file) return;
-    dubFileRef.current = file;
-    dubFileKeyRef.current = key;
-    void uploadDubFile(file);
-  }, [uploadDubFile]);
+      const [key, file] = entry;
+      if (dubFileRef.current === file) return;
+      dubFileRef.current = file;
+      dubFileKeyRef.current = key;
+      void uploadDubFile(file);
+    },
+    [uploadDubFile],
+  );
+
+  const handleToggleTtsOverride = useCallback(() => {
+    setTtsManualOverride((v) => !v);
+  }, []);
 
   const handleStart = useCallback(async () => {
     const text = intakeText.trim();
@@ -457,21 +526,32 @@ export function HarnessEntryPage() {
       st.setMaterialSourceIds(selectedMaterialIds);
       st.setCreativePrompt('');
       st.setCreativeAvoid([]);
-      const voiceId = typeof dubValues.voice_id === 'string' ? dubValues.voice_id : '';
-      st.setVoiceId(voiceId || null);
-      if (typeof dubValues.auto_dub === 'boolean') st.setAutoDub(dubValues.auto_dub);
+
+      // Harness 自动口播感知：检测到原声口播且用户未手动覆盖、未另行上传配音时，默认关闭 TTS
+      const suppressTtsForSpeech =
+        detectedSpeechNames.length > 0 && !ttsManualOverride && !uploadedDub;
+      if (suppressTtsForSpeech) {
+        st.setVoiceId(null);
+        st.setAutoDub(false);
+      } else {
+        const voiceId = typeof dubValues.voice_id === 'string' ? dubValues.voice_id : '';
+        st.setVoiceId(voiceId || null);
+        if (typeof dubValues.auto_dub === 'boolean') st.setAutoDub(dubValues.auto_dub);
+      }
       if (uploadedDub) {
         st.setAudioPath(uploadedDub.relPath || uploadedDub.saved);
         st.setAudioDurationSec(0);
       }
+
       await navigate({ to: '/editor/$projectId', params: { projectId: targetProjectId } });
-      // 跳转成功后立即重置草稿，确保再次进入 /create 开启全新项目而不污染旧工作区
+      // 跳转成功后立即重置草稿并释放本地缩略图 ObjectURL
       useHarnessEntryStore.getState().resetHarnessEntry();
       dubFileRef.current = null;
       dubFileKeyRef.current = null;
       setUploadedDub(null);
       setDubReceipt('');
       setDubError('');
+      setTtsManualOverride(false);
     } catch (e) {
       toast(asText((e as { message?: unknown })?.message ?? e), 'error');
     } finally {
@@ -479,6 +559,7 @@ export function HarnessEntryPage() {
     }
   }, [
     assets,
+    detectedSpeechNames.length,
     dubValues,
     ensureDraftWorkspace,
     intakeText,
@@ -486,166 +567,147 @@ export function HarnessEntryPage() {
     prepareError,
     selectedMaterialIds,
     t,
+    ttsManualOverride,
     uploadedDub,
     videoTypeId,
   ]);
 
-  const videoTypeOptions = types.length > 0
-    ? types
-    : [{ id: 'knowledge_longform', name: 'knowledge_longform' }];
+  const videoTypeOptions: TypeListItem[] =
+    types.length > 0
+      ? types
+      : [
+          {
+            id: 'knowledge_longform',
+            name: '知识区长片',
+            description: '高密度信息输出与强逻辑拆解，配结构化章节、信息卡与 B-roll',
+            builtin: true,
+            tags: ['知识', '科学科普'],
+            cover_url: '/api/type-maker/covers/knowledge_longform',
+            sort_order: 10,
+          },
+        ];
+
+  const canStart = Boolean(intakeText.trim()) || assets.some((a) => a.assetId && a.status !== 'uploading');
 
   return (
     <div className="h-full overflow-y-auto bg-surface text-on-surface">
-      <div className="max-w-[980px] mx-auto px-6 py-8 space-y-5">
-        <header className="space-y-1.5">
-          <h1 className="text-[26px] font-bold tracking-tight">{t('harnessEntry.title')}</h1>
-          <p className="text-body-sm text-on-surface-variant">{t('harnessEntry.subtitle')}</p>
+      <div className="max-w-[1220px] mx-auto px-5 sm:px-8 pt-4 pb-12 space-y-8">
+        {/* 极轻量右上角次级导航（绝不喧宾夺主） */}
+        <div className="flex items-center justify-end gap-3 text-[11px] text-on-surface-variant">
+          <Link to="/voice" className="hover:text-on-surface transition-colors">
+            {t('harnessEntry.goVoiceLibrary')}
+          </Link>
+          <span className="opacity-35" aria-hidden="true">·</span>
+          <Link to="/types" className="hover:text-on-surface transition-colors">
+            {t('harnessEntry.goTypeMaker')}
+          </Link>
+          <span className="opacity-35" aria-hidden="true">·</span>
+          <Link to="/create-legacy" className="hover:text-on-surface transition-colors">
+            {t('harnessEntry.goLegacyWizard')}
+          </Link>
+        </div>
+
+        {/* 居中旗舰 Slogan Hero */}
+        <header className="text-center space-y-2 pt-2">
+          <h1
+            data-testid="harness-hero-slogan"
+            className="font-display text-[28px] sm:text-[34px] font-bold tracking-tight text-on-surface leading-tight"
+          >
+            {t('harnessEntry.slogan')}
+          </h1>
+          <p className="text-body-sm text-on-surface-variant max-w-xl mx-auto">
+            {t('harnessEntry.heroSubtitle')}
+          </p>
         </header>
 
         {prepareError && (
-          <div className="rounded-cw-md border border-error/40 bg-error/10 px-4 py-3 text-body-sm text-error">
+          <div className="max-w-[780px] mx-auto rounded-cw-md border border-error/40 bg-error/10 px-4 py-3 text-body-sm text-error">
             {t('harnessEntry.workspaceFailed', { v0: prepareError })}
           </div>
         )}
 
-        {/* 主输入框复合内容 */}
-        <section
-          data-testid="harness-composer"
-          className="rounded-cw-lg border border-outline-variant/30 bg-surface-container/70 p-4 space-y-3"
-        >
-          <textarea
-            data-testid="harness-intake-text"
-            value={intakeText}
-            onChange={(e) => setIntakeText(e.target.value)}
-            placeholder={t('harnessEntry.placeholder')}
-            rows={4}
-            className="w-full resize-y rounded-cw-md bg-surface border border-outline-variant/35 px-3.5 py-3 text-body-sm text-on-surface outline-none focus:border-primary"
+        {/* 中央一体化创作框（内嵌上传 / 素材库 / TTS 口播感知 / 发送） */}
+        <div className="space-y-4">
+          <HarnessComposer
+            intakeText={intakeText}
+            onIntakeTextChange={setIntakeText}
+            onFiles={(f) => void handleFiles(f)}
+            onStart={() => void handleStart()}
+            uploading={uploading}
+            preparing={preparing}
+            starting={starting}
+            canStart={canStart}
+            materialSources={materialSources}
+            selectedMaterialIds={selectedMaterialIds}
+            onToggleMaterial={toggleMaterial}
+            dubOptionSources={dubOptionSources}
+            voicesCount={voices.length}
+            selectedVoiceLabel={selectedVoiceLabel}
+            uploadedDubName={uploadedDub?.fileName || ''}
+            onDubValuesChange={handleDubValues}
+            dubUploading={dubUploading}
+            dubReceipt={dubReceipt}
+            dubError={dubError}
+            detectedSpeechNames={detectedSpeechNames}
+            hasRecognizingAssets={hasRecognizingAssets}
+            ttsManualOverride={ttsManualOverride}
+            onToggleTtsOverride={handleToggleTtsOverride}
           />
-          <div className="flex items-center gap-2 flex-wrap">
-            <input
-              ref={fileInputRef}
-              data-testid="harness-file-input"
-              type="file"
-              multiple
-              accept="video/*,audio/*,image/*"
-              className="hidden"
-              onChange={(e) => {
-                void handleFiles(e.target.files);
-                e.target.value = '';
-              }}
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={uploading || preparing}
-              onClick={() => fileInputRef.current?.click()}
+
+          {/* 多模态识别回显区（有上传素材时优雅展开，与创作框同宽对齐） */}
+          {assets.length > 0 && (
+            <section
+              data-testid="harness-recognition-list"
+              className="w-full max-w-[780px] mx-auto space-y-2.5"
             >
-              {uploading ? t('harnessEntry.uploading') : t('harnessEntry.addFiles')}
-            </Button>
-            <span className="text-caption text-on-surface-variant">{t('harnessEntry.uploadHint')}</span>
-            {preparing && (
-              <span className="text-caption text-on-surface-variant">
-                {t('harnessEntry.workspacePreparing')}
-              </span>
-            )}
-          </div>
-        </section>
-
-        {/* 识别回显区 */}
-        {assets.length > 0 && (
-          <section className="space-y-3" data-testid="harness-recognition-list">
-            {assets.map((asset) => (
-              <RecognitionCard
-                key={asset.id}
-                asset={asset}
-                onRemove={(id) => removeAsset(id)}
-                onRetry={(a) => void handleRetry(a)}
-              />
-            ))}
-          </section>
-        )}
-
-        {/* 下置核心配置栏 */}
-        <section
-          data-testid="harness-config-bar"
-          className="rounded-cw-lg border border-outline-variant/30 bg-surface-container/70 p-4 space-y-3"
-        >
-          <div className="grid gap-3 md:grid-cols-3">
-            <div className="space-y-1.5">
-              <label className="text-label-sm text-on-surface-variant block">
-                {t('harnessEntry.materialsLabel')}
-              </label>
-              {materialSources.length === 0 ? (
-                <p className="text-caption text-on-surface-variant/70">{t('harnessEntry.noMaterials')}</p>
-              ) : (
-                <div className="flex flex-wrap gap-2" data-testid="harness-material-picker">
-                  {materialSources.map((src) => (
-                    <label key={src.id} className="flex items-center gap-1.5 text-caption cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={selectedMaterialIds.includes(src.id)}
-                        onChange={() => toggleMaterial(src.id)}
-                      />
-                      <span className="truncate max-w-[160px]">{src.name}</span>
-                    </label>
-                  ))}
+              <div className="flex items-center justify-between gap-2 flex-wrap px-0.5">
+                <div className="flex items-center gap-2 flex-wrap text-[11px] text-on-surface-variant">
+                  <span className="font-semibold text-on-surface">
+                    {t('harnessEntry.recognitionSummary', { v0: assets.length })}
+                  </span>
+                  {readyCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                      {t('harnessEntry.recognitionReadyCount', { v0: readyCount })}
+                    </span>
+                  )}
+                  {assets.length - readyCount > 0 && hasRecognizingAssets && (
+                    <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary">
+                      {t('harnessEntry.recognitionPendingCount', { v0: assets.length - readyCount })}
+                    </span>
+                  )}
+                  {detectedSpeechNames.length > 0 && !ttsManualOverride && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+                      <Mic className="w-3 h-3" />
+                      <span>{t('harnessEntry.speechDetectedSummary')}</span>
+                    </span>
+                  )}
                 </div>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-label-sm text-on-surface-variant block" htmlFor="harness-video-type">
-                {t('harnessEntry.videoTypeLabel')}
-              </label>
-              <select
-                id="harness-video-type"
-                data-testid="harness-video-type"
-                value={videoTypeId}
-                onChange={(e) => setVideoType(e.target.value)}
-                className="w-full rounded-cw-sm bg-surface border border-outline-variant/35 px-2 py-1.5 text-body-sm"
-              >
-                {videoTypeOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>{opt.name}</option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <span className="text-label-sm text-on-surface-variant block">
-                {t('harnessEntry.ttsLabel')}
-              </span>
-              <Slot
-                name="create.dub"
-                context={{ backendOnline: true, hasTimeline: false }}
-                optionSources={dubOptionSources}
-                fallback={<p className="text-caption text-on-surface-variant/70">{t('harnessEntry.ttsFallback')}</p>}
-                onValuesChange={handleDubValues}
-              />
-              {(dubUploading || dubReceipt || dubError) && (
-                <p
-                  data-testid="harness-dub-receipt"
-                  className={`text-caption ${dubError ? 'text-error' : 'text-on-surface-variant'}`}
-                >
-                  {dubUploading
-                    ? t('harnessEntry.dubUploading')
-                    : dubError
-                      ? t('harnessEntry.dubUploadFailed', { v0: dubError })
-                      : dubReceipt}
-                </p>
-              )}
-            </div>
-          </div>
+                <span className="inline-flex items-center gap-1 text-[10px] text-on-surface-variant/70">
+                  <Sparkles className="w-3 h-3 text-primary" />
+                  <span>SSE</span>
+                </span>
+              </div>
 
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              data-testid="harness-start"
-              disabled={starting || uploading || preparing}
-              onClick={() => void handleStart()}
-            >
-              {starting ? t('harnessEntry.starting') : t('harnessEntry.startCreate')}
-            </Button>
-          </div>
-        </section>
+              <div className="space-y-2">
+                {assets.map((asset) => (
+                  <RecognitionCard
+                    key={asset.id}
+                    asset={asset}
+                    onRemove={(id) => removeAsset(id)}
+                    onRetry={(a) => void handleRetry(a)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+
+        {/* 下方 4 列视频类型视觉卡片网格（封面 + 标题 + 描述 + Tag） */}
+        <HarnessTypeGrid
+          types={videoTypeOptions}
+          selectedTypeId={videoTypeId}
+          onSelect={setVideoType}
+        />
       </div>
     </div>
   );

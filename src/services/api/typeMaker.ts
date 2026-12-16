@@ -66,6 +66,9 @@ export interface TypeDefinition {
   persona_mapping: Record<string, PersonaMappingItem>;
   post_process?: Record<string, unknown>;
   tags?: string[];
+  cover_image?: string;
+  cover_url?: string;
+  sort_order?: number;
   /** 类型规范（PRD Part I F1/F3/F14） */
   prompts?: Record<string, PromptSlot>;
   param_rules?: ParamRule[];
@@ -104,6 +107,8 @@ export interface TypeListItem {
   description: string;
   builtin: boolean;
   tags: string[];
+  cover_url?: string;
+  sort_order?: number;
 }
 
 export interface TypePreviewResult {
@@ -201,6 +206,17 @@ export interface GenreCheckResult {
 export const typeMakerApi = {
   async list(): Promise<TypeListItem[]> {
     const { data } = await getApiClient().get<TypeListItem[]>('/api/type-maker/list');
+    return data;
+  },
+
+  async uploadCover(typeId: string, file: File): Promise<{ cover_url: string }> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await getApiClient().post<{ cover_url: string }>(
+      `/api/type-maker/${encodeURIComponent(typeId)}/cover`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
     return data;
   },
 

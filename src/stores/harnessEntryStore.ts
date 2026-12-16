@@ -29,6 +29,16 @@ export interface HarnessEntryState {
 
 const DEFAULT_VIDEO_TYPE = 'knowledge_longform';
 
+function revokePreview(url?: string): void {
+  if (url && url.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // 忽略已释放或环境不支持的 URL
+    }
+  }
+}
+
 export const useHarnessEntryStore = create<HarnessEntryState>((set) => ({
   intakeText: '',
   assets: [],
@@ -45,7 +55,12 @@ export const useHarnessEntryStore = create<HarnessEntryState>((set) => ({
   addAsset: (a) => set((s) => ({ assets: [...s.assets, a] })),
   updateAsset: (id, patch) =>
     set((s) => ({ assets: s.assets.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
-  removeAsset: (id) => set((s) => ({ assets: s.assets.filter((a) => a.id !== id) })),
+  removeAsset: (id) =>
+    set((s) => {
+      const target = s.assets.find((a) => a.id === id);
+      if (target?.previewUrl) revokePreview(target.previewUrl);
+      return { assets: s.assets.filter((a) => a.id !== id) };
+    }),
   setSelectedMaterials: (ids) => set({ selectedMaterialIds: ids }),
   setVideoType: (id) => set({ videoTypeId: id }),
   setPersonaId: (id) => set({ personaId: id }),
@@ -54,16 +69,21 @@ export const useHarnessEntryStore = create<HarnessEntryState>((set) => ({
     set({ draftProjectId: projectId, workspaceRoot, workspaceReady: true }),
   setUploading: (v) => set({ uploading: v }),
   resetHarnessEntry: () =>
-    set({
-      intakeText: '',
-      assets: [],
-      selectedMaterialIds: [],
-      videoTypeId: DEFAULT_VIDEO_TYPE,
-      personaId: 'default',
-      pluginId: DEFAULT_VIDEO_TYPE,
-      draftProjectId: '',
-      workspaceRoot: '',
-      workspaceReady: false,
-      uploading: false,
+    set((s) => {
+      for (const a of s.assets) {
+        if (a.previewUrl) revokePreview(a.previewUrl);
+      }
+      return {
+        intakeText: '',
+        assets: [],
+        selectedMaterialIds: [],
+        videoTypeId: DEFAULT_VIDEO_TYPE,
+        personaId: 'default',
+        pluginId: DEFAULT_VIDEO_TYPE,
+        draftProjectId: '',
+        workspaceRoot: '',
+        workspaceReady: false,
+        uploading: false,
+      };
     }),
 }));
