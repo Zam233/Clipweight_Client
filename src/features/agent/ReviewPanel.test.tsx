@@ -23,6 +23,11 @@ vi.mock('@/services/api', () => ({
     proceed: mocks.proceed,
     dispatchPlan: mocks.dispatchPlan,
     getSession: mocks.getSession,
+    getPlanQuote: vi.fn().mockResolvedValue({ quote: null }),
+    patchPlan: vi.fn().mockResolvedValue({ production_plan: {} }),
+  },
+  projectSubtitlesApi: {
+    patchPlanSubtitleChapter: vi.fn().mockResolvedValue({}),
   },
   pipelineApi: { runAsync: mocks.runAsync, getResult: mocks.getResult },
 }));

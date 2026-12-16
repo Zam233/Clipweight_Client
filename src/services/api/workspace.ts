@@ -1,5 +1,6 @@
 import { getApiClient } from './client';
 import { apiBase } from './sse';
+import type { AssetRecognition, RecognitionSummary } from '@/types/harnessEntry';
 
 /**
  * 工作区（PRD docs/workspace-prd-2026-10-24.md）
@@ -77,6 +78,8 @@ export interface WorkspaceMaterial {
     evidence?: Record<string, string>;
   };
   indexed_at?: string;
+  /** #13：识别摘要（后端识别完成后回填） */
+  recognition_summary?: RecognitionSummary;
 }
 
 /** 子 agent 报告（v2 DTO：机器事实来自 AgentResult；正文是自由 Markdown） */
@@ -198,13 +201,44 @@ export const workspaceApi = {
   },
 
   /** 上传到 materials/<kind>/（后端落盘后会同步索引一次） */
-  async upload(projectId: string, file: File): Promise<{ saved: string; kind: string; scan: ScanReport }> {
+  async upload(projectId: string, file: File): Promise<{
+    saved: string;
+    kind: string;
+    scan: ScanReport;
+    /** #13：后端返回素材标识并异步触发识别 */
+    rel_path?: string;
+    sha256?: string;
+    asset_id?: string;
+    recognition?: { status: string; error?: string; summary?: Record<string, unknown> };
+  }> {
     const form = new FormData();
     form.append('file', file);
     const { data } = await getApiClient().post(
       `/api/workspace/${encodeURIComponent(projectId)}/materials`,
       form,
       { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+    return data;
+  },
+
+  /** #13：读取素材结构化识别结果 */
+  async recognition(projectId: string, assetId: string): Promise<AssetRecognition> {
+    const { data } = await getApiClient().get(
+      `/api/workspace/${encodeURIComponent(projectId)}/materials/${encodeURIComponent(assetId)}/recognition`,
+    );
+    return data as AssetRecognition;
+  },
+
+  /** #13：触发/重试素材识别 */
+  async recognize(projectId: string, assetId: string, body: { force?: boolean; features?: string[]; role?: string } = {}): Promise<{
+    project_id: string;
+    asset_id: string;
+    status: string;
+    recognition?: AssetRecognition | null;
+  }> {
+    const { data } = await getApiClient().post(
+      `/api/workspace/${encodeURIComponent(projectId)}/materials/${encodeURIComponent(assetId)}/recognize`,
+      body,
     );
     return data;
   },

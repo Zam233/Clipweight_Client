@@ -27,6 +27,7 @@ import type { TaskEvent } from '@/types/task';
 import { supervisorApi } from '@/services/api';
 import { ThinkingDisclosure } from './ThinkingDisclosure';
 import { RunningSubagents } from './RunningSubagents';
+import { SpeechEditPlanPanel } from '@/features/harness-entry/SpeechEditPlanPanel';
 import { SceneTeamBoard } from './SceneTeamBoard';
 import { LiveStreamBanner } from './LiveStreamBanner';
 import { CopilotSimpleRunView } from './CopilotSimpleRunView';
@@ -36,7 +37,7 @@ import { ExecPermissionDialog } from '@/features/supervisor/ExecPermissionDialog
 import type { PendingExecApproval } from '@/types/supervisor';
 
 function SceneTeamBoardSection({ taskId }: { taskId: string }) {
-  const sceneStatusById = useTaskStore((s) => s.sceneStatusById);
+  const sceneStatusById = useTaskStore((s) => s.sceneStatusById) || {};
   const openTab = useCopilotStore((s) => s.openTab);
   const scenes = React.useMemo(
     () =>
@@ -844,6 +845,8 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
   const resume = useTaskStore((s) => s.resume);
   const cancel = useTaskStore((s) => s.cancel);
   const inject = useTaskStore((s) => s.inject);
+  // 订阅场景状态（渲染期不再直读 getState；测试 stub/局部 mock 缺字段时也能安全降级）
+  const storeSceneStatus = useTaskStore((s) => s.sceneStatusById) || {};
   // PRD B11：「查看结果」滚到产物区（终态任务不重新跑，只让人看结论）
   const [showArtifacts, setShowArtifacts] = React.useState(false);
   /**
@@ -966,7 +969,7 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
       </div>
 
       {task && (() => {
-        const storeScenes = useTaskStore.getState().sceneStatusById || {};
+        const storeScenes = storeSceneStatus;
         const fallbackScenes = Object.values(storeScenes).map((entry) => ({
           scene_id: entry.scene_id,
           status: entry.status,
@@ -994,6 +997,9 @@ export function CopilotTaskRunTab({ taskId }: { taskId: string }) {
           />
         );
       })()}
+
+      {/* #13：口播剪辑决策审阅/编辑（确认消息交回主 Agent 自主应用，不绕过 Harness） */}
+      <SpeechEditPlanPanel taskId={effectiveTaskId} />
 
       {/* 只有拿到**完整** task（含 usage/limits）才渲染用量；只有 id 的半成品对象
           会让这里读 undefined 崩掉——宁可少一块，也不要把面板打崩 */}

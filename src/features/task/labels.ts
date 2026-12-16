@@ -87,6 +87,8 @@ export const EVENT_CN: Record<TaskEventType, string> = {
   get scene_status_update() { return i18nT('eventLabels.sceneStatusUpdate'); },
   get scene_team_merge() { return i18nT('eventLabels.sceneTeamMerge'); },
   get delivery_summary() { return i18nT('eventLabels.deliverySummary'); },
+  get speech_edit_plan_updated() { return i18nT('eventLabels.speechEditPlanUpdated'); },
+  get speech_edit_plan_applied() { return i18nT('eventLabels.speechEditPlanApplied'); },
 };
 
 /**

@@ -197,6 +197,10 @@ export interface RequirementsInitRequest {
   script_text?: string;
   audio_duration_sec?: number;
   extra?: Record<string, unknown>;
+  /** #13：主输入框复合内容原文（后端模型解构并保留原文） */
+  intake_text?: string;
+  /** #13：口播原片/素材引用 `{asset_id|rel_path, kind?, role?}` */
+  source_assets?: Array<Record<string, unknown>>;
 }
 
 export interface RequirementsChatRequest {
@@ -206,6 +210,9 @@ export interface RequirementsChatRequest {
   project_id?: string;
   /** R4-FE-1（#5）：用户在 Copilot 输入栏通过 @幕/@片段/@轨道 显式引用的上下文实体 */
   context_refs?: Array<{ kind: 'scene' | 'clip' | 'track'; id: string; label: string }>;
+  /** #13：复合内容原文 + 原素材引用（可选） */
+  intake_text?: string;
+  source_assets?: Array<Record<string, unknown>>;
 }
 
 // ── Persona Forge ──

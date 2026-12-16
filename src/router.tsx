@@ -23,6 +23,7 @@ const lazyPage = <T extends Record<string, React.ComponentType>>(
 ) => lazy(() => factory().then((m) => ({ default: m[exportName] })));
 
 const CreatePage = lazyPage(() => import('./pages/CreatePage'), 'CreatePage');
+const HarnessEntryPage = lazyPage(() => import('./features/harness-entry/HarnessEntryPage'), 'HarnessEntryPage');
 const TypesPage = lazyPage(() => import('./pages/TypesPage'), 'TypesPage');
 const PluginsPage = lazyPage(() => import('./pages/PluginsPage'), 'PluginsPage');
 const EditorPage = lazyPage(() => import('./pages/EditorPage'), 'EditorPage');
@@ -114,6 +115,14 @@ const indexRoute = createRoute({
 const createRouteEntry = createRoute({
   getParentRoute: () => appShellRoute,
   path: '/create',
+  component: HarnessEntryPage,
+  errorComponent: RouteErrorFallback,
+});
+
+// #13：旧分步向导保留为显式 legacy 入口（验收通过后再评估移除）
+const createLegacyRouteEntry = createRoute({
+  getParentRoute: () => appShellRoute,
+  path: '/create-legacy',
   component: CreatePage,
   errorComponent: RouteErrorFallback,
 });
@@ -373,6 +382,7 @@ const routeTree = rootRoute.addChildren([
   appShellRoute.addChildren([
     indexRoute,
     createRouteEntry,
+    createLegacyRouteEntry,
     projectsRoute,
     typesRoute,
     pluginsStandaloneRoute,

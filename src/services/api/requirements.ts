@@ -54,6 +54,9 @@ export const requirementsApi = {
       visualComments?: VisualComment[];
       attachedMaterialPaths?: string[];
       contextRefs?: ContextRefItem[];
+      /** #13：复合内容原文与原素材引用（可选） */
+      intakeText?: string;
+      sourceAssets?: Array<Record<string, unknown>>;
     },
   ): Promise<Record<string, unknown>> {
     const base = apiBase();
@@ -70,6 +73,12 @@ export const requirementsApi = {
     }
     if (opts?.contextRefs && opts.contextRefs.length > 0) {
       form.append('context_refs_json', JSON.stringify(opts.contextRefs));
+    }
+    if (opts?.intakeText) {
+      form.append('intake_text', opts.intakeText);
+    }
+    if (opts?.sourceAssets && opts.sourceAssets.length > 0) {
+      form.append('source_assets_json', JSON.stringify(opts.sourceAssets));
     }
     // S16：透传 signal 且不静默吞掉 401/网络异常
     const token = await fetchSseToken({ throwOnAuthOrNetwork: true, signal });

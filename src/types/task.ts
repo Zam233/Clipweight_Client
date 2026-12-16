@@ -144,7 +144,10 @@ export type TaskEventType =
   | 'scene_team_init'
   | 'scene_status_update'
   | 'scene_team_merge'
-  | 'delivery_summary';
+  | 'delivery_summary'
+  // #13 Harness 化创作入口：口播剪辑决策事件（与后端同步）
+  | 'speech_edit_plan_updated'
+  | 'speech_edit_plan_applied';
 
 export interface PlanStep {
   id: string;
