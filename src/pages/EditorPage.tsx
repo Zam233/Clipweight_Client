@@ -152,9 +152,11 @@ export function EditorPage() {
     beatBpm: number | null;
     shotFloorPolicy: string;
     shotCapPolicy: string;
-    /** #13：Harness 入口复合输入原文与原素材引用 */
+    /** #13：Harness 入口复合输入原文、原素材引用、配音偏好与真 Harness 入口标记 */
     intakeText: string;
     sourceAssets: Array<Record<string, unknown>>;
+    ttsPreference: import('@/types/harnessEntry').TtsPreference | null;
+    harnessEntry: boolean;
   } | null>(null);
 
   // Auto-start the requirements Agent when launched from HomePage (panel-independent).
@@ -202,9 +204,17 @@ export function EditorPage() {
             shotCapPolicy: preResetProject.shotCapPolicy,
             intakeText: preResetProject.requirementsIntakeText,
             sourceAssets: preResetProject.requirementsSourceAssets,
+            ttsPreference: preResetProject.requirementsTtsPreference,
+            harnessEntry: preResetProject.requirementsHarnessEntry,
           };
         }
         const pendingTopic = pendingReqRef.current.topic;
+        const hasPendingLaunch = Boolean(
+          pendingTopic
+          || pendingReqRef.current.intakeText
+          || (pendingReqRef.current.sourceAssets?.length ?? 0) > 0
+          || pendingReqRef.current.harnessEntry,
+        );
 
         // Reset all stores before loading the new project to prevent
         // stale state from the previous project leaking through.
@@ -218,9 +228,9 @@ export function EditorPage() {
         useAgentStore.getState().resetRequirements();
         useTaskStore.getState().reset();
         useSessionTimelineStore.getState().reset();
-        // 仅在从 HomePage 启动（有 pendingTopic）时清除旧 draft；
+        // 仅在从创作页启动（有待启动参数）时清除旧 draft；
         // 如果是页面刷新/直接导航，保留 24h 会话草稿让用户继续工作
-        if (pendingTopic) clearRequirementsDraft();
+        if (hasPendingLaunch) clearRequirementsDraft();
         useHistoryStore.getState().clear();
         useSelectionStore.getState().deselectAll();
         usePreviewStore.getState().resetPreview();
@@ -272,14 +282,15 @@ export function EditorPage() {
         // 旧实现把这些恢复放在 setLoading(false) 之后的后台续跑里：auto-start 的
         // effect 依赖 [ready, projectId]，ready 一变 true 就用空 topic 跑完并返回，
         // 之后再 setRequirementsTopic 也不会重跑 → 用户看到「创建项目后 Agent 没启动」。
-        if (pendingTopic || pendingReqRef.current?.intakeText
-            || (pendingReqRef.current?.sourceAssets?.length ?? 0) > 0) {
+        if (hasPendingLaunch) {
           const pending = pendingReqRef.current!;
           useProjectStore.getState().setRequirementsTopic(pending.topic);
           useProjectStore.getState().setRequirementsScript(pending.script);
           useProjectStore.getState().setRequirementsAudioDuration(pending.audioDur);
           useProjectStore.getState().setRequirementsIntakeText(pending.intakeText || '');
           useProjectStore.getState().setRequirementsSourceAssets(pending.sourceAssets || []);
+          useProjectStore.getState().setRequirementsTtsPreference(pending.ttsPreference ?? null);
+          useProjectStore.getState().setRequirementsHarnessEntry(Boolean(pending.harnessEntry));
           useProjectStore.getState().setMaterialSourceIds(pending.materialSourceIds);
           useProjectStore.getState().setScriptText(pending.scriptText);
           useProjectStore.getState().setVideoMode(pending.videoMode);

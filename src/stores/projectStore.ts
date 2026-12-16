@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Persona } from '@/types/persona';
+import type { TtsPreference } from '@/types/harnessEntry';
 
 interface ProjectState {
   projectId: string | null;
@@ -28,9 +29,11 @@ interface ProjectState {
   requirementsTopic: string;
   requirementsScript: string;
   requirementsAudioDuration: number;
-  /** #13：Harness 创作入口复合输入原文与原素材引用（随需求会话初始化透传） */
+  /** #13：Harness 创作入口复合输入原文、原素材引用、配音偏好与入口标记 */
   requirementsIntakeText: string;
   requirementsSourceAssets: Array<Record<string, unknown>>;
+  requirementsTtsPreference: TtsPreference | null;
+  requirementsHarnessEntry: boolean;
   /** F-04：创作页的「视频提示词」（自由文本，随任务下发） */
   creativePrompt: string;
   /** F-04：提示词里的「不要什么」（映射到类型 anti_patterns / avoid） */
@@ -84,6 +87,8 @@ interface ProjectState {
   setRequirementsAudioDuration: (v: number) => void;
   setRequirementsIntakeText: (v: string) => void;
   setRequirementsSourceAssets: (v: Array<Record<string, unknown>>) => void;
+  setRequirementsTtsPreference: (v: TtsPreference | null) => void;
+  setRequirementsHarnessEntry: (v: boolean) => void;
   setCreativePrompt: (v: string) => void;
   setCreativeAvoid: (v: string[]) => void;
   setMaterialSourceIds: (ids: string[]) => void;
@@ -124,6 +129,8 @@ export const useProjectStore = create<ProjectState>((set) => ({
   requirementsAudioDuration: 0,
   requirementsIntakeText: '',
   requirementsSourceAssets: [],
+  requirementsTtsPreference: null,
+  requirementsHarnessEntry: false,
   creativePrompt: '',
   creativeAvoid: [],
   materialSourceIds: [],
@@ -159,6 +166,8 @@ export const useProjectStore = create<ProjectState>((set) => ({
   setRequirementsAudioDuration: (v) => set({ requirementsAudioDuration: v }),
   setRequirementsIntakeText: (v) => set({ requirementsIntakeText: v }),
   setRequirementsSourceAssets: (v) => set({ requirementsSourceAssets: v }),
+  setRequirementsTtsPreference: (v) => set({ requirementsTtsPreference: v }),
+  setRequirementsHarnessEntry: (v) => set({ requirementsHarnessEntry: v }),
   setCreativePrompt: (v) => set({ creativePrompt: v }),
   setCreativeAvoid: (v) => set({ creativeAvoid: v }),
   setMaterialSourceIds: (ids) => set({ materialSourceIds: ids }),
@@ -198,6 +207,8 @@ export const useProjectStore = create<ProjectState>((set) => ({
       requirementsAudioDuration: 0,
       requirementsIntakeText: '',
       requirementsSourceAssets: [],
+      requirementsTtsPreference: null,
+      requirementsHarnessEntry: false,
       creativePrompt: '',
       creativeAvoid: [],
       materialSourceIds: [],

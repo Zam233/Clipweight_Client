@@ -20,6 +20,27 @@ export const requirementsApi = {
     return data as { session_id: string; status: string };
   },
 
+  /** 真 Harness 首轮启动：点击「发送」后立即建会话并唤醒主 Agent 自主识别素材与口播 */
+  async harnessStart(request: {
+    project_id: string;
+    intake_text?: string;
+    source_assets?: Array<Record<string, unknown>>;
+    tts_preference?: Record<string, unknown>;
+    category_plugin_id?: string;
+    persona_id?: string;
+    material_source_ids?: string[];
+    workspace_name?: string;
+  }) {
+    const { data } = await getApiClient().post('/api/requirements/harness-start', request);
+    return data as {
+      session_id: string;
+      task_id: string;
+      status: string;
+      project_id: string;
+      workspace_root?: string;
+    };
+  },
+
   /** Send a chat message */
   /**
    * 用户点「停止」：中止本会话正在跑的任务。

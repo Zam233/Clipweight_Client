@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useProjectStore } from '@/stores/projectStore';
 import { useAgentStore } from '@/stores/agentStore';
+import { useTaskStore } from '@/stores/taskStore';
 import { requirementsApi } from '@/services/api';
 import { StreamTimeoutError } from '@/services/api/ssePost';
 import { uid } from '@/lib/utils';
@@ -36,9 +37,14 @@ export function useRequirementsAutoStart(ready: boolean) {
   useEffect(() => {
     if (!ready) return; // 等待项目加载并恢复 requirements 数据后再启动
     if (autoStartedRef.current) return;
-    const topicNow = useProjectStore.getState().requirementsTopic;
-    const intakeNow = useProjectStore.getState().requirementsIntakeText;
-    if (!topicNow && !intakeNow) return;
+    const stInit = useProjectStore.getState();
+    const topicNow = stInit.requirementsTopic;
+    const intakeNow = stInit.requirementsIntakeText;
+    const sourceAssetsNow = stInit.requirementsSourceAssets || [];
+    const harnessEntryNow = Boolean(stInit.requirementsHarnessEntry);
+    const ttsPrefNow = stInit.requirementsTtsPreference;
+    // 2026-12-16：允许「0 字输入 + 纯上传素材」触发自动启动
+    if (!topicNow && !intakeNow && sourceAssetsNow.length === 0) return;
     if (useAgentStore.getState().requirementsMessages.length > 0) return;
     autoStartedRef.current = true;
 
@@ -48,6 +54,51 @@ export function useRequirementsAutoStart(ready: boolean) {
     const forProjectId = st.projectId;
     st.setRequirementsTopic(''); // consume so it won't re-trigger
     st.setRequirementsIntakeText('');
+    st.setRequirementsHarnessEntry(false);
+
+    // ── 真 Harness 首轮启动路径（来自 /create）：点击发送后立即唤醒主 Agent 自主识别与决策 ──
+    if (harnessEntryNow && forProjectId && typeof requirementsApi.harnessStart === 'function') {
+      const ag = useAgentStore.getState();
+      ag.setRequirementsBusy(true);
+      ag.setRequirementsStatus('planning');
+      let unmounted = false;
+      const stale = () => unmounted || useProjectStore.getState().projectId !== forProjectId;
+      (async () => {
+        try {
+          const started = await requirementsApi.harnessStart({
+            project_id: forProjectId,
+            intake_text: intakeNow || '',
+            source_assets: sourceAssetsNow,
+            tts_preference: ttsPrefNow ? (ttsPrefNow as unknown as Record<string, unknown>) : undefined,
+            category_plugin_id: st.pluginId || undefined,
+            persona_id: st.personaId || 'default',
+            material_source_ids: st.materialSourceIds || [],
+            workspace_name: st.projectName || undefined,
+          });
+          if (stale()) return;
+          const ag2 = useAgentStore.getState();
+          ag2.setRequirementsSession(started.session_id);
+          ag2.setRequirementsStatus('planning');
+          // 不变量 #15：拿到新 Task 后原子切换 taskStore.load(taskId)
+          if (started.task_id) {
+            void useTaskStore.getState().load(started.task_id);
+          }
+        } catch (err) {
+          if (stale()) return;
+          const ag2 = useAgentStore.getState();
+          ag2.addRequirementsMessage({
+            id: uid('m'),
+            role: 'assistant',
+            timestamp: new Date().toISOString(),
+            content: asText((err as { message?: unknown })?.message ?? err) || i18nT('feat_agent.k_37aac9aa'),
+          });
+          ag2.setRequirementsStatus('idle');
+        } finally {
+          if (!stale()) useAgentStore.getState().setRequirementsBusy(false);
+        }
+      })();
+      return () => { unmounted = true; };
+    }
 
     const ag = useAgentStore.getState();
     ag.setRequirementsBusy(true);

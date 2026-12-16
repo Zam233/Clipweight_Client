@@ -1,29 +1,26 @@
 import { create } from 'zustand';
-import type { HarnessAsset } from '@/types/harnessEntry';
+import type { StagedHarnessFile } from '@/types/harnessEntry';
 
-/** Harness 化创作入口草稿（#13）。 */
+/** Harness 化创作入口草稿（2026-12-16 真 Harness 重构：发前纯本地暂存，零后端副作用）。 */
 export interface HarnessEntryState {
   intakeText: string;
-  assets: HarnessAsset[];
+  stagedFiles: StagedHarnessFile[];
   selectedMaterialIds: string[];
   videoTypeId: string;
   personaId: string;
   pluginId: string;
-  draftProjectId: string;
-  workspaceRoot: string;
-  workspaceReady: boolean;
-  uploading: boolean;
+  ttsMode: 'auto' | 'force_tts';
+  stagedDubFile: File | null;
 
   setIntakeText: (v: string) => void;
-  addAsset: (a: HarnessAsset) => void;
-  updateAsset: (id: string, patch: Partial<HarnessAsset>) => void;
-  removeAsset: (id: string) => void;
+  addStagedFiles: (items: StagedHarnessFile[]) => void;
+  removeStagedFile: (id: string) => void;
   setSelectedMaterials: (ids: string[]) => void;
   setVideoType: (id: string) => void;
   setPersonaId: (id: string) => void;
   setPluginId: (id: string) => void;
-  setDraftProject: (projectId: string, workspaceRoot: string) => void;
-  setUploading: (v: boolean) => void;
+  setTtsMode: (mode: 'auto' | 'force_tts') => void;
+  setStagedDubFile: (file: File | null) => void;
   resetHarnessEntry: () => void;
 }
 
@@ -41,49 +38,56 @@ function revokePreview(url?: string): void {
 
 export const useHarnessEntryStore = create<HarnessEntryState>((set) => ({
   intakeText: '',
-  assets: [],
+  stagedFiles: [],
   selectedMaterialIds: [],
   videoTypeId: DEFAULT_VIDEO_TYPE,
   personaId: 'default',
   pluginId: DEFAULT_VIDEO_TYPE,
-  draftProjectId: '',
-  workspaceRoot: '',
-  workspaceReady: false,
-  uploading: false,
+  ttsMode: 'auto',
+  stagedDubFile: null,
 
   setIntakeText: (v) => set({ intakeText: v }),
-  addAsset: (a) => set((s) => ({ assets: [...s.assets, a] })),
-  updateAsset: (id, patch) =>
-    set((s) => ({ assets: s.assets.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
-  removeAsset: (id) =>
+  addStagedFiles: (items) =>
     set((s) => {
-      const target = s.assets.find((a) => a.id === id);
+      if (!items.length) return s;
+      const existing = new Set(s.stagedFiles.map((f) => f.id));
+      const added: StagedHarnessFile[] = [];
+      for (const item of items) {
+        if (existing.has(item.id)) {
+          revokePreview(item.previewUrl);
+          continue;
+        }
+        existing.add(item.id);
+        added.push(item);
+      }
+      return added.length ? { stagedFiles: [...s.stagedFiles, ...added] } : s;
+    }),
+  removeStagedFile: (id) =>
+    set((s) => {
+      const target = s.stagedFiles.find((f) => f.id === id);
       if (target?.previewUrl) revokePreview(target.previewUrl);
-      return { assets: s.assets.filter((a) => a.id !== id) };
+      return { stagedFiles: s.stagedFiles.filter((f) => f.id !== id) };
     }),
   setSelectedMaterials: (ids) => set({ selectedMaterialIds: ids }),
   setVideoType: (id) => set({ videoTypeId: id }),
   setPersonaId: (id) => set({ personaId: id }),
   setPluginId: (id) => set({ pluginId: id }),
-  setDraftProject: (projectId, workspaceRoot) =>
-    set({ draftProjectId: projectId, workspaceRoot, workspaceReady: true }),
-  setUploading: (v) => set({ uploading: v }),
+  setTtsMode: (mode) => set({ ttsMode: mode }),
+  setStagedDubFile: (file) => set({ stagedDubFile: file }),
   resetHarnessEntry: () =>
     set((s) => {
-      for (const a of s.assets) {
-        if (a.previewUrl) revokePreview(a.previewUrl);
+      for (const f of s.stagedFiles) {
+        if (f.previewUrl) revokePreview(f.previewUrl);
       }
       return {
         intakeText: '',
-        assets: [],
+        stagedFiles: [],
         selectedMaterialIds: [],
         videoTypeId: DEFAULT_VIDEO_TYPE,
         personaId: 'default',
         pluginId: DEFAULT_VIDEO_TYPE,
-        draftProjectId: '',
-        workspaceRoot: '',
-        workspaceReady: false,
-        uploading: false,
+        ttsMode: 'auto',
+        stagedDubFile: null,
       };
     }),
 }));

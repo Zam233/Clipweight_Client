@@ -8,7 +8,6 @@ import {
   FolderKanban,
   Loader2,
   Mic,
-  MicOff,
   Plus,
   Sparkles,
   Upload,
@@ -26,9 +25,8 @@ export interface HarnessComposerProps {
   onIntakeTextChange: (value: string) => void;
   onFiles: (files: FileList | File[] | null) => void;
   onStart: () => void;
-  uploading: boolean;
-  preparing: boolean;
   starting: boolean;
+  sendingLabel?: string;
   canStart: boolean;
   materialSources: MaterialSourceOption[];
   selectedMaterialIds: string[];
@@ -36,31 +34,26 @@ export interface HarnessComposerProps {
   dubOptionSources: Record<string, Array<{ value: string; label: string }>>;
   voicesCount: number;
   selectedVoiceLabel: string;
-  uploadedDubName: string;
+  stagedDubName: string;
   onDubValuesChange: (vals: Record<string, unknown>) => void;
-  dubUploading: boolean;
-  dubReceipt: string;
-  dubError: string;
-  detectedSpeechNames: string[];
-  hasRecognizingAssets: boolean;
-  ttsManualOverride: boolean;
-  onToggleTtsOverride: () => void;
+  ttsMode: 'auto' | 'force_tts';
+  onTtsModeChange: (mode: 'auto' | 'force_tts') => void;
 }
 
 /**
- * 居中旗舰多模态创作框：
- * - 支持全区拖放 + 剪贴板粘贴文件 + Ctrl/Cmd+Enter 启动
- * - 底部内嵌 3 个紧凑工具入口（[+] 上传资源 / 素材库多选弹层 / TTS 配音插件弹层）+ [↑ 发送]
- * - 自动联动 Harness 口播识别结果：检测到口播原声时自动提示免配音，同时允许手动覆盖
+ * 居中旗舰多模态创作框（2026-12-16 真 Harness 重构）：
+ * - 全区拖放 + 剪贴板粘贴文件 + Ctrl/Cmd+Enter 启动
+ * - 选文件 / 选配音文件均纯本地暂存（零提前建库/上传/识别）
+ * - 配音弹层严守不变量 #25（<Slot name="create.dub" />），只采集用户配音偏好，
+ *   点击「发送」后由主 Agent 自主识别口播原声并决定是否免配音。
  */
 export function HarnessComposer({
   intakeText,
   onIntakeTextChange,
   onFiles,
   onStart,
-  uploading,
-  preparing,
   starting,
+  sendingLabel,
   canStart,
   materialSources,
   selectedMaterialIds,
@@ -68,15 +61,10 @@ export function HarnessComposer({
   dubOptionSources,
   voicesCount,
   selectedVoiceLabel,
-  uploadedDubName,
+  stagedDubName,
   onDubValuesChange,
-  dubUploading,
-  dubReceipt,
-  dubError,
-  detectedSpeechNames,
-  hasRecognizingAssets,
-  ttsManualOverride,
-  onToggleTtsOverride,
+  ttsMode,
+  onTtsModeChange,
 }: HarnessComposerProps) {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -84,9 +72,6 @@ export function HarnessComposer({
   const dragDepthRef = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [openPanel, setOpenPanel] = useState<'none' | 'materials' | 'tts'>('none');
-
-  const hasDetectedSpeech = detectedSpeechNames.length > 0;
-  const ttsAutoSuppressed = hasDetectedSpeech && !ttsManualOverride && !uploadedDubName;
 
   // 点击外部或按 Escape 关闭悬浮弹层
   useEffect(() => {
@@ -107,11 +92,13 @@ export function HarnessComposer({
     };
   }, [openPanel]);
 
-  const ttsPillText = ttsAutoSuppressed
-    ? t('harnessEntry.ttsAutoSkipped')
-    : uploadedDubName
-      ? uploadedDubName
-      : selectedVoiceLabel || t('harnessEntry.ttsButton');
+  const ttsPillText = stagedDubName
+    ? stagedDubName
+    : selectedVoiceLabel
+      ? selectedVoiceLabel
+      : ttsMode === 'force_tts'
+        ? t('harnessEntry.ttsForceShort')
+        : t('harnessEntry.ttsSmartButton');
 
   return (
     <section
@@ -158,6 +145,7 @@ export function HarnessComposer({
       <textarea
         data-testid="harness-intake-text"
         value={intakeText}
+        disabled={starting}
         onChange={(e) => onIntakeTextChange(e.target.value)}
         onPaste={(e) => {
           const files = e.clipboardData?.files;
@@ -167,14 +155,14 @@ export function HarnessComposer({
           }
         }}
         onKeyDown={(e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !starting && !uploading && !preparing) {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !starting) {
             e.preventDefault();
             onStart();
           }
         }}
         placeholder={t('harnessEntry.heroPlaceholder')}
         rows={4}
-        className="w-full min-h-[112px] max-h-[260px] resize-y bg-transparent px-4 pt-4 pb-2 text-body text-on-surface placeholder:text-on-surface-variant/65 !outline-none focus:!outline-none focus-visible:!outline-none focus-visible:ring-0"
+        className="w-full min-h-[112px] max-h-[260px] resize-y bg-transparent px-4 pt-4 pb-2 text-body text-on-surface placeholder:text-on-surface-variant/65 !outline-none focus:!outline-none focus-visible:!outline-none focus-visible:ring-0 disabled:opacity-60"
       />
 
       {/* 底部内嵌一体化工具栏 */}
@@ -197,21 +185,17 @@ export function HarnessComposer({
             }}
           />
 
-          {/* 1. [+] 上传资源 */}
+          {/* 1. [+] 添加本地素材（纯本地暂存） */}
           <button
             type="button"
             data-testid="harness-upload-btn"
-            disabled={uploading || preparing}
+            disabled={starting}
             title={t('harnessEntry.uploadTooltip')}
             aria-label={t('harnessEntry.addFiles')}
             onClick={() => fileInputRef.current?.click()}
             className="inline-flex items-center justify-center w-9 h-9 rounded-cw-sm border border-outline-variant/40 bg-surface text-on-surface hover:border-primary/50 hover:bg-surface-container-high disabled:opacity-50 transition-colors cursor-pointer"
           >
-            {uploading || preparing ? (
-              <Loader2 className="w-4 h-4 animate-spin text-primary" />
-            ) : (
-              <Plus className="w-4 h-4" />
-            )}
+            <Plus className="w-4 h-4" />
           </button>
 
           {/* 2. 选择素材库 Popover 触发器 */}
@@ -219,10 +203,11 @@ export function HarnessComposer({
             <button
               type="button"
               data-testid="harness-materials-trigger"
+              disabled={starting}
               aria-expanded={openPanel === 'materials'}
               title={t('harnessEntry.materialsTooltip')}
               onClick={() => setOpenPanel((p) => (p === 'materials' ? 'none' : 'materials'))}
-              className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-cw-sm border text-caption font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-cw-sm border text-caption font-medium transition-colors cursor-pointer disabled:opacity-50 ${
                 selectedMaterialIds.length > 0 || openPanel === 'materials'
                   ? 'border-primary/55 bg-primary/10 text-primary'
                   : 'border-outline-variant/40 bg-surface text-on-surface-variant hover:text-on-surface hover:border-outline'
@@ -236,7 +221,6 @@ export function HarnessComposer({
               </span>
             </button>
 
-            {/* 素材库多选浮层（常驻 DOM + hidden 切换，保持状态与测试可访问性稳定） */}
             <div
               data-testid="harness-materials-popover"
               hidden={openPanel !== 'materials'}
@@ -246,10 +230,7 @@ export function HarnessComposer({
                 <span className="text-[12px] font-semibold text-on-surface">
                   {t('harnessEntry.materialsLabel')}
                 </span>
-                <Link
-                  to="/plugins"
-                  className="text-[11px] text-primary hover:underline"
-                >
+                <Link to="/plugins" className="text-[11px] text-primary hover:underline">
                   {t('harnessEntry.goPlugins')}
                 </Link>
               </div>
@@ -286,38 +267,23 @@ export function HarnessComposer({
             </div>
           </div>
 
-          {/* 3. 选择 TTS 配音 Popover 触发器（不变量 #25 + Harness 口播自动感知） */}
+          {/* 3. 选择 TTS 配音偏好 Popover 触发器（不变量 #25；发后由主 Agent 识别口播裁决） */}
           <div className="relative">
             <button
               type="button"
               data-testid="harness-tts-trigger"
+              disabled={starting}
               aria-expanded={openPanel === 'tts'}
-              title={
-                ttsAutoSuppressed
-                  ? t('harnessEntry.ttsAutoSkippedTitle')
-                  : t('harnessEntry.ttsTooltip')
-              }
+              title={t('harnessEntry.ttsTooltip')}
               onClick={() => setOpenPanel((p) => (p === 'tts' ? 'none' : 'tts'))}
-              className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-cw-sm border text-[12px] font-medium transition-colors cursor-pointer ${
-                ttsAutoSuppressed
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                  : openPanel === 'tts' || selectedVoiceLabel || uploadedDubName
-                    ? 'border-primary/55 bg-primary/10 text-primary'
-                    : 'border-outline-variant/40 bg-surface text-on-surface-variant hover:text-on-surface hover:border-outline'
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-cw-sm border text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+                openPanel === 'tts' || selectedVoiceLabel || stagedDubName || ttsMode === 'force_tts'
+                  ? 'border-primary/55 bg-primary/10 text-primary'
+                  : 'border-outline-variant/40 bg-surface text-on-surface-variant hover:text-on-surface hover:border-outline'
               }`}
             >
-              {ttsAutoSuppressed ? (
-                <MicOff className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Mic className="w-3.5 h-3.5 shrink-0" />
-              )}
+              <Mic className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate max-w-[160px]">{ttsPillText}</span>
-              {hasRecognizingAssets && (
-                <span
-                  className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse shrink-0"
-                  aria-hidden="true"
-                />
-              )}
               <ChevronDown className="w-3 h-3 opacity-70 shrink-0" />
             </button>
 
@@ -336,49 +302,55 @@ export function HarnessComposer({
                 </Link>
               </div>
 
-              {/* Harness 自动口播感知提示条 */}
-              {hasDetectedSpeech && (
-                <div
-                  data-testid="harness-tts-speech-banner"
-                  className="rounded-cw-sm border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 space-y-1.5"
-                >
-                  <div className="flex items-start gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
-                    <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                    <span>
-                      {detectedSpeechNames.length === 1
-                        ? t('harnessEntry.ttsSpeechBanner', { v0: detectedSpeechNames[0] })
-                        : t('harnessEntry.ttsSpeechBannerMulti', {
-                            v0: detectedSpeechNames.length,
-                          })}
-                    </span>
-                  </div>
+              {/* 真 Harness 策略说明：点击发送后由主 Agent 识别口播自动裁决 */}
+              <div
+                data-testid="harness-tts-agent-policy-note"
+                className="rounded-cw-sm border border-primary/25 bg-primary/6 px-2.5 py-2 space-y-2"
+              >
+                <div className="flex items-start gap-1.5 text-[11px] text-on-surface-variant">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 text-primary" />
+                  <span>{t('harnessEntry.ttsAgentPolicyHint')}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    data-testid="harness-tts-override-toggle"
-                    onClick={onToggleTtsOverride}
-                    className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                    data-testid="harness-tts-mode-auto"
+                    onClick={() => onTtsModeChange('auto')}
+                    className={`px-2 py-1 rounded-cw-sm text-[11px] font-medium border transition-colors cursor-pointer ${
+                      ttsMode === 'auto'
+                        ? 'border-primary/60 bg-primary/15 text-primary'
+                        : 'border-outline-variant/35 bg-surface text-on-surface-variant hover:text-on-surface'
+                    }`}
                   >
-                    {ttsManualOverride
-                      ? t('harnessEntry.ttsOverrideRestore')
-                      : t('harnessEntry.ttsOverrideEnable')}
+                    {t('harnessEntry.ttsModeAuto')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="harness-tts-mode-force"
+                    onClick={() => onTtsModeChange('force_tts')}
+                    className={`px-2 py-1 rounded-cw-sm text-[11px] font-medium border transition-colors cursor-pointer ${
+                      ttsMode === 'force_tts'
+                        ? 'border-primary/60 bg-primary/15 text-primary'
+                        : 'border-outline-variant/35 bg-surface text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {t('harnessEntry.ttsModeForce')}
                   </button>
                 </div>
-              )}
+              </div>
 
               {/* 严守不变量 #25：配音控件 100% 归属 create.dub 插件槽 */}
-              <div className={ttsAutoSuppressed ? 'opacity-55 transition-opacity' : ''}>
-                <Slot
-                  name="create.dub"
-                  context={{ backendOnline: true, hasTimeline: false }}
-                  optionSources={dubOptionSources}
-                  fallback={
-                    <p className="text-[11px] text-on-surface-variant/75">
-                      {t('harnessEntry.ttsFallback')}
-                    </p>
-                  }
-                  onValuesChange={onDubValuesChange}
-                />
-              </div>
+              <Slot
+                name="create.dub"
+                context={{ backendOnline: true, hasTimeline: false }}
+                optionSources={dubOptionSources}
+                fallback={
+                  <p className="text-[11px] text-on-surface-variant/75">
+                    {t('harnessEntry.ttsFallback')}
+                  </p>
+                }
+                onValuesChange={onDubValuesChange}
+              />
 
               {voicesCount === 0 && (
                 <div className="flex items-center justify-between rounded-cw-sm bg-surface px-2.5 py-1.5 border border-outline-variant/25 text-[11px] text-on-surface-variant">
@@ -389,30 +361,16 @@ export function HarnessComposer({
                 </div>
               )}
 
-              {(dubUploading || dubReceipt || dubError) && (
+              {stagedDubName && (
                 <p
                   data-testid="harness-dub-receipt"
-                  className={`rounded-cw-sm px-2.5 py-1.5 text-[11px] border ${
-                    dubError
-                      ? 'border-error/40 bg-error/10 text-error'
-                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                  }`}
+                  className="rounded-cw-sm px-2.5 py-1.5 text-[11px] border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                 >
-                  {dubUploading
-                    ? t('harnessEntry.dubUploading')
-                    : dubError
-                      ? t('harnessEntry.dubUploadFailed', { v0: dubError })
-                      : dubReceipt}
+                  {t('harnessEntry.dubStaged', { v0: stagedDubName })}
                 </p>
               )}
             </div>
           </div>
-
-          {preparing && (
-            <span className="text-[11px] text-on-surface-variant ml-1">
-              {t('harnessEntry.workspacePreparing')}
-            </span>
-          )}
         </div>
 
         {/* 右侧：快捷键提示 + [↑ 发送] 启动按钮 */}
@@ -423,7 +381,7 @@ export function HarnessComposer({
           <button
             type="button"
             data-testid="harness-start"
-            disabled={starting || uploading || preparing}
+            disabled={starting}
             onClick={onStart}
             className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-cw-sm text-[13px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
               canStart
@@ -436,7 +394,7 @@ export function HarnessComposer({
             ) : (
               <ArrowUp className="w-3.5 h-3.5 stroke-[2.5]" />
             )}
-            <span>{starting ? t('harnessEntry.starting') : t('harnessEntry.send')}</span>
+            <span>{starting ? (sendingLabel || t('harnessEntry.starting')) : t('harnessEntry.send')}</span>
           </button>
         </div>
       </div>
