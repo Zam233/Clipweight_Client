@@ -32,6 +32,8 @@ import { uid } from '@/lib/utils';
 import { asText } from '@/lib/render';
 import { TimelineDiffView } from './TimelineDiffView';
 import { BriefCard } from './BriefCard';
+import { AudioStrategyCard } from './AudioStrategyCard';
+import type { AudioStrategyDecision } from '@/types/harnessEntry';
 import { ComposerBar, type PendingIntentState } from './ComposerBar';
 import {
   pullTimelineOnce,
@@ -590,6 +592,19 @@ function RequirementsView() {
                 );
               }}
               renderReport={(it) => {
+                if (it.meta?.kind === 'audio_strategy_decided' && it.meta?.audio_strategy && typeof it.meta.audio_strategy === 'object') {
+                  return (
+                    <div data-testid="timeline-item-audio-strategy" data-seq={it.seq} className="px-1 py-1">
+                      <AudioStrategyCard
+                        strategy={it.meta.audio_strategy as AudioStrategyDecision}
+                        busy={busy}
+                        onOverride={(prompt) => {
+                          if (requirementsSessionId) void actions.sendChat(requirementsSessionId, prompt);
+                        }}
+                      />
+                    </div>
+                  );
+                }
                 if (!isBriefItem(it)) return null;
                 return (
                   <div data-testid="timeline-item-report" data-seq={it.seq}>

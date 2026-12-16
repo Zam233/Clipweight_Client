@@ -94,7 +94,7 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
   projectId: string;
   compact?: boolean;
 }) {
-  useTranslation();
+  const { t } = useTranslation();
   const [status, setStatus] = useState<WorkspaceStatus | null>(null);
   const [items, setItems] = useState<WorkspaceMaterial[]>([]);
   const [busy, setBusy] = useState(false);
@@ -150,31 +150,81 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
 
   useEffect(() => { void reload(); }, [reload]);
 
-  // 首屏回填：JSON 快照（刷新/断线后也能看到最近发生过什么）
+  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [retryingAssetId, setRetryingAssetId] = useState<string | null>(null);
+
+  const scheduleReload = useCallback(() => {
+    if (reloadTimerRef.current) return;
+    reloadTimerRef.current = setTimeout(() => {
+      reloadTimerRef.current = null;
+      void reload();
+    }, 350);
+  }, [reload]);
+
+  // 首屏回填 + 挂载期常驻工作区 SSE 订阅（2026-12-16 真 Harness 重构）：
+  // 主 Agent 在编辑器内调用 asset_recognize 时实时推送 recognition_* 事件，素材列表自动刷新
   useEffect(() => {
     let alive = true;
     if (!projectId) return undefined;
+    const gen = ++projectGenRef.current;
     lastSeqRef.current = 0;
     setProgress([]);
+    let localStream: SseStreamHandle | null = null;
     workspaceApi.events(projectId, 0)
       .then((batch) => {
-        if (!alive) return;
+        if (!alive || gen !== projectGenRef.current) return;
         appendEvents(batch.events ?? []);
         if (batch.last_seq > lastSeqRef.current) lastSeqRef.current = batch.last_seq;
       })
-      .catch(() => { /* 事件端点不可用不阻断素材列表 */ });
-    return () => { alive = false; };
-  }, [projectId, appendEvents]);
-
-  // 卸载/切项目必须关流并递增项目代际（否则 EventSource 泄漏、事件/扫描结果串台）
-  useEffect(() => {
-    projectGenRef.current += 1;
+      .catch(() => { /* 事件端点不可用不阻断素材列表 */ })
+      .finally(() => {
+        if (!alive || gen !== projectGenRef.current) return;
+        if (typeof workspaceApi.eventsStreamUrl !== 'function') return;
+        try {
+          localStream = connectSseStream({
+            url: () => workspaceApi.eventsStreamUrl(projectId, lastSeqRef.current),
+            onMessage: (raw) => {
+              if (!alive || gen !== projectGenRef.current) return;
+              const ev = toWorkspaceEvent(raw);
+              if (!ev) return;
+              appendEvents([ev]);
+              const evType = String((ev.detail as Record<string, unknown> | undefined)?.type || '');
+              if (evType.startsWith('recognition_')) {
+                scheduleReload();
+              }
+            },
+          });
+          streamRef.current = localStream;
+        } catch {
+          /* SSE 不可用时不影响静态列表 */
+        }
+      });
     return () => {
+      alive = false;
       projectGenRef.current += 1;
+      if (reloadTimerRef.current) {
+        clearTimeout(reloadTimerRef.current);
+        reloadTimerRef.current = null;
+      }
+      localStream?.close();
       streamRef.current?.close();
       streamRef.current = null;
     };
-  }, [projectId]);
+  }, [projectId, appendEvents, scheduleReload]);
+
+  const recognizeAsset = useCallback(async (assetId: string) => {
+    if (!projectId || !assetId || typeof workspaceApi.recognize !== 'function') return;
+    setRetryingAssetId(assetId);
+    try {
+      await workspaceApi.recognize(projectId, assetId, { force: true });
+      scheduleReload();
+    } catch (e: unknown) {
+      const err = e as { response?: { data?: { detail?: string } }; message?: string };
+      setError(String(err?.response?.data?.detail ?? err?.message ?? e));
+    } finally {
+      setRetryingAssetId((cur) => (cur === assetId ? null : cur));
+    }
+  }, [projectId, scheduleReload]);
 
   const scan = async () => {
     const forProject = projectId;
@@ -350,30 +400,72 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
                 const kind = asText(m.kind);
                 const Icon = KIND_ICON[kind] ?? Film;
                 const vision = m.vision;
+                const rec = m.recognition_summary;
+                const recStatus = asText(rec?.status);
+                const recSummary = rec?.summary;
+                const hasSpeech = recSummary?.has_speech === true;
                 const degraded = vision?.status === 'degraded' || vision?.source === 'filename';
-                const visionText = asText(vision?.summary)
+                const visionText = asText(recSummary?.vision_summary)
+                  || asText(vision?.summary)
+                  || textList(recSummary?.vision_tags).join('、')
                   || textList((vision as { tags?: unknown } | undefined)?.tags).join('、');
+                const transcriptPreview = asText(recSummary?.transcript_preview);
                 const rel = asText(m.rel) || asText(m.path);
+                const assetId = asText(m.sha256) || asText(m.asset_id) || rel;
                 return (
-                  <tr key={asText(m.sha256)} className="border-t border-outline-variant/20">
+                  <tr key={assetId} className="border-t border-outline-variant/20">
                     <td className="px-2 py-1 max-w-[240px] truncate" title={asText(m.path)}>{rel}</td>
                     <td className="px-2 py-1"><Icon className="w-3 h-3 inline mr-1" />{kind}</td>
                     <td className="px-2 py-1">
                       <span className={asText(m.status) === 'indexed' ? 'text-primary' : 'text-on-surface-variant'}>
                         {asText(m.status)}
                       </span>
-                      {vision?.status && vision.status !== 'ok' && (
-                        <span className="text-on-surface-variant/60"> · vision:{asText(vision.status)}</span>
+                      {recStatus && (
+                        <span
+                          data-testid={`material-rec-status-${assetId}`}
+                          className={`ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] ${
+                            recStatus === 'ready'
+                              ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                              : recStatus === 'running' || recStatus === 'pending'
+                                ? 'bg-primary/12 text-primary'
+                                : recStatus === 'failed'
+                                  ? 'bg-error/12 text-error'
+                                  : 'bg-surface-container-high text-on-surface-variant'
+                          }`}
+                        >
+                          {t(`harnessEntry.recStatus.${recStatus}`, { defaultValue: recStatus })}
+                        </span>
+                      )}
+                      {hasSpeech && (
+                        <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-medium">
+                          {t('harnessEntry.speechBadge')}
+                        </span>
+                      )}
+                      {typeof workspaceApi.recognize === 'function' && assetId && (
+                        <button
+                          type="button"
+                          disabled={retryingAssetId === assetId}
+                          onClick={() => void recognizeAsset(assetId)}
+                          className="ml-1.5 text-[10px] text-primary hover:underline disabled:opacity-40 cursor-pointer"
+                        >
+                          {retryingAssetId === assetId ? '…' : t('harnessEntry.retryRecognize')}
+                        </button>
                       )}
                     </td>
                     <td className="px-2 py-1 max-w-[220px] truncate text-on-surface-variant">
-                      {textList(m.tags).slice(0, 4).join('、') || '—'}
+                      {textList(m.tags).slice(0, 4).join('、')
+                        || textList(recSummary?.vision_tags).slice(0, 4).join('、')
+                        || '—'}
                     </td>
                     <td
                       className="px-2 py-1 max-w-[260px] truncate"
-                      title={visionText ? `${vision?.source ? `[${asText(vision.source)}] ` : ''}${visionText}` : ''}
+                      title={transcriptPreview || visionText || ''}
                     >
-                      {visionText ? (
+                      {transcriptPreview ? (
+                        <span className="text-on-surface" title={transcriptPreview}>
+                          “{transcriptPreview}”
+                        </span>
+                      ) : visionText ? (
                         <span className={degraded ? 'text-amber-600' : 'text-on-surface'}>
                           {vision?.source && (
                             <span className="text-caption text-on-surface-variant/70 mr-1">

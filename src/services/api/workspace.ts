@@ -60,11 +60,12 @@ export interface WorkspaceStatus {
 
 export interface WorkspaceMaterial {
   sha256: string;
+  asset_id?: string;
   path: string;
   rel: string;
   kind: 'video' | 'image' | 'audio' | string;
   size: number;
-  status: 'indexed' | 'failed' | 'deferred' | string;
+  status: 'indexed' | 'unindexed' | 'failed' | 'deferred' | string;
   tags?: string[];
   meta?: Record<string, unknown>;
   vision?: {
@@ -200,12 +201,16 @@ export const workspaceApi = {
     return data;
   },
 
-  /** 上传到 materials/<kind>/（后端落盘后会同步索引一次） */
-  async upload(projectId: string, file: File): Promise<{
+  /** 上传到 materials/<kind>/；支持透传 overwrite / autoIndex / autoRecognize（默认不抢跑识别） */
+  async upload(
+    projectId: string,
+    file: File,
+    opts?: { overwrite?: boolean; autoIndex?: boolean; autoRecognize?: boolean },
+  ): Promise<{
     saved: string;
     kind: string;
+    bytes?: number;
     scan: ScanReport;
-    /** #13：后端返回素材标识并异步触发识别 */
     rel_path?: string;
     sha256?: string;
     asset_id?: string;
@@ -213,10 +218,17 @@ export const workspaceApi = {
   }> {
     const form = new FormData();
     form.append('file', file);
+    const params: Record<string, boolean> = {};
+    if (opts?.overwrite !== undefined) params.overwrite = opts.overwrite;
+    if (opts?.autoIndex !== undefined) params.auto_index = opts.autoIndex;
+    if (opts?.autoRecognize !== undefined) params.auto_recognize = opts.autoRecognize;
     const { data } = await getApiClient().post(
       `/api/workspace/${encodeURIComponent(projectId)}/materials`,
       form,
-      { headers: { 'Content-Type': 'multipart/form-data' } },
+      {
+        params: Object.keys(params).length ? params : undefined,
+        headers: { 'Content-Type': 'multipart/form-data' },
+      },
     );
     return data;
   },

@@ -15,16 +15,25 @@ import { renderHook, waitFor, cleanup } from '@testing-library/react';
 const { mocks } = vi.hoisted(() => ({
   mocks: {
     init: vi.fn(),
+    harnessStart: vi.fn(),
     streamChat: vi.fn(),
     chat: vi.fn(),
+    taskLoad: vi.fn(),
   },
 }));
 
 vi.mock('@/services/api', () => ({
   requirementsApi: {
     init: mocks.init,
+    harnessStart: mocks.harnessStart,
     streamChat: mocks.streamChat,
     chat: mocks.chat,
+  },
+}));
+
+vi.mock('@/stores/taskStore', () => ({
+  useTaskStore: {
+    getState: () => ({ load: mocks.taskLoad }),
   },
 }));
 
@@ -88,10 +97,48 @@ describe('E-01 自动启动不再自我取消', () => {
     expect(useAgentStore.getState().requirementsSessionId).toBe(null);
   });
 
-  it('没有 topic 时不自动启动', async () => {
-    useProjectStore.setState({ requirementsTopic: '' });
+  it('没有 topic 且没有素材时不自动启动', async () => {
+    useProjectStore.setState({
+      requirementsTopic: '',
+      requirementsIntakeText: '',
+      requirementsSourceAssets: [],
+      requirementsHarnessEntry: false,
+    });
     renderHook(() => useRequirementsAutoStart(true));
     await new Promise((r) => setTimeout(r, 30));
     expect(mocks.init).not.toHaveBeenCalled();
+    expect(mocks.harnessStart).not.toHaveBeenCalled();
+  });
+
+  it('真 Harness 入口支持 0 字纯上传视频自动唤醒主 Agent 并绑定 taskStore.load', async () => {
+    mocks.harnessStart.mockResolvedValue({
+      session_id: 'sess_harness_1',
+      task_id: 'task_harness_1',
+      status: 'planning',
+      project_id: 'p1',
+    });
+    useProjectStore.setState({
+      projectId: 'p1',
+      projectName: 'talk',
+      requirementsTopic: '',
+      requirementsIntakeText: '',
+      requirementsSourceAssets: [
+        { asset_id: 'sha1', rel_path: 'video/talk.mp4', file_name: 'talk.mp4', kind: 'video', status: 'unrecognized' },
+      ],
+      requirementsTtsPreference: { mode: 'auto', voice_id: 'v1', auto_dub: true },
+      requirementsHarnessEntry: true,
+    });
+
+    renderHook(() => useRequirementsAutoStart(true));
+
+    await waitFor(() => expect(mocks.harnessStart).toHaveBeenCalledTimes(1));
+    expect(mocks.init).not.toHaveBeenCalled();
+    expect(mocks.harnessStart).toHaveBeenCalledWith(expect.objectContaining({
+      project_id: 'p1',
+      intake_text: '',
+      tts_preference: { mode: 'auto', voice_id: 'v1', auto_dub: true },
+    }));
+    await waitFor(() => expect(useAgentStore.getState().requirementsSessionId).toBe('sess_harness_1'));
+    expect(mocks.taskLoad).toHaveBeenCalledWith('task_harness_1');
   });
 });

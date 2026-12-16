@@ -1,5 +1,8 @@
 # Harness 化创作台（`/create`）旗舰重塑 PRD & 实施计划（V2）
 
+> [!NOTE]
+> **架构修订说明（2026-12-16）**：本文档中关于「`/create` 视觉布局、Slogan、4×3 视频类型封面网格与后端类型元数据」的规范继续有效；**关于「上传即自动识别与发前口播免配音」的时序设计已由 [agent-driven-harness-recognition-prd-2026-12-16.md](agent-driven-harness-recognition-prd-2026-12-16.md) 正式修订取代**——`/create` 仅做本地暂存，点击「发送」后由主 Agent Harness 全权执行多模态识别与口播免配音决策。
+
 > **日期**：2026-12-15  
 > **所属分支**：`feat/zam_full_harness_capability`（前后端双仓协同：`J:\Clipwright` + `J:\Clipweight-Client`）  
 > **视觉参考**：用户提供的极简居中旗舰创作台参考图（居中 Slogan + 一体化主创作框内嵌工具栏 + 下方 4 列带封面图/描述/Tag 的视频类型卡片网格）  

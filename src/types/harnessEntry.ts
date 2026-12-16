@@ -89,10 +89,43 @@ export interface RecognitionSummary {
     height?: number;
     vision_summary?: string;
     vision_tags?: string[];
+    has_speech?: boolean | null;
     transcript_preview?: string;
     silence_count?: number;
     scene_cut_count?: number;
   };
+}
+
+export type TtsPreferenceMode = 'auto' | 'force_tts' | 'uploaded_dub';
+
+export interface TtsPreference {
+  mode: TtsPreferenceMode;
+  voice_id?: string | null;
+  auto_dub?: boolean;
+  audio_path?: string;
+}
+
+export interface AudioStrategyDecision {
+  mode: 'use_original_speech' | 'generate_tts' | 'use_uploaded_dub' | 'bgm_or_silent_only' | string;
+  skip_tts: boolean;
+  voice_id?: string | null;
+  audio_path?: string;
+  speech_asset_ids?: string[];
+  reason?: string;
+  decided_by?: string;
+  updated_at?: string;
+}
+
+/** /create 创作台纯本地暂存文件（点击「发送」前零后端请求） */
+export interface StagedHarnessFile {
+  id: string;
+  file: File;
+  fileName: string;
+  kind: 'video' | 'audio' | 'image' | 'other';
+  size: number;
+  mimeType: string;
+  /** 仅前端使用的本地 ObjectURL 预览（图片/视频）；移除或重置时自动 revoke */
+  previewUrl?: string;
 }
 
 /** 入口上传的素材条目（前端状态） */
