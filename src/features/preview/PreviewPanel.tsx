@@ -80,6 +80,7 @@ export function PreviewPanel() {
   useTranslation();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const activePointer = useRef<number | null>(null);
   const scrubRef = useRef({ startX: 0, startY: 0, dragging: false, raf: 0, targetTime: -1, lastUpWasDouble: false });
 
   const timeline = useTimelineStore((s) => s.timeline);
@@ -256,7 +257,8 @@ export function PreviewPanel() {
 
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     if (useVisualCommentStore.getState().mode === 'comment') return;
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary) return;
+    activePointer.current = e.pointerId;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture unavailable */ }
     scrubRef.current.lastUpWasDouble = false;
 
@@ -292,6 +294,7 @@ export function PreviewPanel() {
   }, [transformTargetClip]);
 
   const handlePointerMove = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointer.current !== e.pointerId || !(e.buttons & 1)) return;
     const drag = transformDragRef.current;
     if (drag) {
       const rect = e.currentTarget.getBoundingClientRect();
@@ -359,6 +362,8 @@ export function PreviewPanel() {
   }, [setGuides]);
 
   const handlePointerUp = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointer.current !== e.pointerId) return;
+    activePointer.current = null;
     if (transformDragRef.current) {
       transformDragRef.current = null;
       setGuides([]);
@@ -407,6 +412,8 @@ export function PreviewPanel() {
   }, [setGuides]);
 
   const handlePointerCancel = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointer.current !== e.pointerId) return;
+    activePointer.current = null;
     transformDragRef.current = null;
     setGuides([]);
     const s = scrubRef.current;
@@ -675,6 +682,7 @@ export function PreviewPanel() {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerCancel}
+          onLostPointerCapture={handlePointerCancel}
           onDoubleClick={handleDoubleClick}
         />
         <MotionSpecOverlay wrapRef={wrapRef} />
