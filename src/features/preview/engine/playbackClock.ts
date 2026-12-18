@@ -37,7 +37,8 @@ export function startPlaybackClock(): () => void {
       anchorSpeed = speed;
       written = st.currentTimeSec;
     }
-    const elapsedSec = (now - anchorWall) / 1000;
+    // 首次 rAF 的帧时间戳可能早于本帧内创建的 performance.now() 锚点。
+    const elapsedSec = Math.max(0, now - anchorWall) / 1000;
     let next = anchorTl + elapsedSec * speed;
     let rewound = false;
     const dur = useTimelineStore.getState().timeline.duration_sec;
@@ -81,7 +82,7 @@ export function startPlaybackClock(): () => void {
       const fps = usePreviewStore.getState().fps || 30;
       const expected = ((now - startedWall) / 1000) * fps;
       const presented = mediaManager.frameStats().presented;
-      const wallTl = anchorTl + ((now - anchorWall) / 1000) * speed;
+      const wallTl = anchorTl + (Math.max(0, now - anchorWall) / 1000) * speed;
       publishPlaybackStats({
         clockRunning: true,
         activeDecodes: mediaManager.activeDecodeCount(),

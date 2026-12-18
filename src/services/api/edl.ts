@@ -14,7 +14,7 @@ export const edlApi = {
   },
 
   async exportEDL(clips: Record<string, unknown>[], fps?: number): Promise<{ edl: string; format: string }> {
-    const { data } = await getApiClient().post('/api/edl/export/edl', { clips, fps: fps ?? 30 });
+    const { data } = await getApiClient().post('/api/edl/export/edl', clips, { params: { fps: fps ?? 30 } });
     return data;
   },
 
