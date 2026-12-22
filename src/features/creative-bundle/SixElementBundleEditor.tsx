@@ -7,6 +7,7 @@ import {
   FileText,
   Film,
   Palette,
+  Plug,
   Plus,
   Sparkles,
   Wrench,
@@ -24,6 +25,8 @@ import {
   setPromptSlotText,
   type CreativeBundle,
   type CreativeSkillSummary,
+  type PluginRequirementReason,
+  type RequiredPluginEntry,
   type VisualStyleTheme,
 } from '@/types/creativeBundle';
 import { SkillPickerDrawer } from './SkillPickerDrawer';
@@ -139,6 +142,7 @@ export function SixElementBundleEditor({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [inspectSkillId, setInspectSkillId] = useState<string | null>(null);
   const [showExtraPrompts, setShowExtraPrompts] = useState(false);
+  const [showPluginJson, setShowPluginJson] = useState(false);
   const [customMetaphor, setCustomMetaphor] = useState('');
   const [customForbidden, setCustomForbidden] = useState('');
   const [customCapName, setCustomCapName] = useState('');
@@ -209,6 +213,93 @@ export function SixElementBundleEditor({
     }
     return Object.entries(groups);
   }, [mergedCapabilities]);
+
+  // 实时推导当前六元绑定触发的必需插件清单（与后端 <type_id>.plugins.json 同源逻辑）
+  const derivedRequiredPlugins = useMemo<RequiredPluginEntry[]>(() => {
+    const capMap = new Map<string, SemanticCapabilityItem>();
+    for (const c of capabilities) capMap.set(c.name, c);
+    const skillMap = new Map<string, CreativeSkillSummary>();
+    for (const s of skills) skillMap.set(s.id, s);
+    const sourceMap = new Map<string, MaterialSourceItem>();
+    for (const m of materialSources) sourceMap.set(m.id, m);
+
+    const byPlugin = new Map<string, { name: string; reasons: PluginRequirementReason[] }>();
+    const seenReason = new Set<string>();
+    const addReason = (pluginId: string | undefined, pluginName: string | undefined, reason: PluginRequirementReason) => {
+      const pid = String(pluginId || '').trim();
+      if (!pid) return;
+      const key = `${pid}|${reason.kind}|${reason.id}|${reason.binding ?? ''}`;
+      if (seenReason.has(key)) return;
+      seenReason.add(key);
+      const bucket = byPlugin.get(pid) ?? { name: pluginName || pid, reasons: [] };
+      if (pluginName && bucket.name === pid) bucket.name = pluginName;
+      bucket.reasons.push(reason);
+      byPlugin.set(pid, bucket);
+    };
+
+    for (const [binding, list] of [
+      ['required', bundle.capabilities.required],
+      ['preferred', bundle.capabilities.preferred],
+    ] as const) {
+      for (const capName of list) {
+        const meta = capMap.get(capName);
+        if (meta?.plugin_id) {
+          addReason(meta.plugin_id, meta.plugin_name, {
+            kind: 'capability',
+            id: capName,
+            provider_name: meta.providers[0] ?? capName,
+            binding,
+          });
+        }
+      }
+    }
+
+    for (const sid of bundle.skills) {
+      const sk = skillMap.get(sid);
+      if (!sk) continue;
+      if (sk.source === 'plugin' && sk.plugin_id) {
+        addReason(sk.plugin_id, sk.plugin_id, {
+          kind: 'creative_skill',
+          id: sid,
+          provider_name: sk.name || sid,
+          binding: 'skill',
+        });
+      }
+      for (const reqCap of sk.required_capabilities ?? []) {
+        const meta = capMap.get(reqCap);
+        if (meta?.plugin_id) {
+          addReason(meta.plugin_id, meta.plugin_name, {
+            kind: 'skill_capability',
+            id: reqCap,
+            provider_name: meta.providers[0] ?? reqCap,
+            binding: `skill:${sid}`,
+          });
+        }
+      }
+    }
+
+    for (const mid of bundle.media_sources) {
+      const src = sourceMap.get(mid);
+      if (src?.plugin_id) {
+        addReason(src.plugin_id, src.plugin_name, {
+          kind: 'material_source',
+          id: mid,
+          provider_name: src.name || mid,
+          binding: 'media_source',
+        });
+      }
+    }
+
+    return Array.from(byPlugin.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([plugin_id, info]) => ({
+        plugin_id,
+        plugin_name: info.name,
+        install_required: true,
+        enable_required: true,
+        reasons: info.reasons,
+      }));
+  }, [bundle.capabilities, bundle.skills, bundle.media_sources, capabilities, skills, materialSources]);
 
   const emit = (next: CreativeBundle) => {
     if (!readOnly) onChange(next);
@@ -339,11 +430,18 @@ export function SixElementBundleEditor({
                         } ${readOnly ? 'cursor-default' : 'cursor-pointer'}`}
                         title={
                           cap.available
-                            ? `已提供：${cap.providers.join(', ')}`
+                            ? cap.plugin_id
+                              ? `来自插件 ${cap.plugin_name || cap.plugin_id}（${cap.providers.join(', ')}）`
+                              : `已提供：${cap.providers.join(', ')}`
                             : '当前未安装对应插件，可前往 /plugins 启用'
                         }
                       >
                         <span>{asText(cap.name)}</span>
+                        {cap.plugin_id && (
+                          <span className="rounded bg-primary/10 px-1 text-[9px] text-primary">
+                            插件:{asText(cap.plugin_id)}
+                          </span>
+                        )}
                         {isPref && <span className="text-[10px]">优先</span>}
                         {isDis && <span className="text-[10px] no-underline">禁用</span>}
                         {!cap.available && (
@@ -441,6 +539,11 @@ export function SixElementBundleEditor({
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-1">
+                    {skill.source === 'plugin' && skill.plugin_id && (
+                      <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                        插件:{asText(skill.plugin_id)}
+                      </span>
+                    )}
                     {textList(skill.scope)
                       .slice(0, 3)
                       .map((sc) => (
@@ -503,6 +606,11 @@ export function SixElementBundleEditor({
                   </span>
                 )}
                 <span>{asText(src.name || src.id)}</span>
+                {src.plugin_id && (
+                  <span className="rounded bg-surface-container-high px-1 text-[9px] text-on-surface-variant">
+                    插件:{asText(src.plugin_id)}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -746,6 +854,99 @@ export function SixElementBundleEditor({
           </div>
         )}
       </section>
+
+      {/* 插件依赖声明预览（仅类型模式：自动推导保存时将落盘的 <type_id>.plugins.json） */}
+      {mode === 'type' && (
+        <section
+          data-testid="type-plugin-requirements-panel"
+          className="rounded-2xl border border-outline-variant/70 bg-surface-container-low p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Plug className="h-4 w-4 text-primary" />
+              <h3 className="text-sm font-semibold text-on-surface">
+                必需插件依赖声明（.plugins.json）
+              </h3>
+              <span className="rounded-full bg-surface-container-high px-2 py-0.5 font-mono text-[10px] text-on-surface-variant">
+                {derivedRequiredPlugins.length} 个必需插件
+              </span>
+            </div>
+            <button
+              type="button"
+              data-testid="toggle-plugin-json-preview"
+              onClick={() => setShowPluginJson((v) => !v)}
+              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+            >
+              {showPluginJson ? '收起 JSON 声明' : '查看 .plugins.json 预览'}
+              {showPluginJson ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+
+          {derivedRequiredPlugins.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-[11px] text-on-surface-variant">
+                当前类型绑定了由插件注册的能力、Skill 或素材源，保存时将自动生成{' '}
+                <code className="font-mono text-on-surface">&lt;type_id&gt;.plugins.json</code>，
+                要求使用此类型前必须安装并启用以下插件：
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {derivedRequiredPlugins.map((req) => (
+                  <div
+                    key={req.plugin_id}
+                    data-testid={`required-plugin-card-${req.plugin_id}`}
+                    className="rounded-xl border border-primary/25 bg-primary/5 p-3 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-on-surface">
+                          {asText(req.plugin_name || req.plugin_id)}
+                        </div>
+                        <div className="font-mono text-[10px] text-on-surface-variant">
+                          {asText(req.plugin_id)}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium text-primary">
+                        必须安装并启用
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {req.reasons.map((r, idx) => (
+                        <span
+                          key={`${req.plugin_id}-${r.kind}-${r.id}-${idx}`}
+                          className="rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-on-surface-variant border border-outline-variant/50"
+                        >
+                          {asText(r.kind)}:{asText(r.id)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-on-surface-variant">
+              当前仅绑定引擎内置能力与方法论，无额外强制插件依赖（保存时仍会写入空的{' '}
+              <code className="font-mono">.plugins.json</code> 清单）。
+            </p>
+          )}
+
+          {showPluginJson && (
+            <pre
+              data-testid="plugin-requirements-json-preview"
+              className="max-h-60 overflow-auto rounded-xl border border-outline-variant/60 bg-surface p-3 font-mono text-[11px] text-on-surface-variant"
+            >
+              {JSON.stringify(
+                {
+                  schema_version: 1,
+                  required_plugins: derivedRequiredPlugins,
+                },
+                null,
+                2,
+              )}
+            </pre>
+          )}
+        </section>
+      )}
 
       <SkillPickerDrawer
         open={drawerOpen}
