@@ -14,11 +14,18 @@ export interface SemanticCapabilityItem {
   providers: string[];
   available: boolean;
   category: string;
+  /** 若该语义能力仅由插件提供，记录归属插件 ID 与名称 */
+  plugin_id?: string;
+  plugin_name?: string;
+  builtin?: boolean;
 }
 
 export interface MaterialSourceItem {
   id: string;
   name: string;
+  plugin_id?: string;
+  plugin_name?: string;
+  builtin?: boolean;
 }
 
 function inferCapabilityCategory(name: string): string {
@@ -117,6 +124,30 @@ export const creativeAssetsApi = {
       const map: Record<string, string[]> = {};
       if (raw && typeof raw === 'object') {
         const record = raw as Record<string, unknown>;
+        // 优先使用新版带插件归属的 semantic_capability_details
+        if (Array.isArray(record.semantic_capability_details)) {
+          const out: SemanticCapabilityItem[] = [];
+          for (const entry of record.semantic_capability_details) {
+            if (!entry || typeof entry !== 'object') continue;
+            const e = entry as Record<string, unknown>;
+            const name = String(e.name || '').trim();
+            if (!name) continue;
+            const providers = Array.isArray(e.providers) ? e.providers.map(String) : [];
+            const pluginId = String(e.plugin_id || '').trim() || undefined;
+            const pluginName = String(e.plugin_name || '').trim() || undefined;
+            out.push({
+              name,
+              providers,
+              available: e.available !== undefined ? Boolean(e.available) : providers.length > 0,
+              category: inferCapabilityCategory(name),
+              plugin_id: pluginId,
+              plugin_name: pluginName,
+              builtin: e.builtin !== undefined ? Boolean(e.builtin) : !pluginId,
+            });
+          }
+          return out.sort((a, b) => a.name.localeCompare(b.name));
+        }
+
         const tools = Array.isArray(record.tools) ? record.tools : [];
         const providersByCap: Record<string, string[]> = {};
         for (const t of tools) {
@@ -187,11 +218,37 @@ export const creativeAssetsApi = {
     }
   },
 
-  /** 复用既有 GET /api/material/sources 读取真实素材库清单。 */
+  /** 复用既有 GET /api/material/sources 与能力清单中的插件归属信息。 */
   async listMaterialSources(): Promise<MaterialSourceItem[]> {
     try {
-      const items = await assetApi.listSources();
-      return Array.isArray(items) ? items : [];
+      const [items, capsRaw] = await Promise.all([
+        assetApi.listSources().catch(() => []),
+        pluginApi.capabilities().catch(() => null),
+      ]);
+      const pluginBySource: Record<string, { plugin_id?: string; plugin_name?: string; builtin?: boolean }> = {};
+      if (capsRaw && typeof capsRaw === 'object') {
+        const details = (capsRaw as Record<string, unknown>).material_source_details;
+        if (Array.isArray(details)) {
+          for (const entry of details) {
+            if (!entry || typeof entry !== 'object') continue;
+            const e = entry as Record<string, unknown>;
+            const sid = String(e.id || '').trim();
+            if (!sid) continue;
+            const pluginId = String(e.plugin_id || '').trim() || undefined;
+            const pluginName = String(e.plugin_name || '').trim() || undefined;
+            pluginBySource[sid] = {
+              plugin_id: pluginId,
+              plugin_name: pluginName,
+              builtin: e.builtin !== undefined ? Boolean(e.builtin) : !pluginId,
+            };
+          }
+        }
+      }
+      const list = Array.isArray(items) ? items : [];
+      return list.map((item) => ({
+        ...item,
+        ...(pluginBySource[item.id] ?? {}),
+      }));
     } catch {
       return [];
     }
