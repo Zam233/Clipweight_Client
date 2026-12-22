@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { useNavigate, useParams, Link } from '@tanstack/react-router';
 import { typeMakerApi, type TypeDefinition } from '@/services/api';
 import { Button, Badge } from '@/components/ui';
 import { toast } from '@/stores/toastStore';
 import { asText, textList } from '@/lib/render';
 import { SixElementBundleEditor } from '@/features/creative-bundle';
 import { normalizeCreativeBundle } from '@/types/creativeBundle';
-import { ArrowLeft, GitFork, Pencil, Save, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, GitFork, Pencil, Plug, Save, Trash2, Upload, X } from 'lucide-react';
 
 /**
  * TypeDetailPage（`/settings/type-maker/$typeId`）— 视频类型详情与六元工艺编辑页。
@@ -247,6 +247,66 @@ export function TypeDetailPage() {
           </div>
         )}
 
+        {/* 插件依赖状态条（来自 <type_id>.plugins.json 与实时 PluginLoader 校验） */}
+        {definition.plugin_check && definition.plugin_check.required_plugins.length > 0 && (
+          <div
+            data-testid="type-detail-plugin-requirements"
+            className={`mb-5 rounded-xl border px-4 py-3 text-xs space-y-2 ${
+              definition.plugin_check.ok
+                ? 'border-outline-variant/40 bg-surface-container-low'
+                : 'border-amber-500/40 bg-amber-500/10'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-medium text-on-surface">
+                {definition.plugin_check.ok ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                )}
+                <span>
+                  使用此类型需安装并启用 {definition.plugin_check.required_plugins.length} 个插件
+                </span>
+              </div>
+              {!definition.plugin_check.ok && (
+                <Link
+                  to="/settings/plugins"
+                  className="inline-flex items-center gap-1 text-primary hover:underline font-medium"
+                >
+                  <Plug className="w-3.5 h-3.5" />
+                  前往插件管理启用/安装 →
+                </Link>
+              )}
+            </div>
+            {definition.plugin_check.message && (
+              <p className="text-amber-300">{asText(definition.plugin_check.message)}</p>
+            )}
+            <div className="flex flex-wrap gap-1.5">
+              {definition.plugin_check.required_plugins.map((req) => (
+                <span
+                  key={req.plugin_id}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 border text-[11px] ${
+                    req.status === 'satisfied'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : req.status === 'disabled'
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                        : 'border-error/40 bg-error/15 text-error'
+                  }`}
+                >
+                  <span className="font-mono">{asText(req.plugin_id)}</span>
+                  <span>
+                    {req.status === 'satisfied'
+                      ? '已启用'
+                      : req.status === 'disabled'
+                        ? '未启用'
+                        : '未安装'}
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         {error && (
           <div className="mb-4 rounded-cw-sm border border-error/30 bg-error/10 px-3 py-2 text-error text-label-sm">
             {asText(error)}
@@ -427,6 +487,19 @@ export function TypeDetailPage() {
         {/* Tab 3: 原始声明（只读 JSON） */}
         {tab === 'json' && (
           <div className="space-y-4">
+            {d.plugin_requirements && (
+              <div className="rounded-xl border border-primary/25 bg-surface-container-low p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs font-medium text-on-surface">
+                  <span>插件依赖清单（{asText(d.id)}.plugins.json）</span>
+                  <span className="font-mono text-[10px] text-on-surface-variant">
+                    {d.plugin_requirements.required_plugins.length} required
+                  </span>
+                </div>
+                <pre className="bg-surface border border-outline-variant/40 rounded-cw-sm p-3 text-caption overflow-auto max-h-[260px]">
+                  {JSON.stringify(d.plugin_requirements, null, 2)}
+                </pre>
+              </div>
+            )}
             <pre className="bg-surface-container border border-outline-variant/40 rounded-cw-md p-4 text-caption overflow-auto max-h-[540px]">
               {JSON.stringify(d, null, 2)}
             </pre>
