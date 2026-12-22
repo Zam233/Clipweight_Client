@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { assetApi, projectApi, typeMakerApi, voiceApi, workspaceApi } from '@/services/api';
+import { assetApi, personaApi, projectApi, typeMakerApi, voiceApi, workspaceApi } from '@/services/api';
 import type { TypeListItem } from '@/services/api/typeMaker';
+import type { PersonaChipOption } from './HarnessComposer';
 import { useProjectStore } from '@/stores/projectStore';
 import { useHarnessEntryStore } from '@/stores/harnessEntryStore';
 import { toast } from '@/stores/toastStore';
@@ -70,6 +71,8 @@ export function HarnessEntryPage() {
   const setSelectedMaterials = useHarnessEntryStore((s) => s.setSelectedMaterials);
   const videoTypeId = useHarnessEntryStore((s) => s.videoTypeId);
   const setVideoType = useHarnessEntryStore((s) => s.setVideoType);
+  const personaId = useHarnessEntryStore((s) => s.personaId);
+  const setPersonaId = useHarnessEntryStore((s) => s.setPersonaId);
   const ttsMode = useHarnessEntryStore((s) => s.ttsMode);
   const setTtsMode = useHarnessEntryStore((s) => s.setTtsMode);
   const stagedDubFile = useHarnessEntryStore((s) => s.stagedDubFile);
@@ -79,6 +82,7 @@ export function HarnessEntryPage() {
   const [sendingLabel, setSendingLabel] = useState('');
   const [sendError, setSendError] = useState('');
   const [types, setTypes] = useState<TypeListItem[]>([]);
+  const [personas, setPersonas] = useState<PersonaChipOption[]>([]);
   const [voices, setVoices] = useState<VoiceOptionItem[]>([]);
   const [materialSources, setMaterialSources] = useState<Array<{ id: string; name: string }>>([]);
   const [dubValues, setDubValues] = useState<Record<string, unknown>>({});
@@ -125,6 +129,22 @@ export function HarnessEntryPage() {
     voiceApi?.list?.()
       .then((vs) => {
         if (!cancelled && Array.isArray(vs)) setVoices(vs as VoiceOptionItem[]);
+      })
+      .catch(() => {});
+
+    Promise.resolve(personaApi?.list?.())
+      .then((ps) => {
+        if (!cancelled && Array.isArray(ps)) {
+          setPersonas(
+            ps
+              .filter((p) => Boolean(p && p.persona_id))
+              .map((p) => ({
+                persona_id: asText(p.persona_id),
+                persona_name: asText(p.persona_name) || asText(p.persona_id),
+                positioning: asText(p.positioning || p.bio || p.parameter?.identity?.positioning || ''),
+              })),
+          );
+        }
       })
       .catch(() => {});
 
@@ -344,7 +364,7 @@ export function HarnessEntryPage() {
       st.setProjectId(targetProjectId);
       st.setProjectName(projectName);
       st.setPluginId(videoTypeId || 'knowledge_longform');
-      st.setPersonaId('default');
+      st.setPersonaId(personaId || 'default');
       st.setWorkspaceRoot(wsInfo.root);
       st.setWorkspaceAutoIndex(false);
       st.setWorkspaceVisionIndex(false);
@@ -386,6 +406,7 @@ export function HarnessEntryPage() {
     dubValues,
     intakeText,
     navigate,
+    personaId,
     selectedMaterialIds,
     stagedDubFile,
     stagedFiles,
@@ -468,6 +489,9 @@ export function HarnessEntryPage() {
             onDubValuesChange={handleDubValues}
             ttsMode={ttsMode}
             onTtsModeChange={setTtsMode}
+            personas={personas}
+            selectedPersonaId={personaId}
+            onSelectPersona={setPersonaId}
           />
 
           <StagedAttachmentStrip

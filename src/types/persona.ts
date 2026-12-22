@@ -57,11 +57,49 @@ export interface ParameterLayer {
   constraints: PersonaConstraints;
 }
 
-/** Complete Persona (4-layer composite) */
+import { normalizeCreativeBundle, type CreativeBundle } from './creativeBundle';
+
+export interface PersonaExemplar {
+  id: string;
+  title: string;
+  kind: 'script' | 'clip' | 'hook' | 'ending';
+  content_text: string;
+  media_ref?: string;
+  takeaway?: string;
+}
+
+export interface PersonaSummary {
+  persona_id: string;
+  persona_name: string;
+  bio: string;
+  positioning: string;
+  audience?: string;
+  voice_id: string;
+  knowledge_domains: string[];
+  knowledge_count: number;
+  exemplar_count: number;
+  visual_theme_id: string;
+  preview_swatches: string[];
+  skill_ids: string[];
+  media_sources: string[];
+  capability_count: number;
+}
+
+/** Complete Persona (v2 six-element overlay + legacy 4-layer compat) */
 export interface Persona {
+  schema_version?: number;
   persona_id: string;
   persona_name: string;
   version: string;
+  description?: string;
+  bio?: string;
+  positioning?: string;
+  audience?: string;
+  knowledge_domains?: string[];
+  voice_id?: string;
+  brand_assets?: Record<string, string>;
+  bundle?: CreativeBundle;
+  exemplars?: PersonaExemplar[];
   parameter: ParameterLayer;
   prompt?: string;
   vision_prompt?: string;
@@ -85,10 +123,45 @@ export function personaFromBackend(raw: Record<string, unknown>): Persona {
   const audio = (p.audio ?? {}) as Record<string, any>;
   const constraints = (p.constraints ?? {}) as Record<string, any>;
 
+  const rawExemplars = Array.isArray(raw.exemplars) ? raw.exemplars : [];
+  const exemplars: PersonaExemplar[] = rawExemplars
+    .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+    .map((x, idx) => ({
+      id: typeof x.id === 'string' && x.id ? x.id : `ex_${idx + 1}`,
+      title: typeof x.title === 'string' ? x.title : '',
+      kind: (['script', 'clip', 'hook', 'ending'].includes(String(x.kind))
+        ? String(x.kind)
+        : 'script') as PersonaExemplar['kind'],
+      content_text: typeof x.content_text === 'string' ? x.content_text : '',
+      media_ref: typeof x.media_ref === 'string' ? x.media_ref : '',
+      takeaway: typeof x.takeaway === 'string' ? x.takeaway : '',
+    }));
+
   return {
+    schema_version: typeof raw.schema_version === 'number' ? raw.schema_version : 2,
     persona_id: String(raw.persona_id ?? ''),
     persona_name: String(raw.persona_name ?? raw.persona_id ?? ''),
-    version: String(raw.version ?? '1.0.0'),
+    version: String(raw.version ?? '2.0.0'),
+    description: typeof raw.description === 'string' ? raw.description : '',
+    bio: typeof raw.bio === 'string' ? raw.bio : (typeof raw.description === 'string' ? raw.description : ''),
+    positioning:
+      typeof raw.positioning === 'string' && raw.positioning
+        ? raw.positioning
+        : (identity.positioning != null ? String(identity.positioning) : ''),
+    audience: typeof raw.audience === 'string' ? raw.audience : '',
+    knowledge_domains: Array.isArray(raw.knowledge_domains) && raw.knowledge_domains.length > 0
+      ? raw.knowledge_domains.map(String)
+      : (Array.isArray(identity.knowledge_domains) ? identity.knowledge_domains.map(String) : []),
+    voice_id:
+      typeof raw.voice_id === 'string' && raw.voice_id
+        ? raw.voice_id
+        : (audio.voice_model != null ? String(audio.voice_model) : ''),
+    brand_assets:
+      raw.brand_assets && typeof raw.brand_assets === 'object'
+        ? (raw.brand_assets as Record<string, string>)
+        : {},
+    bundle: raw.bundle ? normalizeCreativeBundle(raw.bundle) : normalizeCreativeBundle(undefined),
+    exemplars,
     parameter: {
       persona_id: p.persona_id != null ? String(p.persona_id) : undefined,
       identity: {
@@ -225,8 +298,18 @@ export function buildUpdatePayload(
 
   return {
     ...raw,
+    schema_version: 2,
     persona_id: ui.persona_id,
     persona_name: ui.persona_name,
+    bio: ui.bio ?? raw.bio ?? '',
+    description: ui.bio ?? ui.description ?? raw.description ?? '',
+    positioning: ui.positioning ?? raw.positioning ?? '',
+    audience: ui.audience ?? raw.audience ?? '',
+    knowledge_domains: ui.knowledge_domains ?? raw.knowledge_domains ?? [],
+    voice_id: ui.voice_id ?? raw.voice_id ?? '',
+    brand_assets: ui.brand_assets ?? raw.brand_assets ?? {},
+    bundle: ui.bundle ? normalizeCreativeBundle(ui.bundle) : raw.bundle,
+    exemplars: ui.exemplars ?? raw.exemplars ?? [],
     prompt: ui.prompt,
     vision_prompt: ui.vision_prompt ?? raw.vision_prompt,
     parameter: {

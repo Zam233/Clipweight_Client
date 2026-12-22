@@ -1,5 +1,6 @@
 import { getApiClient } from './client';
 import { t as i18nT } from '@/i18n';
+import type { CreativeBundle } from '@/types/creativeBundle';
 
 export interface ShotParams {
   min_shot_sec: number;
@@ -62,8 +63,14 @@ export interface TypeDefinition {
   id: string;
   name: string;
   description: string;
-  shot_params: ShotParams;
-  persona_mapping: Record<string, PersonaMappingItem>;
+  /** 六元组合蓝图（2026-12-21 P0 #11 一等契约） */
+  bundle?: CreativeBundle;
+  forked_from?: string;
+  legacy_compat?: Record<string, unknown>;
+  builtin?: boolean;
+  /** 历史兼容字段（不再由新 UI 暴露） */
+  shot_params?: ShotParams;
+  persona_mapping?: Record<string, PersonaMappingItem>;
   post_process?: Record<string, unknown>;
   tags?: string[];
   cover_image?: string;
@@ -109,6 +116,19 @@ export interface TypeListItem {
   tags: string[];
   cover_url?: string;
   sort_order?: number;
+  visual_theme_id?: string;
+  preview_swatches?: string[];
+  skill_ids?: string[];
+  capability_count?: number;
+  forked_from?: string;
+}
+
+export interface TypeForkResult {
+  status: string;
+  id: string;
+  forked_from: string;
+  cover_url?: string;
+  bundle?: CreativeBundle;
 }
 
 export interface TypePreviewResult {
@@ -237,6 +257,18 @@ export const typeMakerApi = {
 
   async remove(id: string): Promise<void> {
     await getApiClient().delete(`/api/type-maker/${id}`);
+  },
+
+  /** 一键克隆（Fork）任意内置或自定义类型为可编辑的用户六元类型。 */
+  async fork(
+    typeId: string,
+    payload: { new_id: string; new_name?: string },
+  ): Promise<TypeForkResult> {
+    const { data } = await getApiClient().post<TypeForkResult>(
+      `/api/type-maker/${encodeURIComponent(typeId)}/fork`,
+      payload,
+    );
+    return data;
   },
 
   async preview(definition: TypeDefinition): Promise<TypePreviewResult> {

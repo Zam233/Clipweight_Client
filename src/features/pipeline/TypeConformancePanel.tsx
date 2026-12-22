@@ -1,14 +1,19 @@
 import { useMemo } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
+import { asText, textList } from '@/lib/render';
 
-/** trace 里的 `prompt_resolution` 事件（后端 `emit_prompt_resolution` 产出）。 */
+/** trace 里的 `prompt_resolution` 或新版 `creative_blueprint` 事件。 */
 export interface PromptResolutionEvent {
   type?: string;
   agent?: string;
   message?: string;
   detail?: {
     category_id?: string;
+    type_id?: string;
+    persona_id?: string;
+    visual_theme_id?: string;
+    skills?: string[];
     stage?: string;
     params?: Record<string, { value?: unknown; source_layer?: string; overridden_by?: string }>;
     conflicts?: Array<{ code: string; key?: string; message?: string; enforce?: string }>;
@@ -30,7 +35,9 @@ const LAYER_LABELS: Record<string, string> = {
 };
 
 function isResolution(event: unknown): event is PromptResolutionEvent {
-  return Boolean(event && typeof event === 'object' && (event as { type?: string }).type === 'prompt_resolution');
+  if (!event || typeof event !== 'object') return false;
+  const tp = (event as { type?: string }).type;
+  return tp === 'prompt_resolution' || tp === 'creative_blueprint';
 }
 
 interface Props {
@@ -108,14 +115,34 @@ export function TypeConformancePanel({ events }: Props) {
           const deformation = detail.deformation ?? null;
           return (
             <div key={`${event.agent ?? 'agent'}-${index}`} className="bg-surface rounded-cw-sm border border-outline-variant/30 p-2.5">
-              <div className="flex items-center gap-2 mb-1.5">
-                <span className="font-mono text-caption text-primary">{detail.category_id || i18nT('feat_pipeline.k_02329eb0')}</span>
+              <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                <span className="font-mono text-caption text-primary">
+                  {asText(detail.category_id || detail.type_id) || i18nT('feat_pipeline.k_02329eb0')}
+                </span>
+                {detail.persona_id && (
+                  <span className="font-mono text-caption text-on-surface-variant">
+                    + Persona: {asText(detail.persona_id)}
+                  </span>
+                )}
+                {detail.visual_theme_id && (
+                  <span className="font-mono text-caption text-on-surface-variant">
+                    主题: {asText(detail.visual_theme_id)}
+                  </span>
+                )}
                 {detail.stage && (
-                  <span className="font-mono text-caption text-on-surface-variant">{i18nT('feat_copilot.k_4ca39faa')} {detail.stage}</span>
+                  <span className="font-mono text-caption text-on-surface-variant">
+                    {i18nT('feat_copilot.k_4ca39faa')} {asText(detail.stage)}
+                  </span>
                 )}
                 <span className="font-mono text-caption text-on-surface-variant">
-                  {params.length} {i18nT('feat_pipeline.k_67b55132')} {conflicts.length} {i18nT('feat_pipeline.k_8edb1f1f')} {slots.length} {i18nT('feat_pipeline.k_966deef9')} </span>
+                  {params.length} {i18nT('feat_pipeline.k_67b55132')} {conflicts.length} {i18nT('feat_pipeline.k_8edb1f1f')} {slots.length} {i18nT('feat_pipeline.k_966deef9')}
+                </span>
               </div>
+              {detail.skills && detail.skills.length > 0 && (
+                <p className="font-mono text-caption text-on-surface-variant mb-1">
+                  Skills: {textList(detail.skills).join(', ')}
+                </p>
+              )}
 
               {params.length > 0 && (
                 <table className="w-full font-mono text-caption">

@@ -11,6 +11,7 @@ import {
   Plus,
   Sparkles,
   Upload,
+  UserRound,
 } from 'lucide-react';
 import { Slot } from '@/features/plugins/Slot';
 import { asText } from '@/lib/render';
@@ -18,6 +19,12 @@ import { asText } from '@/lib/render';
 export interface MaterialSourceOption {
   id: string;
   name: string;
+}
+
+export interface PersonaChipOption {
+  persona_id: string;
+  persona_name: string;
+  positioning?: string;
 }
 
 export interface HarnessComposerProps {
@@ -38,6 +45,9 @@ export interface HarnessComposerProps {
   onDubValuesChange: (vals: Record<string, unknown>) => void;
   ttsMode: 'auto' | 'force_tts';
   onTtsModeChange: (mode: 'auto' | 'force_tts') => void;
+  personas?: PersonaChipOption[];
+  selectedPersonaId?: string;
+  onSelectPersona?: (personaId: string) => void;
 }
 
 /**
@@ -65,13 +75,21 @@ export function HarnessComposer({
   onDubValuesChange,
   ttsMode,
   onTtsModeChange,
+  personas = [],
+  selectedPersonaId = 'default',
+  onSelectPersona,
 }: HarnessComposerProps) {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const dragDepthRef = useRef(0);
   const [dragging, setDragging] = useState(false);
-  const [openPanel, setOpenPanel] = useState<'none' | 'materials' | 'tts'>('none');
+  const [openPanel, setOpenPanel] = useState<'none' | 'materials' | 'tts' | 'persona'>('none');
+
+  const activePersona =
+    selectedPersonaId && selectedPersonaId !== 'default'
+      ? personas.find((p) => p.persona_id === selectedPersonaId)
+      : null;
 
   // 点击外部或按 Escape 关闭悬浮弹层
   useEffect(() => {
@@ -371,6 +389,97 @@ export function HarnessComposer({
               )}
             </div>
           </div>
+
+          {/* 4. 可选叠加创作人格（Persona）选择器（纯本地状态，发前零后端副作用） */}
+          {onSelectPersona && (
+            <div className="relative">
+              <button
+                type="button"
+                disabled={starting}
+                data-testid="harness-persona-trigger"
+                aria-expanded={openPanel === 'persona'}
+                title="叠加个人创作人格（可选；留空则纯用所选视频类型工艺）"
+                onClick={() => setOpenPanel((p) => (p === 'persona' ? 'none' : 'persona'))}
+                className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-cw-sm border text-caption font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+                  activePersona || openPanel === 'persona'
+                    ? 'border-primary/55 bg-primary/10 text-primary'
+                    : 'border-outline-variant/40 bg-surface text-on-surface-variant hover:text-on-surface hover:border-outline'
+                }`}
+              >
+                <UserRound className="w-3.5 h-3.5 shrink-0" />
+                <span className="text-[12px] max-w-[110px] truncate">
+                  {activePersona ? asText(activePersona.persona_name) : '创作人格'}
+                </span>
+                <ChevronDown className="w-3 h-3 opacity-65 shrink-0" />
+              </button>
+
+              <div
+                data-testid="harness-persona-popover"
+                hidden={openPanel !== 'persona'}
+                className="absolute left-0 top-full mt-2 z-30 w-72 rounded-cw-md border border-outline-variant/45 bg-surface-container shadow-lg p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[12px] font-semibold text-on-surface">
+                    叠加创作人格（可选）
+                  </span>
+                  <Link to="/persona" className="text-[11px] text-primary hover:underline">
+                    管理人格 →
+                  </Link>
+                </div>
+                <div className="max-h-56 space-y-1 overflow-y-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectPersona('default');
+                      setOpenPanel('none');
+                    }}
+                    className={`flex w-full items-center justify-between rounded-cw-sm px-2.5 py-1.5 text-left text-[12px] transition ${
+                      !activePersona
+                        ? 'bg-primary/12 text-primary font-medium'
+                        : 'text-on-surface-variant hover:bg-surface hover:text-on-surface'
+                    }`}
+                  >
+                    <span>不叠加（纯用所选视频类型工艺）</span>
+                    {!activePersona && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  </button>
+                  {personas.map((p) => {
+                    const checked = selectedPersonaId === p.persona_id;
+                    return (
+                      <button
+                        key={p.persona_id}
+                        type="button"
+                        data-testid={`harness-persona-opt-${p.persona_id}`}
+                        onClick={() => {
+                          onSelectPersona(p.persona_id);
+                          setOpenPanel('none');
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-cw-sm px-2.5 py-1.5 text-left transition ${
+                          checked
+                            ? 'bg-primary/12 text-primary font-medium'
+                            : 'text-on-surface hover:bg-surface'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-[12px]">{asText(p.persona_name)}</div>
+                          {p.positioning && (
+                            <div className="truncate text-[10px] text-on-surface-variant">
+                              {asText(p.positioning)}
+                            </div>
+                          )}
+                        </div>
+                        {checked && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                  {personas.length === 0 && (
+                    <p className="px-2 py-2 text-[11px] text-on-surface-variant">
+                      暂无已创建的创作人格，可前往人格库通过 AI 或手动创建。
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 右侧：快捷键提示 + [↑ 发送] 启动按钮 */}

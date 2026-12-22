@@ -1,84 +1,70 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PersonaPage } from './PersonaPage';
-import type { Persona } from '@/types/persona';
 
-const { mocks } = vi.hoisted(() => ({
-  mocks: { list: vi.fn(), duplicate: vi.fn(), export: vi.fn(), importPersona: vi.fn() },
+const navigateMock = vi.fn();
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  importPersona: vi.fn(),
+  duplicate: vi.fn(),
+  export: vi.fn(),
 }));
 
-vi.mock('@/services/api', () => ({
-  personaApi: { list: mocks.list, duplicate: mocks.duplicate, export: mocks.export, importPersona: mocks.importPersona },
-}));
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigateMock }));
+vi.mock('@/services/api', () => ({ personaApi: mocks }));
 
-vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => vi.fn(),
-}));
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.list.mockResolvedValue([
+    {
+      persona_id: 'zam_v2',
+      persona_name: 'Zam 商业观察',
+      version: '2.0.0',
+      positioning: '硬核科技商业拆解',
+      voice_id: 'voice_01',
+      bundle: {
+        capabilities: { preferred: ['web_search'], required: [], disabled: [] },
+        skills: ['vibe_code_motion'],
+        media_sources: ['local'],
+        visual_theme_id: 'vibe_obsidian_wire',
+        animation_style: { genre: 'vibe_wire', visual_metaphors: [], motion_temperament: '', forbidden_effects: [] },
+        prompts: { slots: {}, version: 1 },
+      },
+      exemplars: [],
+      parameter: {
+        identity: { persona_id: 'zam_v2', persona_name: 'Zam 商业观察', version: '2.0.0', tone: 'neutral', knowledge_domains: ['AI'] },
+        language: {},
+        rhythm: {},
+        visual: {},
+        audio: {},
+        constraints: {},
+      },
+    },
+  ]);
+  mocks.importPersona.mockResolvedValue({});
+});
 
 afterEach(() => cleanup());
 
-/** Persona with neither positioning nor tone in identity. */
-const barePersona = {
-  persona_id: 'per_bare',
-  persona_name: '空白人格',
-  version: '0.1.0',
-  parameter: {
-    identity: {},
-    language: {},
-    rhythm: {},
-    visual: {},
-    audio: {},
-    constraints: {},
-  },
-} as unknown as Persona;
-
-describe('PersonaPage tone fallback (U19)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.list.mockResolvedValue([barePersona]);
-  });
-
-  it("shows '未设置' subtitle when both positioning and tone are missing", async () => {
+describe('PersonaPage (v2 Gallery)', () => {
+  it('renders persona cards with six-element badges and navigates to /persona/new for manual create', async () => {
     render(<PersonaPage />);
-    expect(await screen.findByText('未设置')).toBeTruthy();
-    expect(screen.getByText('空白人格')).toBeTruthy();
-  });
-});
+    expect(await screen.findByText('Zam 商业观察')).toBeTruthy();
+    expect(screen.getByText('硬核科技商业拆解')).toBeTruthy();
+    expect(screen.getByText(/1 项 Skill/)).toBeTruthy();
 
-describe('PersonaPage P10 复制/导出/导入', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.list.mockResolvedValue([barePersona]);
-    mocks.duplicate.mockResolvedValue(barePersona);
-    mocks.export.mockResolvedValue({ persona: barePersona, version: '0.1.0' });
-    mocks.importPersona.mockResolvedValue(barePersona);
+    fireEvent.click(screen.getByTestId('persona-manual-create-btn'));
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/persona/new' });
   });
 
-  it('card 复制按钮调用 personaApi.duplicate 并刷新列表', async () => {
+  it('imports persona JSON via inline import panel', async () => {
     render(<PersonaPage />);
-    fireEvent.click(await screen.findByTitle('复制人格'));
-    await waitFor(() => expect(mocks.duplicate).toHaveBeenCalledWith('per_bare'));
-    expect(mocks.list).toHaveBeenCalled();
-  });
-
-  it('card 导出按钮触发 personaApi.export 并下载 JSON 文件', async () => {
-    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:mock'), revokeObjectURL: vi.fn() });
-    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    render(<PersonaPage />);
-    fireEvent.click(await screen.findByTitle('导出入格'));
-    await waitFor(() => expect(mocks.export).toHaveBeenCalledWith('per_bare'));
-    expect(URL.createObjectURL).toHaveBeenCalled();
-    clickSpy.mockRestore();
-    vi.unstubAllGlobals();
-  });
-
-  it('导入输入框提交调用 personaApi.importPersona', async () => {
-    render(<PersonaPage />);
-    fireEvent.click(screen.getAllByRole('button', { name: '导入' })[0]); // header toggle
-    const input = screen.getByPlaceholderText(/粘贴 Persona JSON/);
-    fireEvent.change(input, { target: { value: JSON.stringify({ persona: barePersona }) } });
-    fireEvent.click(screen.getAllByRole('button', { name: '导入' })[1]); // inline submit
+    await screen.findByText('Zam 商业观察');
+    fireEvent.click(screen.getByRole('button', { name: /导入/ }));
+    const box = screen.getByPlaceholderText(/persona_id/);
+    fireEvent.change(box, { target: { value: JSON.stringify({ persona: { persona_id: 'p_imp' } }) } });
+    fireEvent.click(screen.getByRole('button', { name: /确认导入/ }));
     await waitFor(() => expect(mocks.importPersona).toHaveBeenCalledTimes(1));
   });
 });

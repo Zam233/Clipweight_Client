@@ -12,6 +12,7 @@ const { mocks } = vi.hoisted(() => ({
     workspaceCreate: vi.fn(),
     workspaceUpload: vi.fn(),
     typeList: vi.fn(),
+    personaList: vi.fn().mockResolvedValue([]),
     voiceList: vi.fn(),
     assetListSources: vi.fn(),
     navigate: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('@/services/api', () => ({
     upload: mocks.workspaceUpload,
   },
   typeMakerApi: { list: mocks.typeList },
+  personaApi: { list: mocks.personaList },
   voiceApi: { list: mocks.voiceList },
   assetApi: { listSources: mocks.assetListSources },
 }));

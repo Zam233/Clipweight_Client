@@ -1,177 +1,156 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PersonaDetailPage } from './PersonaDetailPage';
-import type { Persona } from '@/types/persona';
 
-afterEach(() => cleanup());
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  getRawWithRevision: vi.fn(),
+  update: vi.fn(),
+  getKnowledge: vi.fn(),
+  deleteKnowledgeDoc: vi.fn(),
+  derive: vi.fn(),
+  previewBlueprint: vi.fn(),
+}));
 
-const personaId = 'per_test_1';
+vi.mock('@tanstack/react-router', () => ({
+  useParams: () => ({ personaId: 'zam_v2' }),
+  useNavigate: () => vi.fn(),
+}));
 
-const persona: Persona = {
-  persona_id: personaId,
-  persona_name: '测试人格',
-  version: '1.0.0',
-  prompt: '系统 Prompt 初始值',
-  parameter: {
-    identity: { persona_id: personaId, persona_name: '测试人格', version: '1.0.0', tone: 'warm_storyteller', positioning: '', knowledge_domains: [] },
-    language: { max_sentence_length: 25, academic_density: 0.5, slang_ratio: 0.3 },
-    rhythm: { cut_density_tier: 'medium', base_shot_duration_sec: 6 },
-    visual: { color_palette: { primary: '#1a1a2e', accent: '#e94560' }, animation_style: '' },
-    audio: { loudness_target_lufs: -16 },
-    constraints: { max_duration_sec: 900 },
-  },
-};
-
-const { mocks } = vi.hoisted(() => ({
-  mocks: {
-    get: vi.fn(),
-    getPrompt: vi.fn(),
-    getVisionPrompt: vi.fn(),
-    updatePrompt: vi.fn(),
-    updateVisionPrompt: vi.fn(),
-    getKnowledge: vi.fn(),
-    list: vi.fn(),
-    derive: vi.fn(),
-    deleteKnowledgeDoc: vi.fn(),
-    updateKnowledgeDoc: vi.fn(),
-  },
+vi.mock('@/layouts/StandardLayout', () => ({
+  StandardLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 vi.mock('@/services/api', () => ({
   personaApi: {
     get: mocks.get,
-    getPrompt: mocks.getPrompt,
-    getVisionPrompt: mocks.getVisionPrompt,
-    updatePrompt: mocks.updatePrompt,
-    updateVisionPrompt: mocks.updateVisionPrompt,
+    getRawWithRevision: mocks.getRawWithRevision,
+    update: mocks.update,
     getKnowledge: mocks.getKnowledge,
-    derive: mocks.derive,
     deleteKnowledgeDoc: mocks.deleteKnowledgeDoc,
-    updateKnowledgeDoc: mocks.updateKnowledgeDoc,
+    derive: mocks.derive,
+    duplicate: vi.fn(),
+    export: vi.fn(),
+    addKnowledge: vi.fn(),
+    ragIndex: vi.fn(),
+    ragStatus: vi.fn(),
+    ragDelete: vi.fn(),
   },
-  voiceApi: {
-    list: mocks.list,
+  voiceApi: { list: vi.fn().mockResolvedValue([]) },
+  typeMakerApi: {
+    list: vi.fn().mockResolvedValue([
+      { id: 'knowledge_longform', name: '知识区长片', description: '', builtin: true, tags: [] },
+      { id: 'talking_head', name: '口播包装', description: '', builtin: true, tags: [] },
+    ]),
+  },
+  creativeAssetsApi: {
+    previewBlueprint: mocks.previewBlueprint,
+    listSkills: vi.fn().mockResolvedValue([]),
+    listVisualThemes: vi.fn().mockResolvedValue([]),
+    listSemanticCapabilities: vi.fn().mockResolvedValue([]),
+    listMaterialSources: vi.fn().mockResolvedValue([]),
   },
 }));
 
-vi.mock('@tanstack/react-router', () => ({
-  useParams: () => ({ personaId }),
-  useNavigate: () => vi.fn(),
+vi.mock('@/services/api/creativeAssets', () => ({
+  creativeAssetsApi: {
+    previewBlueprint: mocks.previewBlueprint,
+    listSkills: vi.fn().mockResolvedValue([]),
+    listVisualThemes: vi.fn().mockResolvedValue([]),
+    listSemanticCapabilities: vi.fn().mockResolvedValue([]),
+    listMaterialSources: vi.fn().mockResolvedValue([]),
+  },
 }));
 
-describe('PersonaDetailPage vision_prompt', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.get.mockResolvedValue(persona);
-    mocks.getPrompt.mockResolvedValue({ persona_id: personaId, prompt: '系统 Prompt 初始值' });
-    mocks.getVisionPrompt.mockResolvedValue({ persona_id: personaId, vision_prompt: '视觉 Prompt 初始值' });
-    mocks.getKnowledge.mockResolvedValue([]);
-    mocks.list.mockResolvedValue([]);
-    mocks.updatePrompt.mockResolvedValue({ status: 'ok', persona_id: personaId });
-    mocks.updateVisionPrompt.mockResolvedValue({ status: 'ok', persona_id: personaId });
-    mocks.derive.mockResolvedValue({ ...persona, persona_id: 'per_derived', persona_name: '派生人格' });
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.get.mockResolvedValue({
+    schema_version: 2,
+    persona_id: 'zam_v2',
+    persona_name: 'Zam 商业观察',
+    version: '2.0.0',
+    positioning: '犀利商业拆解',
+    voice_id: 'voice_01',
+    bundle: {
+      capabilities: { preferred: ['web_search'], required: [], disabled: [] },
+      skills: ['vibe_code_motion'],
+      media_sources: ['local'],
+      visual_theme_id: 'vibe_obsidian_wire',
+      animation_style: { genre: 'vibe_wire', visual_metaphors: [], motion_temperament: '', forbidden_effects: [] },
+      prompts: { slots: { genre: { text: '观点犀利' } }, version: 1 },
+    },
+    exemplars: [],
+    parameter: {
+      identity: { persona_id: 'zam_v2', persona_name: 'Zam 商业观察', version: '2.0.0', tone: 'neutral', knowledge_domains: [] },
+      language: {},
+      rhythm: {},
+      visual: {},
+      audio: {},
+      constraints: {},
+    },
   });
-
-  it('loads vision prompt and renders a second textarea in the Prompt tab', async () => {
-    render(<PersonaDetailPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Prompt' }));
-
-    await waitFor(() => {
-      expect(mocks.getVisionPrompt).toHaveBeenCalledWith(personaId);
-    });
-
-    const textareas = screen.getAllByRole('textbox');
-    expect(textareas.length).toBe(2);
-    const visionTextarea = textareas[1];
-    expect((visionTextarea as HTMLTextAreaElement).value).toBe('视觉 Prompt 初始值');
-    expect(
-      screen.getByText(/视觉需求 Prompt（注入结构\/动画\/MG 生成的画面风格）/),
-    ).toBeTruthy();
-    expect(screen.getByText(/vision-prompt/)).toBeTruthy();
-  });
-
-  it('can type into the vision prompt textarea and save via updateVisionPrompt', async () => {
-    render(<PersonaDetailPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Prompt' }));
-
-    const textareas = screen.getAllByRole('textbox');
-    const visionTextarea = textareas[1];
-    fireEvent.change(visionTextarea, { target: { value: '冷色调科技感画面' } });
-
-    fireEvent.click(screen.getByRole('button', { name: '保存视觉需求 Prompt' }));
-
-    await waitFor(() => {
-      expect(mocks.updateVisionPrompt).toHaveBeenCalledWith(personaId, '冷色调科技感画面');
-    });
-  });
-});
-
-describe('PersonaDetailPage P10 派生', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.get.mockResolvedValue(persona);
-    mocks.getPrompt.mockResolvedValue({ persona_id: personaId, prompt: '系统 Prompt 初始值' });
-    mocks.getVisionPrompt.mockResolvedValue({ persona_id: personaId, vision_prompt: '视觉 Prompt 初始值' });
-    mocks.getKnowledge.mockResolvedValue([]);
-    mocks.list.mockResolvedValue([]);
-    mocks.derive.mockResolvedValue({ ...persona, persona_id: 'per_derived', persona_name: '派生人格' });
-  });
-
-  it('派生表单提交调用 personaApi.derive 并携带调整说明', async () => {
-    render(<PersonaDetailPage />);
-    fireEvent.click((await screen.findAllByText('派生新人格'))[0]);
-
-    const adjust = screen.getByPlaceholderText(/调整说明/);
-    fireEvent.change(adjust, { target: { value: '更口语化，节奏更快' } });
-
-    fireEvent.click(screen.getByRole('button', { name: '生成派生' }));
-
-    await waitFor(() => {
-      expect(mocks.derive).toHaveBeenCalledWith(personaId, '更口语化，节奏更快', undefined, undefined);
-    });
+  mocks.getRawWithRevision.mockResolvedValue({ data: { persona_id: 'zam_v2' }, revision: 1 });
+  mocks.getKnowledge.mockResolvedValue([{ id: 'doc1', title: '芯片笔记', content: '核心内容' }]);
+  mocks.deleteKnowledgeDoc.mockResolvedValue({ status: 'deleted' });
+  mocks.derive.mockResolvedValue({ persona_id: 'zam_v2_derived', persona_name: '派生版' });
+  mocks.previewBlueprint.mockResolvedValue({
+    type_id: 'knowledge_longform',
+    type_name: '知识区长片',
+    persona_id: 'zam_v2',
+    persona_name: 'Zam 商业观察',
+    capabilities: { preferred: ['web_search'], required: [], disabled: [] },
+    skills: [{ id: 'vibe_code_motion', name: 'Vibe 知识风代码动画法', summary: '', tags: [], scope: ['master'], trigger_when: '', required_capabilities: [], source: 'builtin' }],
+    media_sources: ['local'],
+    visual_theme_id: 'vibe_obsidian_wire',
+    visual_theme: { id: 'vibe_obsidian_wire', name: '墨黑骨白 Vibe', description: '', aspect_defaults: ['16:9'], tokens: {}, css_scoped: '', preview_swatches: ['#0B0D10', '#F2EFE9'], source: 'builtin' },
+    animation_style: { genre: 'vibe_wire', visual_metaphors: [], motion_temperament: '锐利', forbidden_effects: [] },
+    prompts: { slots: { genre: { text: '[类型工艺] 知识\n[人格风格] 观点犀利' } }, version: 1 },
+    voice_id: 'voice_01',
+    positioning: '犀利商业拆解',
+    audience: '',
+    knowledge_domains: [],
+    brand_assets: {},
+    exemplars: [],
+    knowledge_count: 1,
+    provenance: {
+      capabilities: { web_search: 'persona' },
+      skills: { vibe_code_motion: 'persona' },
+      media_sources: { local: 'persona' },
+      visual_theme: 'persona',
+      animation_style_genre: 'persona',
+      animation_style_temperament: 'type',
+      prompts: { genre: 'merged' },
+      voice_id: 'persona',
+    },
   });
 });
 
-describe('PersonaDetailPage P10 知识库文档管理', () => {
-  const docs = [
-    { id: 'doc_1', title: '主题文档', content: '正文', source: 'upload', created_at: '2024-01-01' },
-    { id: 'doc_2', title: '第二篇', content: '正文2', source: 'upload' },
-  ];
+afterEach(() => cleanup());
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.get.mockResolvedValue(persona);
-    mocks.getPrompt.mockResolvedValue({ persona_id: personaId, prompt: '系统 Prompt 初始值' });
-    mocks.getVisionPrompt.mockResolvedValue({ persona_id: personaId, vision_prompt: '视觉 Prompt 初始值' });
-    mocks.getKnowledge.mockResolvedValue(docs);
-    mocks.list.mockResolvedValue([]);
-    mocks.deleteKnowledgeDoc.mockResolvedValue({ status: 'deleted', doc_id: 'doc_1' });
-    mocks.updateKnowledgeDoc.mockResolvedValue({ status: 'ok', doc_id: 'doc_1' });
+describe('PersonaDetailPage (v2 Four-Tab Six-Element)', () => {
+  it('renders zero range sliders and switches to Overlay Preview calling previewBlueprint', async () => {
+    const { container } = render(<PersonaDetailPage />);
+    expect(await screen.findByText('Zam 商业观察')).toBeTruthy();
+    expect(container.querySelectorAll('input[type="range"]').length).toBe(0);
+
+    fireEvent.click(screen.getByTestId('persona-tab-preview'));
+    await waitFor(() => expect(mocks.previewBlueprint).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('墨黑骨白 Vibe')).toBeTruthy();
+    expect(screen.getByText('Vibe 知识风代码动画法')).toBeTruthy();
   });
 
-  it('删除按钮调用 personaApi.deleteKnowledgeDoc 并刷新列表', async () => {
+  it('supports knowledge doc deletion and persona derivation', async () => {
     render(<PersonaDetailPage />);
-    fireEvent.click((await screen.findAllByRole('button', { name: /知识库/ }))[0]);
-    const delButtons = await screen.findAllByTitle('删除文档');
-    fireEvent.click(delButtons[0]);
+    await screen.findByText('Zam 商业观察');
 
-    await waitFor(() => {
-      expect(mocks.deleteKnowledgeDoc).toHaveBeenCalledWith(personaId, 'doc_1');
-    });
-  });
+    fireEvent.click(screen.getByTestId('persona-tab-knowledge'));
+    expect(await screen.findByText('芯片笔记')).toBeTruthy();
+    fireEvent.click(screen.getByTitle('删除文档'));
+    await waitFor(() => expect(mocks.deleteKnowledgeDoc).toHaveBeenCalledWith('zam_v2', 'doc1'));
 
-  it('重命名表单提交调用 personaApi.updateKnowledgeDoc', async () => {
-    render(<PersonaDetailPage />);
-    fireEvent.click((await screen.findAllByRole('button', { name: /知识库/ }))[0]);
-    fireEvent.click((await screen.findAllByTitle('重命名文档'))[0]);
-
-    const input = screen.getByPlaceholderText('新标题');
-    fireEvent.change(input, { target: { value: '新标题文档' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
-
-    await waitFor(() => {
-      expect(mocks.updateKnowledgeDoc).toHaveBeenCalledWith(personaId, 'doc_1', { title: '新标题文档' });
-    });
+    fireEvent.click(screen.getByTestId('persona-tab-derive'));
+    fireEvent.click(screen.getByRole('button', { name: /生成派生人格/ }));
+    await waitFor(() => expect(mocks.derive).toHaveBeenCalledTimes(1));
   });
 });
