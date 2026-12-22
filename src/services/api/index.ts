@@ -17,6 +17,8 @@ export { typeMakerApi } from './typeMaker';
 export type { TypeDefinition } from './typeMaker';
 export { typeForgeApi } from './typeForge';
 export type { TypeForgeDetail, TypeForgeSession } from './typeForge';
+export { creativeAssetsApi } from './creativeAssets';
+export type { SemanticCapabilityItem, MaterialSourceItem } from './creativeAssets';
 export { templateApi } from './template';
 export { edlApi } from './edl';
 export { waveformApi } from './waveform';

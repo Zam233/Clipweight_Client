@@ -368,13 +368,28 @@ export const personaApi = {
     return data;
   },
 
-  /** 人工修订六维草稿；expectedRevision 不符返回 409。 */
+  /** 人工修订草稿（兼容老 parameter_patch 与新版六元 bundle_patch / forged_skills / identity_patch / exemplars）。 */
   async chatForgePatch(
-    sessionId: string, parameterPatch: Record<string, unknown>, expectedRevision?: number,
+    sessionId: string,
+    parameterPatch: Record<string, unknown>,
+    expectedRevision?: number,
+    extra?: {
+      bundle_patch?: Record<string, unknown>;
+      forged_skills?: unknown[];
+      identity_patch?: Record<string, unknown>;
+      exemplars?: unknown[];
+    },
   ) {
     const { data } = await getApiClient().patch(
       `/api/persona/forge/chat/sessions/${sessionId}/draft`,
-      { ...(expectedRevision != null ? { expected_revision: expectedRevision } : {}), parameter_patch: parameterPatch },
+      {
+        ...(expectedRevision != null ? { expected_revision: expectedRevision } : {}),
+        parameter_patch: parameterPatch,
+        ...(extra?.bundle_patch ? { bundle_patch: extra.bundle_patch } : {}),
+        ...(extra?.forged_skills ? { forged_skills: extra.forged_skills } : {}),
+        ...(extra?.identity_patch ? { identity_patch: extra.identity_patch } : {}),
+        ...(extra?.exemplars ? { exemplars: extra.exemplars } : {}),
+      },
     );
     return data as { revision?: number; persona_draft?: Record<string, unknown> };
   },

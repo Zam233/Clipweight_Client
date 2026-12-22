@@ -1,29 +1,47 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-
-const mocks = vi.hoisted(() => ({ create: vi.fn(), navigate: vi.fn(), toast: vi.fn() }));
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => mocks.navigate }));
-vi.mock('@/stores/toastStore', () => ({ toast: mocks.toast }));
-vi.mock('@/services/api', () => ({ personaApi: { create: mocks.create } }));
-
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PersonaManualCreatePage } from './PersonaManualCreatePage';
 
-describe('PersonaManualCreatePage', () => {
-  beforeEach(() => { mocks.create.mockReset(); mocks.navigate.mockReset(); });
-  it('submits canonical manifest without LLM', async () => {
-    render(<PersonaManualCreatePage />);
-    fireEvent.change(screen.getByLabelText('Persona ID'), { target: { value: 'manual_demo' } });
-    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '手动人格' } });
-    fireEvent.change(screen.getByLabelText('系统 Prompt'), { target: { value: '你是手工人格' } });
-    mocks.create.mockResolvedValue({});
-    fireEvent.click(screen.getByText('创建人格'));
-    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
-    const arg = mocks.create.mock.calls[0][0];
-    expect(arg.persona_id).toBe('manual_demo');
-    expect(arg.parameter.language.max_sentence_len).toBe(30);
-    expect(arg.parameter.rhythm.base_shot_duration_ms).toBeNull();
-    expect(arg.prompt).toBe('你是手工人格');
-    expect(mocks.navigate).toHaveBeenCalledWith({ to: '/persona/$personaId', params: { personaId: 'manual_demo' } });
+const createMock = vi.fn().mockResolvedValue({ persona_id: 'my_v2_persona' });
+const navigateMock = vi.fn();
+
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigateMock }));
+vi.mock('@/services/api', () => ({
+  personaApi: { create: (...a: unknown[]) => createMock(...a) },
+  voiceApi: { list: vi.fn().mockResolvedValue([{ voice_id: 'v1', voice_name: '知性男声' }]) },
+}));
+vi.mock('@/services/api/creativeAssets', () => ({
+  creativeAssetsApi: {
+    listSkills: vi.fn().mockResolvedValue([]),
+    listVisualThemes: vi.fn().mockResolvedValue([]),
+    listSemanticCapabilities: vi.fn().mockResolvedValue([]),
+    listMaterialSources: vi.fn().mockResolvedValue([]),
+  },
+}));
+
+afterEach(() => cleanup());
+
+describe('PersonaManualCreatePage (v2 Six-Element, Zero Sliders)', () => {
+  it('submits v2 PersonaManifest with bundle and exemplars without range sliders', async () => {
+    const { container } = render(<PersonaManualCreatePage initialId="my_v2_persona" />);
+    expect(container.querySelectorAll('input[type="range"]').length).toBe(0);
+
+    fireEvent.change(screen.getByTestId('persona-manual-name'), {
+      target: { value: '硬核科技拆解官' },
+    });
+    fireEvent.click(screen.getByTestId('persona-manual-save-btn'));
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
+    const payload = createMock.mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.schema_version).toBe(2);
+    expect(payload.persona_id).toBe('my_v2_persona');
+    expect(payload.persona_name).toBe('硬核科技拆解官');
+    expect(payload.bundle).toBeDefined();
+    expect(payload.parameter).toBeUndefined();
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/persona/$personaId',
+      params: { personaId: 'my_v2_persona' },
+    });
   });
 });

@@ -1,5 +1,10 @@
 import { getApiClient } from './client';
 import { t as i18nT } from '@/i18n';
+import type {
+  CreativeBundle,
+  TypePluginCheckResult,
+  TypePluginRequirementsManifest,
+} from '@/types/creativeBundle';
 
 export interface ShotParams {
   min_shot_sec: number;
@@ -62,8 +67,14 @@ export interface TypeDefinition {
   id: string;
   name: string;
   description: string;
-  shot_params: ShotParams;
-  persona_mapping: Record<string, PersonaMappingItem>;
+  /** 六元组合蓝图（2026-12-21 P0 #11 一等契约） */
+  bundle?: CreativeBundle;
+  forked_from?: string;
+  legacy_compat?: Record<string, unknown>;
+  builtin?: boolean;
+  /** 历史兼容字段（不再由新 UI 暴露） */
+  shot_params?: ShotParams;
+  persona_mapping?: Record<string, PersonaMappingItem>;
   post_process?: Record<string, unknown>;
   tags?: string[];
   cover_image?: string;
@@ -75,6 +86,9 @@ export interface TypeDefinition {
   signature_traits?: SignatureTrait[];
   declares?: TypeDeclares;
   waivers?: string[];
+  /** 由插件注册的工具/Skill 自动生成的插件依赖 JSON 清单与实时检查结果 */
+  plugin_requirements?: TypePluginRequirementsManifest;
+  plugin_check?: TypePluginCheckResult;
 }
 
 /** 槽位键（与后端 SLOT_KEYS 一致；`global` 是 `genre` 的别名）。 */
@@ -109,6 +123,28 @@ export interface TypeListItem {
   tags: string[];
   cover_url?: string;
   sort_order?: number;
+  visual_theme_id?: string;
+  preview_swatches?: string[];
+  skill_ids?: string[];
+  capability_count?: number;
+  forked_from?: string;
+  required_plugins?: string[];
+  plugins_ready?: boolean;
+  missing_plugins?: string[];
+  disabled_plugins?: string[];
+}
+
+export interface TypePluginRequirementsResponse {
+  manifest: TypePluginRequirementsManifest;
+  check: TypePluginCheckResult;
+}
+
+export interface TypeForkResult {
+  status: string;
+  id: string;
+  forked_from: string;
+  cover_url?: string;
+  bundle?: CreativeBundle;
 }
 
 export interface TypePreviewResult {
@@ -122,6 +158,8 @@ export interface TypeMutationResult {
   status: string;
   id: string;
   file?: string;
+  plugin_requirements_file?: string;
+  plugin_requirements?: TypePluginRequirementsManifest;
 }
 
 export interface SpecIssue {
@@ -239,6 +277,18 @@ export const typeMakerApi = {
     await getApiClient().delete(`/api/type-maker/${id}`);
   },
 
+  /** 一键克隆（Fork）任意内置或自定义类型为可编辑的用户六元类型。 */
+  async fork(
+    typeId: string,
+    payload: { new_id: string; new_name?: string },
+  ): Promise<TypeForkResult> {
+    const { data } = await getApiClient().post<TypeForkResult>(
+      `/api/type-maker/${encodeURIComponent(typeId)}/fork`,
+      payload,
+    );
+    return data;
+  },
+
   async preview(definition: TypeDefinition): Promise<TypePreviewResult> {
     const { data } = await getApiClient().post<TypePreviewResult>('/api/type-maker/preview', definition);
     return data;
@@ -263,6 +313,27 @@ export const typeMakerApi = {
   ): Promise<GenreCheckResult> {
     const { data } = await getApiClient().post<GenreCheckResult>(
       `/api/type-maker/${typeId}/genre-check`,
+      payload,
+    );
+    return data;
+  },
+
+  /** 获取指定类型的 `.plugins.json` 插件依赖声明与实时就绪检查。 */
+  async pluginRequirements(typeId: string): Promise<TypePluginRequirementsResponse> {
+    const { data } = await getApiClient().get<TypePluginRequirementsResponse>(
+      `/api/type-maker/${encodeURIComponent(typeId)}/plugin-requirements`,
+    );
+    return data;
+  },
+
+  /** 干跑计算六元蓝图将写入 `.plugins.json` 的必需插件声明（保存前预览用）。 */
+  async resolvePluginRequirements(payload: {
+    id?: string;
+    name?: string;
+    bundle: CreativeBundle;
+  }): Promise<TypePluginRequirementsResponse> {
+    const { data } = await getApiClient().post<TypePluginRequirementsResponse>(
+      '/api/type-maker/resolve-plugin-requirements',
       payload,
     );
     return data;

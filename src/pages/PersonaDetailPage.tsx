@@ -2,113 +2,239 @@ import { useEffect, useRef, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { useParams, useNavigate } from '@tanstack/react-router';
-import { personaApi, voiceApi } from '@/services/api';
+import { personaApi, typeMakerApi, voiceApi, creativeAssetsApi } from '@/services/api';
+import type { TypeListItem } from '@/services/api/typeMaker';
 import { PersonaManualCreatePage } from './PersonaManualCreatePage';
 import { StandardLayout } from '@/layouts/StandardLayout';
-import { Button, Badge, Slider } from '@/components/ui';
-import { asText } from '@/lib/render';
-import type { Persona } from '@/types/persona';
+import { Button, Badge } from '@/components/ui';
+import { asText, textList } from '@/lib/render';
+import { toast } from '@/stores/toastStore';
+import type { Persona, PersonaExemplar } from '@/types/persona';
 import { buildUpdatePayload } from '@/types/persona';
 import type { VoiceRecord } from '@/types/voice';
+import { SixElementBundleEditor } from '@/features/creative-bundle';
 import {
-  ArrowLeft, Save, SlidersHorizontal, FileText, Database, GitBranch,
-  Fingerprint, MessageSquareText, Timer, Palette, Music, ShieldCheck, ExternalLink,
-  Search, Pencil, Trash2,
+  normalizeCreativeBundle,
+  type EffectiveCreativeBlueprint,
+  type ProvenanceSource,
+} from '@/types/creativeBundle';
+import {
+  ArrowLeft,
+  Save,
+  Layers,
+  Database,
+  Eye,
+  GitBranch,
+  Pencil,
+  Trash2,
+  Plus,
+  Download,
+  Copy,
+  Search,
 } from 'lucide-react';
 
-type Tab = 'params' | 'prompt' | 'knowledge' | 'versions';
+type Tab = 'bundle' | 'knowledge' | 'preview' | 'derive';
 
-const TABS: { id: Tab; label: string; icon: typeof SlidersHorizontal }[] = [
-  { id: 'params', get label() { return i18nT('settingsPanels.k_ac6dd781'); }, icon: SlidersHorizontal },
-  { id: 'prompt', label: 'Prompt', icon: FileText },
-  { id: 'knowledge', get label() { return i18nT('persona.k_1dda51f9'); }, icon: Database },
-  { id: 'versions', get label() { return i18nT('persona.k_c3b6cf61'); }, icon: GitBranch },
+const TABS: Array<{ id: Tab; label: string; icon: typeof Layers }> = [
+  { id: 'bundle', label: '频道身份与六元叠加', icon: Layers },
+  { id: 'knowledge', label: '范例与知识库 RAG', icon: Database },
+  { id: 'preview', label: '叠加效果预览', icon: Eye },
+  { id: 'derive', label: '派生与导入导出', icon: GitBranch },
 ];
 
+const PROVENANCE_LABEL: Record<ProvenanceSource, { text: string; cls: string }> = {
+  persona: { text: '来自 Persona', cls: 'bg-primary/15 text-primary border-primary/30' },
+  type: { text: '继承视频类型', cls: 'bg-surface-container-high text-on-surface-variant border-outline-variant/60' },
+  merged: { text: '类型 × 人格合并', cls: 'bg-tertiary/15 text-tertiary border-tertiary/30' },
+  override: { text: '本轮覆盖', cls: 'bg-secondary/15 text-secondary border-secondary/30' },
+  default: { text: '系统默认', cls: 'bg-surface text-on-surface-variant border-outline-variant/40' },
+};
+
 /**
- * PersonaDetailPage — edit a persona's four layers. The Parameter tab is a
- * visual form bound to the YAML-backed parameter layer.
+ * PersonaDetailPage（`/persona/$personaId`）— 创作人格详情与六元叠加管理页。
+ *
+ * 彻底删除原滑块表单（academic_density / slang_ratio / cut_density_tier / base_shot_duration），
+ * 提供 4 个核心业务 Tab：
+ * 1. 频道身份与六元叠加（SixElementBundleEditor mode="persona"）
+ * 2. 范例与知识库 RAG
+ * 3. 叠加效果预览（任选视频类型，实时调 /api/blueprint/preview 展示合成蓝图与来源溯源）
+ * 4. 派生与导入导出
  */
 export function PersonaDetailPage() {
   useTranslation();
   const { personaId = '' } = useParams({ strict: false }) as { personaId?: string };
   const navigate = useNavigate();
+
   const [persona, setPersona] = useState<Persona | null>(null);
+  const [rawManifest, setRawManifest] = useState<Record<string, unknown>>({});
+  const [revision, setRevision] = useState<number>(0);
   const [loadError, setLoadError] = useState('');
-  const [tab, setTab] = useState<Tab>('params');
-  const [prompt, setPrompt] = useState('');
+  const [notFound, setNotFound] = useState(false);
+
+  const [tab, setTab] = useState<Tab>('bundle');
   const [editing, setEditing] = useState(false);
-  const editSnapshotRef = useRef<{ persona: Persona; prompt: string; visionPrompt: string } | null>(null);
+  const snapshotRef = useRef<Persona | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [kbBusy, setKbBusy] = useState(false);
-  const [kbStatus, setKbStatus] = useState('');
+
   const [voices, setVoices] = useState<VoiceRecord[]>([]);
   const [knowledge, setKnowledge] = useState<Awaited<ReturnType<typeof personaApi.getKnowledge>>>([]);
-  const [kbListError, setKbListError] = useState('');
-  const [ragBusy, setRagBusy] = useState(false);
+  const [kbTitle, setKbTitle] = useState('');
+  const [kbContent, setKbContent] = useState('');
+  const [kbBusy, setKbBusy] = useState(false);
   const [ragStatusText, setRagStatusText] = useState('');
-  const [promptSaving, setPromptSaving] = useState(false);
-  const [promptError, setPromptError] = useState('');
-  const [visionPrompt, setVisionPrompt] = useState('');
-  const [visionPromptSaving, setVisionPromptSaving] = useState(false);
-  const [visionPromptError, setVisionPromptError] = useState('');
-  // P10: 派生 — 基于当前人格 + 调整说明生成新人格
-  const [deriveOpen, setDeriveOpen] = useState(false);
-  const [deriveAdjust, setDeriveAdjust] = useState('');
+  const [ragBusy, setRagBusy] = useState(false);
+
+  // 叠加效果预览状态
+  const [typeOptions, setTypeOptions] = useState<TypeListItem[]>([]);
+  const [previewTypeId, setPreviewTypeId] = useState('knowledge_longform');
+  const [previewBp, setPreviewBp] = useState<EffectiveCreativeBlueprint | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  // 派生状态
   const [deriveName, setDeriveName] = useState('');
+  const [deriveAdjust, setDeriveAdjust] = useState('');
   const [deriveBusy, setDeriveBusy] = useState(false);
   const [deriveMsg, setDeriveMsg] = useState('');
-  // P10: 知识库文档管理（删除 / 重命名）
-  const [renamingId, setRenamingId] = useState('');
-  const [renameTitle, setRenameTitle] = useState('');
-  const [kbMutMsg, setKbMutMsg] = useState('');
 
   useEffect(() => {
     let alive = true;
+    setLoadError('');
+    setNotFound(false);
+    setEditing(false);
     (async () => {
       try {
-        const p = await personaApi.get(personaId);
-        if (alive) { setPersona(p); setPrompt(p.prompt ?? ''); }
-      } catch {
-        if (alive) setLoadError(i18nT('persona.k_42421950'));
+        const [p, rawWithRev] = await Promise.all([
+          personaApi.get(personaId),
+          personaApi.getRawWithRevision(personaId).catch(() => ({ data: {}, revision: 0 })),
+        ]);
+        if (!alive) return;
+        setPersona({
+          ...p,
+          bundle: normalizeCreativeBundle(p.bundle),
+          exemplars: p.exemplars ?? [],
+        });
+        setRawManifest(rawWithRev.data);
+        setRevision(rawWithRev.revision);
+      } catch (err) {
+        if (!alive) return;
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        if (status === 404) {
+          setNotFound(true);
+        } else {
+          setLoadError(i18nT('persona.k_42421950'));
+        }
       }
-      // Prompt 与知识库走独立路由（GET /prompt、GET /knowledge）
-      personaApi.getPrompt(personaId)
-        .then((r) => { if (alive) setPrompt(r.prompt ?? ''); })
+      personaApi
+        .getKnowledge(personaId)
+        .then((docs) => alive && setKnowledge(Array.isArray(docs) ? docs : []))
         .catch(() => {});
-      personaApi.getVisionPrompt(personaId)
-        .then((r) => { if (alive) setVisionPrompt(r.vision_prompt ?? ''); })
-        .catch(() => {});
-      personaApi.getKnowledge(personaId)
-        .then((docs) => { if (alive) setKnowledge(docs); })
-        .catch(() => { if (alive) setKbListError(i18nT('persona.k_5ad93bc6')); });
     })();
-    voiceApi.list().then((v) => { if (alive) setVoices(v); }).catch(() => {});
-    return () => { alive = false; };
+
+    voiceApi?.list?.().then((v) => alive && Array.isArray(v) && setVoices(v)).catch(() => {});
+    typeMakerApi
+      ?.list?.()
+      .then((rows) => {
+        if (alive && Array.isArray(rows) && rows.length > 0) {
+          setTypeOptions(rows);
+          setPreviewTypeId((prev) => prev || rows[0].id);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      alive = false;
+    };
   }, [personaId]);
 
-  const savePrompt = async () => {
-    setPromptSaving(true);
-    setPromptError('');
-    try {
-      await personaApi.updatePrompt(personaId, prompt);
-    } catch {
-      setPromptError(i18nT('persona.k_d26f2dae'));
-    }
-    setPromptSaving(false);
+  useEffect(() => {
+    if (tab !== 'preview' || !persona || !previewTypeId) return;
+    let alive = true;
+    setPreviewLoading(true);
+    creativeAssetsApi
+      .previewBlueprint({ typeId: previewTypeId, personaId: persona.persona_id })
+      .then((bp) => alive && setPreviewBp(bp))
+      .catch(() => alive && setPreviewBp(null))
+      .finally(() => alive && setPreviewLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [tab, persona, previewTypeId]);
+
+  if (notFound) {
+    return <PersonaManualCreatePage initialId={personaId} />;
+  }
+
+  if (!persona) {
+    return (
+      <StandardLayout>
+        <div className="p-8 text-on-surface-variant">
+          {asText(loadError) || i18nT('common.loading')}
+        </div>
+      </StandardLayout>
+    );
+  }
+
+  const startEdit = () => {
+    snapshotRef.current = structuredClone(persona);
+    setEditing(true);
+    setSaveError('');
   };
 
-  const saveVisionPrompt = async () => {
-    setVisionPromptSaving(true);
-    setVisionPromptError('');
+  const cancelEdit = () => {
+    if (snapshotRef.current) setPersona(snapshotRef.current);
+    setEditing(false);
+    setSaveError('');
+  };
+
+  const saveAll = async () => {
+    setSaving(true);
+    setSaveError('');
     try {
-      await personaApi.updateVisionPrompt(personaId, visionPrompt);
+      const payload = buildUpdatePayload(persona, rawManifest);
+      await personaApi.update(persona.persona_id, payload, revision || undefined);
+      const refreshed = await personaApi
+        .getRawWithRevision(persona.persona_id)
+        .catch(() => ({ data: payload, revision: revision + 1 }));
+      setRawManifest(refreshed.data);
+      setRevision(refreshed.revision);
+      setEditing(false);
+      toast('创作人格已保存', 'success');
     } catch {
-      setVisionPromptError(i18nT('persona.k_8186d121'));
+      setSaveError('保存失败，请检查后端连接或版本冲突后重试');
+    } finally {
+      setSaving(false);
     }
-    setVisionPromptSaving(false);
+  };
+
+  const handleAddKnowledge = async () => {
+    if (!kbTitle.trim() || !kbContent.trim()) return;
+    setKbBusy(true);
+    try {
+      await personaApi.addKnowledge(persona.persona_id, {
+        title: kbTitle.trim(),
+        content: kbContent.trim(),
+        source: 'manual',
+      });
+      setKbTitle('');
+      setKbContent('');
+      const docs = await personaApi.getKnowledge(persona.persona_id);
+      setKnowledge(Array.isArray(docs) ? docs : []);
+      toast('知识库文档已添加', 'success');
+    } catch {
+      toast('添加知识库文档失败', 'error');
+    } finally {
+      setKbBusy(false);
+    }
+  };
+
+  const handleDeleteKnowledge = async (docId: string) => {
+    try {
+      await personaApi.deleteKnowledgeDoc(persona.persona_id, docId);
+      setKnowledge((prev) => prev.filter((d) => d.id !== docId));
+    } catch {
+      toast('删除文档失败', 'error');
+    }
   };
 
   const runRag = async (op: 'index' | 'status' | 'delete') => {
@@ -116,540 +242,608 @@ export function PersonaDetailPage() {
     setRagStatusText('');
     try {
       if (op === 'index') {
-        const r = await personaApi.ragIndex(personaId);
-        setRagStatusText(i18nT('persona.k_ece6d97a', { v0: r.total_chunks ?? 0, v1: r.total_docs ?? 0 }));
+        const r = await personaApi.ragIndex(persona.persona_id);
+        setRagStatusText(`索引完成：${r.total_docs ?? 0} 篇文档，共 ${r.total_chunks ?? 0} 个切片`);
       } else if (op === 'status') {
-        const r = await personaApi.ragStatus(personaId);
-        setRagStatusText(i18nT('residual.ragIndexStatus', { v0: r.indexed ? i18nT('persona.k_cc763dcc') : i18nT('persona.k_040181d4'), v1: r.knowledge_doc_count }));
+        const r = await personaApi.ragStatus(persona.persona_id);
+        setRagStatusText(
+          `RAG 状态：${r.indexed ? '已建立向量索引' : '未建立索引'}（知识库文档 ${r.knowledge_doc_count ?? 0} 篇）`,
+        );
       } else {
-        await personaApi.ragDelete(personaId);
-        setRagStatusText(i18nT('persona.k_3902f475'));
+        await personaApi.ragDelete(persona.persona_id);
+        setRagStatusText('向量索引已清除');
       }
     } catch {
-      setRagStatusText(i18nT('persona.k_256d07ca'));
+      setRagStatusText('RAG 操作失败，请检查向量模型配置');
     } finally {
       setRagBusy(false);
     }
   };
 
-  const startEdit = () => {
-    if (!persona) return;
-    editSnapshotRef.current = { persona, prompt, visionPrompt };
-    setEditing(true);
-  };
-  const cancelEdit = () => {
-    const snap = editSnapshotRef.current;
-    if (snap) {
-      setPersona(snap.persona);
-      setPrompt(snap.prompt);
-      setVisionPrompt(snap.visionPrompt);
-    }
-    setEditing(false);
-  };
-
-  const save = async () => {
-    if (!persona) return;
-    setSaving(true);
-    setSaveError('');
-    try {
-      // P0-05：PUT 是全量替换语义——先取原始 manifest，把 UI 未映射的后端专有字段
-      // 原样并回请求体，避免一次保存把它们静默重置为默认值
-      let raw: Record<string, unknown> = {};
-      let revision: number | undefined;
-      try {
-        const meta = await personaApi.getRawWithRevision(persona.persona_id);
-        raw = meta.data;
-        revision = meta.revision;
-      } catch {
-        setSaveError(i18nT('persona.k_46de5772'));
-        setSaving(false);
-        return;
-      }
-      await personaApi.update(
-        persona.persona_id,
-        buildUpdatePayload({ ...persona, prompt }, raw),
-        revision,
-      );
-    } catch (e) {
-      const status = (e as { response?: { status?: number } })?.response?.status;
-      setSaveError(status === 412 ? i18nT('persona.k_7c941dac') : i18nT('persona.k_9ffc41d3'));
-    }
-    setSaving(false);
-  };
-
-  const setParam = (updater: (p: Persona) => Persona) => {
-    setPersona((prev) => (prev ? updater(prev) : prev));
-  };
-
-  const uploadKnowledge = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !persona) return;
-    setKbBusy(true);
-    setKbStatus('');
-    try {
-      const content = await file.text();
-      // 后端 add_knowledge_doc 会自动触发向量化索引，无需额外调用 /rag/index
-      await personaApi.addKnowledge(persona.persona_id, {
-        title: file.name,
-        content,
-        source: 'upload',
-      });
-      setKbStatus(i18nT('persona.k_734dfaac', { v0: file.name }));
-      personaApi.getKnowledge(persona.persona_id)
-        .then((docs) => setKnowledge(docs))
-        .catch(() => {});
-    } catch {
-      setKbStatus(i18nT('persona.k_5c2ed7b2'));
-    } finally {
-      setKbBusy(false);
-    }
-  };
-
-  // P10: 删除知识库文档
-  const deleteKnowledgeDoc = async (docId: string) => {
-    if (!persona) return;
-    setKbMutMsg('');
-    try {
-      await personaApi.deleteKnowledgeDoc(persona.persona_id, docId);
-      personaApi.getKnowledge(persona.persona_id)
-        .then((docs) => setKnowledge(docs))
-        .catch(() => {});
-      setKbMutMsg(i18nT('persona.k_15c4a687'));
-    } catch {
-      setKbMutMsg(i18nT('persona.k_099503b7'));
-    }
-  };
-
-  // P10: 重命名知识库文档
-  const renameKnowledgeDoc = async (docId: string) => {
-    if (!persona || !renameTitle.trim()) return;
-    setKbMutMsg('');
-    try {
-      await personaApi.updateKnowledgeDoc(persona.persona_id, docId, { title: renameTitle.trim() });
-      personaApi.getKnowledge(persona.persona_id)
-        .then((docs) => setKnowledge(docs))
-        .catch(() => {});
-      setRenamingId('');
-      setRenameTitle('');
-      setKbMutMsg(i18nT('persona.k_1e9a440a'));
-    } catch {
-      setKbMutMsg(i18nT('persona.k_2df0a60c'));
-    }
-  };
-
-  // P10: 派生 — 基于当前人格 + 调整说明生成新人格
-  const runDerive = async () => {
-    if (!persona || !deriveAdjust.trim()) return;
+  const handleDerive = async () => {
     setDeriveBusy(true);
     setDeriveMsg('');
     try {
-      const np = await personaApi.derive(
+      const created = await personaApi.derive(
         persona.persona_id,
         deriveAdjust.trim(),
         undefined,
         deriveName.trim() || undefined,
       );
-      setDeriveMsg(i18nT('persona.k_31cae703', { v0: np.persona_name, v1: np.persona_id }));
-      setDeriveOpen(false);
-      setDeriveAdjust('');
-      setDeriveName('');
-      navigate({ to: '/persona/$personaId', params: { personaId: np.persona_id } });
+      toast(`已派生新人格「${asText(created.persona_name)}」`, 'success');
+      navigate({ to: '/persona/$personaId', params: { personaId: created.persona_id } });
     } catch {
-      setDeriveMsg(i18nT('persona.k_34a67897'));
+      setDeriveMsg('派生失败，请稍后重试');
     } finally {
       setDeriveBusy(false);
     }
   };
 
-  // 手动创建也复用 /persona/{id} 页面：?create=1 时渲染创建表单。
-  if (!persona && new URLSearchParams(window.location.search).get('create') === '1') {
-    return <PersonaManualCreatePage initialId={personaId} />;
-  }
+  const handleDuplicate = async () => {
+    try {
+      const dup = await personaApi.duplicate(persona.persona_id);
+      toast(`已复制为「${asText(dup.persona_name)}」`, 'success');
+      navigate({ to: '/persona/$personaId', params: { personaId: dup.persona_id } });
+    } catch {
+      toast('复制人格失败', 'error');
+    }
+  };
 
-  if (!persona) {
-    return (
-      <StandardLayout title={i18nT('persona.k_1fc15fc4')}>
-        <div className="max-w-[900px]">
-          {loadError ? (
-            <div className="bg-error/10 border border-error/30 rounded-cw-md p-4 text-error text-body-sm">
-              {loadError}
-              <button onClick={() => window.location.reload()} className="ml-3 underline cursor-pointer">{i18nT('common.retry')}</button>
-            </div>
-          ) : <p className="text-on-surface-variant">{i18nT('common.loading')}</p>}
-        </div>
-      </StandardLayout>
-    );
-  }
+  const handleExport = async () => {
+    try {
+      const data = await personaApi.export(persona.persona_id);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${persona.persona_id}.persona.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      toast('导出失败', 'error');
+    }
+  };
 
-  const P = persona.parameter;
+  const exemplars = persona.exemplars ?? [];
+  const updateExemplarList = (next: PersonaExemplar[]) => {
+    setPersona({ ...persona, exemplars: next });
+  };
 
   return (
-    <StandardLayout title={persona.persona_name}>
-      <div className="flex items-center gap-3 mb-5">
-        <button onClick={() => navigate({ to: '/persona' })}
-          className="flex items-center gap-1.5 text-label-sm text-on-surface-variant hover:text-primary transition-colors cursor-pointer">
-          <ArrowLeft className="w-3.5 h-3.5" /> {i18nT('persona.k_74ec6717')} </button>
-        <div className="ml-auto flex items-center gap-2">
-          {!editing ? (
-            <Button size="sm" onClick={startEdit}><Pencil className="w-3.5 h-3.5" /> {i18nT('persona.k_a7f814c0')}</Button>
-          ) : (
-            <>
-              <Button size="sm" variant="outline" onClick={cancelEdit}>{i18nT('common.cancel')}</Button>
-              <Button size="sm" onClick={save} disabled={saving}><Save className="w-3.5 h-3.5" /> {saving ? i18nT('settingsPanels.k_6644f061') : i18nT('common.save')}</Button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* P10: 派生入口 */}
-      <div className="flex items-center gap-2 mb-5 max-w-[900px]">
-        <Button size="sm" variant="outline" onClick={() => setDeriveOpen((v) => !v)} disabled={deriveBusy}>
-          <GitBranch className="w-3.5 h-3.5" /> {i18nT('persona.k_a14af716')} </Button>
-        {deriveMsg && <span className="text-label-sm text-on-surface-variant">{deriveMsg}</span>}
-      </div>
-      {deriveOpen && (
-        <div className="max-w-[900px] bg-surface-container/60 border border-outline-variant/30 rounded-cw-md p-3 mb-6 space-y-2">
-          <textarea
-            value={deriveAdjust}
-            onChange={(e) => setDeriveAdjust(e.target.value)}
-            placeholder={i18nT('persona.k_5cde676a')}
-            className="w-full bg-surface rounded-cw-sm px-3 py-2 text-label-sm text-on-surface outline-none
-              border border-outline-variant/30 focus:border-primary resize-none"
-            rows={2}
-          />
-          <div className="flex items-center gap-2">
-            <input
-              value={deriveName}
-              onChange={(e) => setDeriveName(e.target.value)}
-              placeholder={i18nT('persona.k_18dfe0e5')}
-              className="flex-1 bg-surface rounded-cw-sm px-3 py-2 text-label-sm text-on-surface outline-none
-                border border-outline-variant/30 focus:border-primary"
-            />
-            <Button size="sm" onClick={runDerive} disabled={deriveBusy || !deriveAdjust.trim()}>{i18nT('persona.k_5051a91a')}</Button>
-            <Button size="sm" variant="outline" onClick={() => setDeriveOpen(false)}>{i18nT('common.cancel')}</Button>
-          </div>
-        </div>
-      )}
-
-      {/* tabs */}
-      <div className="flex gap-1 border-b border-outline-variant/30 mb-6 max-w-[900px]">
-        {TABS.map(({ id, label, icon: Icon }) => (
-          <button key={id} onClick={() => setTab(id)}
-            className={`flex items-center gap-1.5 px-4 py-2.5 text-label-sm font-medium border-b-2 -mb-px transition-colors cursor-pointer ${
-              tab === id ? 'border-primary text-primary' : 'border-transparent text-on-surface-variant hover:text-on-surface'
-            }`}>
-            <Icon className="w-3.5 h-3.5" /> {label}
+    <StandardLayout>
+      <div className="max-w-[1060px] mx-auto px-6 lg:px-8 py-7 space-y-5">
+        {/* Top Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => navigate({ to: '/persona' })}
+            className="flex items-center gap-1.5 text-label-sm text-on-surface-variant hover:text-primary cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" /> 返回人格库
           </button>
-        ))}
-      </div>
 
-      <fieldset disabled={!editing} className="max-w-[900px] min-w-0">
-        {tab === 'params' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <Section icon={<Fingerprint className="w-4 h-4" />} title={i18nT('persona.k_a0c68be6')}>
-              <TextField label={i18nT('persona.k_4ff0975e')} value={persona.persona_name}
-                onChange={(v) => setParam((p) => ({ ...p, persona_name: v, parameter: { ...p.parameter, identity: { ...p.parameter.identity, persona_name: v } } }))} />
-              <TextField label={i18nT('persona.k_84476c81')} value={P.identity.positioning ?? ''}
-                onChange={(v) => setParam((p) => ({ ...p, parameter: { ...p.parameter, identity: { ...p.parameter.identity, positioning: v } } }))} />
-              <TextField label={i18nT('persona.k_c3626d24')} value={P.identity.tone}
-                onChange={(v) => setParam((p) => ({ ...p, parameter: { ...p.parameter, identity: { ...p.parameter.identity, tone: v } } }))} />
-            </Section>
-
-            <Section icon={<MessageSquareText className="w-4 h-4" />} title={i18nT('persona.k_b11ed835')}>
-              <Slider label={i18nT('persona.k_e72e537c')} min={8} max={50} value={P.language.max_sentence_length ?? 25}
-                onChange={(v) => setParam((p) => ({ ...p, parameter: { ...p.parameter, language: { ...p.parameter.language, max_sentence_length: v } } }))} />
-              <Slider label={i18nT('settingsPanels.k_5700c0f6')} min={0} max={1} step={0.05} value={P.language.academic_density ?? 0.5}
-                onChange={(v) => setParam((p) => ({ ...p, parameter: { ...p.parameter, language: { ...p.parameter.language, academic_density: v } } }))} />
-              <Slider label={i18nT('persona.k_691d8bc9')} min={0} max={1} step={0.05} value={P.language.slang_ratio ?? 0.3}
-                onChange={(v) => setParam((p) => ({ ...p, parameter: { ...p.parameter, language: { ...p.parameter.language, slang_ratio: v } } }))} />
-            </Section>
-
-            <Section icon={<Timer className="w-4 h-4" />} title={i18nT('persona.k_2638c1a9')}>
-              <div>
-                <label className="block text-label text-on-surface-variant mb-1.5">{i18nT('persona.k_2b34dc8e')}</label>
-                <div className="flex gap-1.5">
-                  {(['low', 'medium', 'high', 'extreme'] as const).map((tier) => (
-                    <button key={tier}
-                      onClick={() => setParam((p) => ({ ...p, parameter: { ...p.parameter, rhythm: { ...p.parameter.rhythm, cut_density_tier: tier } } }))}
-                      className={`flex-1 px-2 py-1.5 rounded-cw-xs text-label-sm border transition-colors cursor-pointer ${
-                        (P.rhythm.cut_density_tier ?? 'medium') === tier
-                          ? 'border-primary bg-primary/10 text-primary' : 'border-outline-variant/40 text-on-surface-variant hover:text-on-surface'
-                      }`}>
-                      {{ low: i18nT('persona.k_b9ee259b'), medium: i18nT('persona.k_0869071c'), high: i18nT('persona.k_b096b3f5'), extreme: i18nT('persona.k_c34687da') }[tier]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <Slider label={i18nT('persona.k_63383a21')} min={1} max={20} value={P.rhythm.base_shot_duration_sec ?? 6}
-                onChange={(v) => setParam((p) => ({ ...p, parameter: { ...p.parameter, rhythm: { ...p.parameter.rhythm, base_shot_duration_sec: v } } }))} />
-            </Section>
-
-            <Section icon={<Palette className="w-4 h-4" />} title={i18nT('persona.k_cd2c5bda')}>
-              <TextField label={i18nT('persona.k_18d38591')} value={P.visual.animation_style ?? ''}
-                onChange={(v) => setParam((p) => ({ ...p, parameter: { ...p.parameter, visual: { ...p.parameter.visual, animation_style: v } } }))} />
-              <div className="flex gap-3">
-                <ColorField label={i18nT('persona.k_00eee09a')} value={P.visual.color_palette?.primary ?? '#1a1a2e'}
-                  onChange={(v) => setParam((p) => ({ ...p, parameter: { ...p.parameter, visual: { ...p.parameter.visual, color_palette: { ...p.parameter.visual.color_palette, primary: v } } } }))} />
-                <ColorField label={i18nT('persona.k_6f67371e')} value={P.visual.color_palette?.accent ?? '#e94560'}
-                  onChange={(v) => setParam((p) => ({ ...p, parameter: { ...p.parameter, visual: { ...p.parameter.visual, color_palette: { ...p.parameter.visual.color_palette, accent: v } } } }))} />
-              </div>
-            </Section>
-
-            <Section icon={<Music className="w-4 h-4" />} title={i18nT('persona.k_668d6589')}>
-              <Slider label={i18nT('persona.k_7fabea45')} min={-30} max={-10} value={P.audio.loudness_target_lufs ?? -16}
-                onChange={(v) => setParam((p) => ({ ...p, parameter: { ...p.parameter, audio: { ...p.parameter.audio, loudness_target_lufs: v } } }))} />
-              <div>
-                <label className="block text-label text-on-surface-variant mb-1">{i18nT('persona.k_80a77da9')}</label>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={P.audio.voice_clone_model_id ?? ''}
-                    onChange={(e) => setParam((p) => ({ ...p, parameter: { ...p.parameter, audio: { ...p.parameter.audio, voice_clone_model_id: e.target.value || null } } }))}
-                    className="flex-1 bg-surface rounded-cw-xs px-2.5 py-1.5 text-body-sm text-on-surface
-                      outline-none border border-outline-variant/30 focus:border-primary cursor-pointer"
-                  >
-                    <option value="">{i18nT('persona.k_4141a513')}</option>
-                    {voices.map((v) => (
-                      <option key={v.id} value={v.id}>{v.voice_name} ({v.provider})</option>
-                    ))}
-                  </select>
-                  <button
-                    onClick={() => navigate({ to: '/voice' })}
-                    className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
-                    title={i18nT('persona.k_277b74f0')}
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </Section>
-
-            <Section icon={<ShieldCheck className="w-4 h-4" />} title={i18nT('persona.k_7b4801fc')}>
-              <Slider label={i18nT('persona.k_4eb779e5')} min={60} max={3600} step={30} value={P.constraints.max_duration_sec ?? 900}
-                onChange={(v) => setParam((p) => ({ ...p, parameter: { ...p.parameter, constraints: { ...p.parameter.constraints, max_duration_sec: v } } }))} />
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={P.constraints.source_citation_required ?? false}
-                  onChange={(e) => setParam((p) => ({ ...p, parameter: { ...p.parameter, constraints: { ...p.parameter.constraints, source_citation_required: e.target.checked } } }))}
-                  className="w-4 h-4 accent-primary" />
-                <span className="text-label-sm text-on-surface">{i18nT('persona.k_175d3bdf')}</span>
-              </label>
-            </Section>
+          <div className="flex items-center gap-2">
+            {!editing ? (
+              <Button size="sm" onClick={startEdit}>
+                <Pencil className="w-3.5 h-3.5" /> {i18nT('persona.k_a7f814c0')}
+              </Button>
+            ) : (
+              <>
+                <Button size="sm" variant="outline" onClick={cancelEdit}>
+                  {i18nT('common.cancel')}
+                </Button>
+                <Button size="sm" onClick={() => void saveAll()} disabled={saving}>
+                  <Save className="w-3.5 h-3.5" /> {saving ? '保存中...' : i18nT('common.save')}
+                </Button>
+              </>
+            )}
           </div>
-        )}
+        </div>
 
-        {tab === 'prompt' && (
+        {/* Header */}
+        <div className="flex flex-wrap items-center gap-3">
           <div>
-            <p className="text-label-sm text-on-surface-variant mb-2">{i18nT('persona.k_1a8a76fe')}</p>
-            <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={14}
-              placeholder={i18nT('persona.k_59f69fde')}
-              className="w-full bg-surface-container rounded-cw-md px-4 py-3 text-body-sm font-mono text-on-surface
-                outline-none border border-outline-variant/30 focus:border-primary resize-y leading-relaxed" />
-            <div className="mt-3 flex items-center gap-3">
-              {promptError && <span className="text-caption text-error">{promptError}</span>}
-              <Button variant="outline" size="sm" onClick={savePrompt} disabled={promptSaving}>
-                <Save className="w-4 h-4" /> {promptSaving ? i18nT('settingsPanels.k_6644f061') : i18nT('persona.k_6e6f7794')}
-              </Button>
-              <span className="text-caption text-on-surface-variant/60">GET/PUT /api/persona/{personaId}/prompt</span>
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-title-lg font-semibold text-on-surface">
+                {asText(persona.persona_name || persona.persona_id)}
+              </h1>
+              <Badge variant="default" className="font-mono">
+                v{asText(persona.version || '2.0.0')}
+              </Badge>
             </div>
+            <p className="font-mono text-caption text-on-surface-variant mt-0.5">
+              {asText(persona.persona_id)}
+            </p>
+          </div>
+        </div>
 
-            <div className="h-px bg-outline-variant/30 my-6" />
-
-            <p className="text-label-sm text-on-surface-variant mb-2">{i18nT('persona.k_3eb73ef7')}</p>
-            <textarea value={visionPrompt} onChange={(e) => setVisionPrompt(e.target.value)} rows={8}
-              placeholder={i18nT('persona.k_62322c58')}
-              className="w-full bg-surface-container rounded-cw-md px-4 py-3 text-body-sm font-mono text-on-surface
-                outline-none border border-outline-variant/30 focus:border-primary resize-y leading-relaxed" />
-            <div className="mt-3 flex items-center gap-3">
-              {visionPromptError && <span className="text-caption text-error">{visionPromptError}</span>}
-              <Button variant="outline" size="sm" onClick={saveVisionPrompt} disabled={visionPromptSaving}>
-                <Save className="w-4 h-4" /> {visionPromptSaving ? i18nT('settingsPanels.k_6644f061') : i18nT('persona.k_190713dc')}
-              </Button>
-              <span className="text-caption text-on-surface-variant/60">GET/PUT /api/persona/{personaId}/vision-prompt</span>
-            </div>
+        {saveError && (
+          <div className="rounded-xl border border-error/30 bg-error/10 px-4 py-2.5 text-xs text-error">
+            {asText(saveError)}
           </div>
         )}
 
+        {/* 4 Business Tabs */}
+        <div className="flex flex-wrap gap-1 border-b border-outline-variant/30">
+          {TABS.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`persona-tab-${item.id}`}
+                onClick={() => setTab(item.id)}
+                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-medium transition ${
+                  active
+                    ? 'border-primary text-primary'
+                    : 'border-transparent text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Tab 1: 频道身份与六元叠加 */}
+        {tab === 'bundle' && (
+          <div className="space-y-5">
+            <section className="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 grid md:grid-cols-2 gap-4">
+              <Field label="创作者 / 频道名称">
+                <input
+                  disabled={!editing}
+                  value={asText(persona.persona_name)}
+                  onChange={(e) => setPersona({ ...persona, persona_name: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="默认绑定音色">
+                <select
+                  disabled={!editing}
+                  value={asText(persona.voice_id)}
+                  onChange={(e) => setPersona({ ...persona, voice_id: e.target.value })}
+                  className={inputCls}
+                >
+                  <option value="">不预设（创作时按需选择）</option>
+                  {voices.map((v) => (
+                    <option key={v.voice_id} value={v.voice_id}>
+                      {asText(v.voice_name || v.voice_id)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="创作者定位（Positioning）">
+                <input
+                  disabled={!editing}
+                  value={asText(persona.positioning)}
+                  onChange={(e) => setPersona({ ...persona, positioning: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="目标受众">
+                <input
+                  disabled={!editing}
+                  value={asText(persona.audience)}
+                  onChange={(e) => setPersona({ ...persona, audience: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="擅长领域（逗号分隔）">
+                <input
+                  disabled={!editing}
+                  value={textList(persona.knowledge_domains).join(', ')}
+                  onChange={(e) =>
+                    setPersona({
+                      ...persona,
+                      knowledge_domains: e.target.value
+                        .split(/[,，]/)
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="频道简介（Bio）">
+                <input
+                  disabled={!editing}
+                  value={asText(persona.bio)}
+                  onChange={(e) => setPersona({ ...persona, bio: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+            </section>
+
+            <SixElementBundleEditor
+              mode="persona"
+              readOnly={!editing}
+              value={normalizeCreativeBundle(persona.bundle)}
+              onChange={(nextBundle) => setPersona({ ...persona, bundle: nextBundle })}
+            />
+          </div>
+        )}
+
+        {/* Tab 2: 范例与知识库 RAG */}
         {tab === 'knowledge' && (
-          <div className="space-y-4">
-            <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-5">
-              <h4 className="text-body-sm font-medium text-on-surface mb-2">
-                <Search className="w-3.5 h-3.5 inline mr-1.5" />{i18nT('persona.k_4fcf7ff1')} </h4>
-              <p className="text-label-sm text-on-surface-variant mb-3">{i18nT('persona.k_f333d4fb')}</p>
-              <RagSearch personaId={persona.persona_id} />
-            </div>
-            <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-5">
-              <h4 className="text-body-sm font-medium text-on-surface mb-1">
-                <Database className="w-3.5 h-3.5 inline mr-1.5" />{i18nT('persona.k_dd4627a4')} </h4>
-              <p className="text-label-sm text-on-surface-variant mb-3">{i18nT('persona.k_d787e7ca')}</p>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => runRag('index')} disabled={ragBusy}>{i18nT('persona.k_650e4ba5')}</Button>
-                <Button size="sm" variant="outline" onClick={() => runRag('status')} disabled={ragBusy}>{i18nT('persona.k_4785148a')}</Button>
-                <Button size="sm" variant="outline" onClick={() => runRag('delete')} disabled={ragBusy}>{i18nT('persona.k_b35a3521')}</Button>
+          <div className="space-y-6">
+            {/* 代表作真实范例 */}
+            <section className="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold text-on-surface">
+                    代表作表达范例（{exemplars.length}）
+                  </h3>
+                  <p className="text-xs text-on-surface-variant">
+                    真实口播开场、转折句与结尾升华范例将直接进入主/子 Agent 风格上下文（编辑模式可增删）。
+                  </p>
+                </div>
+                {editing && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      updateExemplarList([
+                        ...exemplars,
+                        {
+                          id: `ex_${Date.now().toString(36)}`,
+                          title: '新范例',
+                          kind: 'script',
+                          content_text: '',
+                          takeaway: '',
+                        },
+                      ])
+                    }
+                  >
+                    <Plus className="w-3.5 h-3.5" /> 添加范例
+                  </Button>
+                )}
               </div>
-              {ragStatusText && <p className="text-caption text-on-surface-variant mt-2">{ragStatusText}</p>}
-            </div>
-            <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-5">
-              <h4 className="text-body-sm font-medium text-on-surface mb-2">
-                <FileText className="w-3.5 h-3.5 inline mr-1.5" />{i18nT('persona.k_e7a3a123')}{knowledge.length}）
-              </h4>
-              {knowledge.length === 0 ? (
-                <p className="text-label-sm text-on-surface-variant/70">{kbListError || i18nT('persona.k_703b538d')}</p>
+
+              {exemplars.length === 0 ? (
+                <p className="text-xs text-on-surface-variant py-4 text-center">
+                  暂无代表作范例（点击右上角「编辑」后可添加）。
+                </p>
               ) : (
-                <ul className="space-y-2">
-                  {knowledge.map((doc) => (
-                    <li key={doc.id} className="bg-surface rounded-cw-xs border border-outline-variant/20 px-3 py-2">
-                      {renamingId === doc.id ? (
-                        <div className="flex items-center gap-2">
-                          <input
-                            value={renameTitle}
-                            onChange={(e) => setRenameTitle(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === 'Enter') renameKnowledgeDoc(doc.id); if (e.key === 'Escape') { setRenamingId(''); setRenameTitle(''); } }}
-                            placeholder={i18nT('persona.k_62aaaf31')}
-                            className="flex-1 bg-surface-container rounded-cw-xs px-2 py-1 text-label-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary"
-                          />
-                          <Button size="sm" onClick={() => renameKnowledgeDoc(doc.id)}>{i18nT('common.save')}</Button>
-                          <Button size="sm" variant="outline" onClick={() => { setRenamingId(''); setRenameTitle(''); }}>{i18nT('common.cancel')}</Button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 min-w-0">
-                            <p className="text-body-sm text-on-surface truncate">{doc.title || i18nT('persona.k_8f9548ea')}</p>
-                            <p className="text-caption text-on-surface-variant/70 font-mono">
-                              {doc.source || 'upload'}{doc.created_at ? ` · ${doc.created_at}` : ''}
-                            </p>
-                          </div>
+                <div className="space-y-3">
+                  {exemplars.map((ex, idx) => (
+                    <div
+                      key={ex.id || idx}
+                      className="rounded-xl border border-outline-variant/50 bg-surface p-3.5 space-y-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          disabled={!editing}
+                          value={asText(ex.title)}
+                          onChange={(e) =>
+                            updateExemplarList(
+                              exemplars.map((item, i) =>
+                                i === idx ? { ...item, title: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          className="flex-1 rounded-lg border border-outline-variant bg-surface-container-low px-2.5 py-1 text-xs text-on-surface disabled:opacity-75"
+                        />
+                        <Badge variant="default">{asText(ex.kind)}</Badge>
+                        {editing && (
                           <button
-                            onClick={() => { setRenamingId(doc.id); setRenameTitle(doc.title ?? ''); }}
-                            className="p-1 rounded-cw-xs text-on-surface-variant/60 hover:text-primary transition-colors cursor-pointer"
-                            title={i18nT('persona.k_ed6dae5e')}>
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => deleteKnowledgeDoc(doc.id)}
-                            className="p-1 rounded-cw-xs text-on-surface-variant/60 hover:text-error transition-colors cursor-pointer"
-                            title={i18nT('persona.k_e7adbd57')}>
+                            type="button"
+                            onClick={() =>
+                              updateExemplarList(exemplars.filter((_, i) => i !== idx))
+                            }
+                            className="p-1 text-on-surface-variant hover:text-error"
+                          >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        </div>
-                      )}
-                    </li>
+                        )}
+                      </div>
+                      <textarea
+                        rows={3}
+                        disabled={!editing}
+                        value={asText(ex.content_text)}
+                        onChange={(e) =>
+                          updateExemplarList(
+                            exemplars.map((item, i) =>
+                              i === idx ? { ...item, content_text: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        className="w-full rounded-lg border border-outline-variant bg-surface-container-low p-2.5 text-xs text-on-surface disabled:opacity-75"
+                      />
+                    </div>
                   ))}
-                </ul>
+                </div>
               )}
-              {kbMutMsg && <p className="text-caption text-on-surface-variant mt-2">{kbMutMsg}</p>}
+            </section>
+
+            {/* 知识库 RAG 文档 */}
+            <section className="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-on-surface">
+                    私域知识库 RAG（{knowledge.length} 篇）
+                  </h3>
+                  <p className="text-xs text-on-surface-variant">
+                    沉淀创作者历史专栏、调研笔记与观点库，供编排阶段按语义检索引用。
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button size="sm" variant="outline" disabled={ragBusy} onClick={() => void runRag('status')}>
+                    <Search className="w-3.5 h-3.5" /> 索引状态
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={ragBusy} onClick={() => void runRag('index')}>
+                    重建向量索引
+                  </Button>
+                </div>
+              </div>
+
+              {ragStatusText && (
+                <div className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary">
+                  {asText(ragStatusText)}
+                </div>
+              )}
+
+              <div className="rounded-xl border border-outline-variant/50 bg-surface p-3.5 space-y-2.5">
+                <input
+                  value={kbTitle}
+                  onChange={(e) => setKbTitle(e.target.value)}
+                  placeholder="新知识文档标题（如：2026 芯片供应链深度笔记）"
+                  className={inputCls}
+                />
+                <textarea
+                  rows={3}
+                  value={kbContent}
+                  onChange={(e) => setKbContent(e.target.value)}
+                  placeholder="粘贴 Markdown / 纯文本知识正文..."
+                  className={inputCls}
+                />
+                <div className="flex justify-end">
+                  <Button size="sm" disabled={kbBusy} onClick={() => void handleAddKnowledge()}>
+                    <Plus className="w-3.5 h-3.5" /> {kbBusy ? '添加中...' : '添加到知识库'}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {knowledge.map((doc) => (
+                  <div
+                    key={doc.id}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-outline-variant/40 bg-surface p-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-on-surface">
+                        {asText(doc.title || doc.id)}
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-[11px] text-on-surface-variant">
+                        {asText(doc.content)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteKnowledge(doc.id)}
+                      className="rounded p-1 text-on-surface-variant hover:text-error"
+                      title="删除文档"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* Tab 3: 叠加效果预览（BlueprintResolver 实时联调） */}
+        {tab === 'preview' && (
+          <div className="space-y-4" data-testid="persona-overlay-preview">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-outline-variant/60 bg-surface-container-low p-4">
+              <div>
+                <h3 className="text-sm font-semibold text-on-surface">
+                  视频类型 × Persona 实时叠加合成预览
+                </h3>
+                <p className="text-xs text-on-surface-variant mt-0.5">
+                  切换不同视频类型，直观验证最终合并生效的工具、Skill、素材库、CSS 视觉主题与提示词来源。
+                </p>
+              </div>
+              <select
+                value={previewTypeId}
+                data-testid="overlay-preview-type-select"
+                onChange={(e) => setPreviewTypeId(e.target.value)}
+                className="rounded-xl border border-outline-variant bg-surface px-3 py-2 text-xs text-on-surface outline-none focus:border-primary"
+              >
+                {typeOptions.length > 0 ? (
+                  typeOptions.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {asText(t.name)} ({asText(t.id)})
+                    </option>
+                  ))
+                ) : (
+                  <option value="knowledge_longform">知识区长片 (knowledge_longform)</option>
+                )}
+              </select>
             </div>
-            <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-5 text-center">
-              <Database className="w-6 h-6 text-on-surface-variant/40 mx-auto mb-1.5" />
-              <p className="text-label-sm text-on-surface-variant">{i18nT('persona.k_155a6563')}</p>
-              <input ref={fileInputRef} type="file" accept=".md,.txt" className="hidden" onChange={uploadKnowledge} />
-              <Button variant="outline" size="sm" className="mt-2" disabled={kbBusy}
-                onClick={() => fileInputRef.current?.click()}>
-                {kbBusy ? i18nT('persona.k_f549183f') : i18nT('persona.k_b013ba15')}
+
+            {previewLoading ? (
+              <div className="py-12 text-center text-xs text-on-surface-variant">
+                正在由 BlueprintResolver 合成权威蓝图...
+              </div>
+            ) : previewBp ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* 视觉主题与动效 */}
+                <div className="rounded-2xl border border-outline-variant/50 bg-surface-container p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-semibold text-on-surface">CSS 视频视觉主题</h4>
+                    <ProvenanceTag source={previewBp.provenance?.visual_theme ?? 'default'} />
+                  </div>
+                  <div className="text-sm font-semibold text-on-surface">
+                    {asText(previewBp.visual_theme?.name || previewBp.visual_theme_id)}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {textList(previewBp.visual_theme?.preview_swatches).map((hex, i) => (
+                      <span
+                        key={i}
+                        className="h-4 w-4 rounded-full border border-black/20"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </div>
+                  <div className="pt-2 border-t border-outline-variant/30 text-xs text-on-surface-variant">
+                    动效流派：<strong className="text-on-surface">{asText(previewBp.animation_style?.genre)}</strong>
+                    {previewBp.animation_style?.motion_temperament && (
+                      <p className="mt-1">{asText(previewBp.animation_style.motion_temperament)}</p>
+                    )}
+                  </div>
+                </div>
+
+                {/* 挂载的 Creative Skills */}
+                <div className="rounded-2xl border border-outline-variant/50 bg-surface-container p-4 space-y-2.5">
+                  <h4 className="text-xs font-semibold text-on-surface">
+                    生效 Creative Skills（{previewBp.skills?.length ?? 0}）
+                  </h4>
+                  <div className="space-y-1.5">
+                    {(previewBp.skills ?? []).map((sk) => (
+                      <div
+                        key={sk.id}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-surface px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="truncate font-medium text-on-surface">
+                          {asText(sk.name || sk.id)}
+                        </span>
+                        <ProvenanceTag source={previewBp.provenance?.skills?.[sk.id] ?? 'type'} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 语义能力 */}
+                <div className="rounded-2xl border border-outline-variant/50 bg-surface-container p-4 space-y-2">
+                  <h4 className="text-xs font-semibold text-on-surface">语义能力偏好</h4>
+                  <div className="flex flex-wrap gap-1.5">
+                    {textList(previewBp.capabilities?.preferred).map((cap) => (
+                      <span
+                        key={`p-${cap}`}
+                        className="rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] text-primary"
+                      >
+                        优先: {cap}
+                      </span>
+                    ))}
+                    {textList(previewBp.capabilities?.disabled).map((cap) => (
+                      <span
+                        key={`d-${cap}`}
+                        className="rounded-full bg-error/15 px-2.5 py-0.5 text-[11px] text-error line-through"
+                      >
+                        禁用: {cap}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 绑定素材库与音色 */}
+                <div className="rounded-2xl border border-outline-variant/50 bg-surface-container p-4 space-y-2">
+                  <h4 className="text-xs font-semibold text-on-surface">素材库优先级 & 绑定音色</h4>
+                  <p className="text-xs text-on-surface-variant">
+                    素材库：{textList(previewBp.media_sources).join(' > ') || '默认工作区'}
+                  </p>
+                  <div className="flex items-center justify-between text-xs text-on-surface-variant">
+                    <span>绑定音色：{asText(previewBp.voice_id) || '未指定（创作时按需选择）'}</span>
+                    <ProvenanceTag source={previewBp.provenance?.voice_id ?? 'default'} />
+                  </div>
+                </div>
+
+                {/* 分层合并后的导演提示词 */}
+                <div className="md:col-span-2 rounded-2xl border border-outline-variant/50 bg-surface-container p-4 space-y-2.5">
+                  <h4 className="text-xs font-semibold text-on-surface">
+                    分层合成导演提示词（prompts.py &lt; VideoType &lt; Persona）
+                  </h4>
+                  <div className="space-y-2">
+                    {Object.entries(previewBp.prompts?.slots ?? {}).map(([key, slot]) => (
+                      <div key={key} className="rounded-xl bg-surface p-3 space-y-1">
+                        <div className="flex items-center justify-between">
+                          <code className="text-[11px] font-semibold text-primary">{key}</code>
+                          <ProvenanceTag source={previewBp.provenance?.prompts?.[key] ?? 'type'} />
+                        </div>
+                        <p className="whitespace-pre-wrap text-xs text-on-surface">
+                          {asText(slot?.text)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="py-10 text-center text-xs text-on-surface-variant">
+                未能加载蓝图预览，请确认后端已启动。
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tab 4: 派生与导入导出 */}
+        {tab === 'derive' && (
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-on-surface">增量派生新人格</h3>
+              <p className="text-xs text-on-surface-variant">
+                以当前六元人格包为基底，说明调整方向，快速派生一个面向新栏目或新受众的子人格。
+              </p>
+              <input
+                value={deriveName}
+                onChange={(e) => setDeriveName(e.target.value)}
+                placeholder="新派生人格名称（可选）"
+                className={inputCls}
+              />
+              <textarea
+                rows={3}
+                value={deriveAdjust}
+                onChange={(e) => setDeriveAdjust(e.target.value)}
+                placeholder="例如：保留同样的冷峻商业洞察，但节奏改得更适配 9:16 竖屏短片..."
+                className={inputCls}
+              />
+              {deriveMsg && <p className="text-xs text-error">{asText(deriveMsg)}</p>}
+              <Button size="sm" disabled={deriveBusy} onClick={() => void handleDerive()}>
+                <GitBranch className="w-3.5 h-3.5" /> {deriveBusy ? '派生中...' : '生成派生人格'}
               </Button>
-              {kbStatus && <p className="text-caption text-on-surface-variant mt-2">{kbStatus}</p>}
+            </div>
+
+            <div className="rounded-2xl border border-outline-variant/60 bg-surface-container-low p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-on-surface">复制与备份导出</h3>
+              <p className="text-xs text-on-surface-variant">
+                完整复制或导出当前 Persona 的六元蓝图、代表作范例与知识库 JSON，便于迁移或团队共享。
+              </p>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button size="sm" variant="outline" onClick={() => void handleDuplicate()}>
+                  <Copy className="w-3.5 h-3.5" /> 复制人格副本
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void handleExport()}>
+                  <Download className="w-3.5 h-3.5" /> 导出 JSON 文件
+                </Button>
+              </div>
             </div>
           </div>
         )}
-
-        {tab === 'versions' && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-3 bg-surface-container border border-outline-variant/30 rounded-cw-sm px-4 py-3">
-              <GitBranch className="w-4 h-4 text-primary shrink-0" />
-              <span className="font-mono text-body-sm text-on-surface">v{persona.version}</span>
-              <span className="text-caption text-on-surface-variant">{i18nT('persona.k_25e74dce')}</span>
-              <span className="text-label-sm text-on-surface-variant flex-1 truncate">{i18nT('persona.k_46d040ce')}</span>
-              <Badge variant="success">{i18nT('persona.k_25e74dce')}</Badge>
-            </div>
-            <p className="text-caption text-on-surface-variant/60 px-1 pt-1">{i18nT('persona.k_01c1abbf')}</p>
-          </div>
-        )}
-
-        {editing && (
-          <div className="mt-7 flex items-center justify-end gap-3">
-            {saveError && <span className="text-caption text-error">{saveError}</span>}
-            <Button onClick={save} disabled={saving}>
-              <Save className="w-4 h-4" /> {saving ? i18nT('settingsPanels.k_6644f061') : i18nT('persona.k_c3af5fa6')}
-            </Button>
-          </div>
-        )}
-      </fieldset>
+      </div>
     </StandardLayout>
   );
 }
 
-function Section({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
-  useTranslation();
+function ProvenanceTag({ source }: { source: ProvenanceSource }) {
+  const cfg = PROVENANCE_LABEL[source] ?? PROVENANCE_LABEL.default;
   return (
-    <section className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-4 space-y-3 self-start">
-      <h3 className="flex items-center gap-2 text-on-surface-variant">{icon}<span className="text-title-sm font-medium text-on-surface">{title}</span></h3>
+    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${cfg.cls}`}>
+      {cfg.text}
+    </span>
+  );
+}
+
+const inputCls =
+  'w-full bg-surface rounded-cw-sm px-3 py-2 text-body-sm text-on-surface outline-none border border-outline-variant/40 focus:border-primary disabled:opacity-70';
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="block text-label-sm text-on-surface-variant mb-1.5">{label}</span>
       {children}
-    </section>
-  );
-}
-
-function TextField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  useTranslation();
-  return (
-    <div>
-      <label className="block text-label text-on-surface-variant mb-1">{label}</label>
-      <input value={value} onChange={(e) => onChange(e.target.value)}
-        className="w-full bg-surface rounded-cw-xs px-2.5 py-1.5 text-body-sm text-on-surface outline-none border border-outline-variant/30 focus:border-primary" />
-    </div>
-  );
-}
-
-function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  useTranslation();
-  return (
-    <div className="flex-1">
-      <label className="block text-label text-on-surface-variant mb-1">{label}</label>
-      <div className="flex items-center gap-2">
-        <input type="color" value={value} onChange={(e) => onChange(e.target.value)}
-          className="w-9 h-8 rounded-cw-xs border border-outline-variant/40 bg-transparent cursor-pointer" />
-        <span className="font-mono text-label-sm text-on-surface-variant">{asText(value)}</span>
-      </div>
-    </div>
-  );
-}
-
-
-function RagSearch({ personaId }: { personaId: string }) {
-  useTranslation();
-  const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [results, setResults] = useState<{ text: string; score: number }[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const search = async () => {
-    if (!query.trim()) return;
-    setLoading(true);
-    setError(null);
-    setResults(null);
-    try {
-      const data = await personaApi.ragQuery(personaId, query.trim());
-      setResults((data?.chunks ?? []).map((c) => ({ text: c.content ?? '', score: c.score ?? 0 })));
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : i18nT('persona.k_34d083c9'));
-    } finally { setLoading(false); }
-  };
-
-  return (
-    <div className="space-y-2">
-      <div className="flex gap-2">
-        <input value={query} onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && search()}
-          placeholder={i18nT('persona.k_a10d9fa2')} className="flex-1 bg-surface rounded-cw-xs px-2.5 py-1.5 text-body-sm text-on-surface
-            outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/50" />
-        <Button size="sm" onClick={search} disabled={loading || !query.trim()}>{i18nT('persona.k_1c037676')}</Button>
-      </div>
-      {error && <p className="text-caption text-error">{error}</p>}
-      {results && results.length === 0 && <p className="text-caption text-on-surface-variant">{i18nT('persona.k_5116b0e5')}</p>}
-      {results && results.map((r, i) => (
-        <div key={i} className="bg-surface rounded-cw-xs border border-outline-variant/20 p-2">
-          <p className="text-label-sm text-on-surface leading-relaxed">{(r.text || '').slice(0, 300)}</p>
-          <p className="text-caption text-on-surface-variant mt-0.5 font-mono">{i18nT('persona.k_1acc19d6')} {((r.score ?? 0) * 100).toFixed(0)}%</p>
-        </div>
-      ))}
-    </div>
+    </label>
   );
 }

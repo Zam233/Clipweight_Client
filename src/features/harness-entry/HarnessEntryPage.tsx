@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { assetApi, projectApi, typeMakerApi, voiceApi, workspaceApi } from '@/services/api';
+import { assetApi, personaApi, projectApi, typeMakerApi, voiceApi, workspaceApi } from '@/services/api';
 import type { TypeListItem } from '@/services/api/typeMaker';
+import type { PersonaChipOption } from './HarnessComposer';
 import { useProjectStore } from '@/stores/projectStore';
 import { useHarnessEntryStore } from '@/stores/harnessEntryStore';
 import { toast } from '@/stores/toastStore';
@@ -70,6 +71,8 @@ export function HarnessEntryPage() {
   const setSelectedMaterials = useHarnessEntryStore((s) => s.setSelectedMaterials);
   const videoTypeId = useHarnessEntryStore((s) => s.videoTypeId);
   const setVideoType = useHarnessEntryStore((s) => s.setVideoType);
+  const personaId = useHarnessEntryStore((s) => s.personaId);
+  const setPersonaId = useHarnessEntryStore((s) => s.setPersonaId);
   const ttsMode = useHarnessEntryStore((s) => s.ttsMode);
   const setTtsMode = useHarnessEntryStore((s) => s.setTtsMode);
   const stagedDubFile = useHarnessEntryStore((s) => s.stagedDubFile);
@@ -79,6 +82,7 @@ export function HarnessEntryPage() {
   const [sendingLabel, setSendingLabel] = useState('');
   const [sendError, setSendError] = useState('');
   const [types, setTypes] = useState<TypeListItem[]>([]);
+  const [personas, setPersonas] = useState<PersonaChipOption[]>([]);
   const [voices, setVoices] = useState<VoiceOptionItem[]>([]);
   const [materialSources, setMaterialSources] = useState<Array<{ id: string; name: string }>>([]);
   const [dubValues, setDubValues] = useState<Record<string, unknown>>({});
@@ -125,6 +129,22 @@ export function HarnessEntryPage() {
     voiceApi?.list?.()
       .then((vs) => {
         if (!cancelled && Array.isArray(vs)) setVoices(vs as VoiceOptionItem[]);
+      })
+      .catch(() => {});
+
+    Promise.resolve(personaApi?.list?.())
+      .then((ps) => {
+        if (!cancelled && Array.isArray(ps)) {
+          setPersonas(
+            ps
+              .filter((p) => Boolean(p && p.persona_id))
+              .map((p) => ({
+                persona_id: asText(p.persona_id),
+                persona_name: asText(p.persona_name) || asText(p.persona_id),
+                positioning: asText(p.positioning || p.bio || p.parameter?.identity?.positioning || ''),
+              })),
+          );
+        }
       })
       .catch(() => {});
 
@@ -238,6 +258,18 @@ export function HarnessEntryPage() {
       toast(t('harnessEntry.emptyInput'), 'error');
       return;
     }
+    const chosenType = types.find((item) => item.id === videoTypeId);
+    if (chosenType && chosenType.plugins_ready === false) {
+      const missing = textList(chosenType.missing_plugins);
+      const disabled = textList(chosenType.disabled_plugins);
+      const parts: string[] = [];
+      if (missing.length > 0) parts.push(`需安装并启用插件: ${missing.join(', ')}`);
+      if (disabled.length > 0) parts.push(`需启用插件: ${disabled.join(', ')}`);
+      const msg = `使用视频类型「${asText(chosenType.name || chosenType.id)}」前${parts.join('；')}`;
+      setSendError(msg);
+      toast(msg, 'error');
+      return;
+    }
     setStarting(true);
     setSendError('');
     try {
@@ -344,7 +376,7 @@ export function HarnessEntryPage() {
       st.setProjectId(targetProjectId);
       st.setProjectName(projectName);
       st.setPluginId(videoTypeId || 'knowledge_longform');
-      st.setPersonaId('default');
+      st.setPersonaId(personaId || 'default');
       st.setWorkspaceRoot(wsInfo.root);
       st.setWorkspaceAutoIndex(false);
       st.setWorkspaceVisionIndex(false);
@@ -386,11 +418,13 @@ export function HarnessEntryPage() {
     dubValues,
     intakeText,
     navigate,
+    personaId,
     selectedMaterialIds,
     stagedDubFile,
     stagedFiles,
     t,
     ttsMode,
+    types,
     videoTypeId,
   ]);
 
@@ -410,6 +444,11 @@ export function HarnessEntryPage() {
         ];
 
   const canStart = Boolean(intakeText.trim()) || stagedFiles.length > 0;
+  const selectedTypeObj = useMemo(
+    () => videoTypeOptions.find((item) => item.id === videoTypeId),
+    [videoTypeOptions, videoTypeId],
+  );
+  const selectedTypeUnready = selectedTypeObj?.plugins_ready === false;
 
   return (
     <div className="h-full overflow-y-auto bg-surface text-on-surface">
@@ -448,6 +487,29 @@ export function HarnessEntryPage() {
           </div>
         )}
 
+        {selectedTypeUnready && selectedTypeObj && (
+          <div
+            data-testid="harness-type-plugin-warning"
+            className="max-w-[780px] mx-auto rounded-cw-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2"
+          >
+            <span>
+              当前所选类型「{asText(selectedTypeObj.name || selectedTypeObj.id)}」依赖插件未就绪（
+              {[
+                ...(textList(selectedTypeObj.missing_plugins).length
+                  ? [`未安装: ${textList(selectedTypeObj.missing_plugins).join(', ')}`]
+                  : []),
+                ...(textList(selectedTypeObj.disabled_plugins).length
+                  ? [`未启用: ${textList(selectedTypeObj.disabled_plugins).join(', ')}`]
+                  : []),
+              ].join('；')}
+              ），请先安装/启用后再开始创作。
+            </span>
+            <Link to="/settings/plugins" className="text-primary hover:underline font-medium shrink-0">
+              前往插件管理 →
+            </Link>
+          </div>
+        )}
+
         {/* 中央一体化创作框 + 本地暂存附件条 */}
         <div className="space-y-3.5">
           <HarnessComposer
@@ -468,6 +530,9 @@ export function HarnessEntryPage() {
             onDubValuesChange={handleDubValues}
             ttsMode={ttsMode}
             onTtsModeChange={setTtsMode}
+            personas={personas}
+            selectedPersonaId={personaId}
+            onSelectPersona={setPersonaId}
           />
 
           <StagedAttachmentStrip

@@ -33,6 +33,12 @@ export const typeForgeApi = {
     const { data } = await getApiClient().get(`/api/type-forge/chat/sessions/${sessionId}`);
     return data;
   },
+  async patchDraft(sessionId: string, draftPatch: Record<string, unknown>): Promise<TypeForgeDetail> {
+    const { data } = await getApiClient().patch(`/api/type-forge/chat/sessions/${sessionId}/draft`, {
+      draft_patch: draftPatch,
+    });
+    return data;
+  },
   async message(sessionId: string, message: string, attachments: Array<Record<string, unknown>> = []) {
     const { data } = await getApiClient().post('/api/type-forge/chat/message', {
       session_id: sessionId, message, attachments,

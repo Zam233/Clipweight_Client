@@ -2,923 +2,739 @@ import { useEffect, useRef, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
-import { personaApi } from '@/services/api';
-import { Button, Badge } from '@/components/ui';
+import { personaApi, voiceApi } from '@/services/api';
+import type { VoiceRecord } from '@/types/voice';
+import { Button } from '@/components/ui';
 import { uid } from '@/lib/utils';
 import { toast } from '@/stores/toastStore';
-import type { ParameterLayer, Persona } from '@/types/persona';
+import { asText } from '@/lib/render';
 import {
-  ArrowLeft, Send, Sparkles, Bot, User, Check, Loader2, Dna,
-  FileText, MessageCircleQuestion, Wand2, RotateCcw, ExternalLink,
-  ImagePlus, Trash2, Pencil, History, X, Plus,
+  ForgedSkillDraftCard,
+  SixElementBundleEditor,
+} from '@/features/creative-bundle';
+import {
+  EMPTY_CREATIVE_BUNDLE,
+  normalizeCreativeBundle,
+  type CreativeBundle,
+  type ForgedSkillDraft,
+} from '@/types/creativeBundle';
+import type { PersonaExemplar } from '@/types/persona';
+import {
+  ArrowLeft,
+  Send,
+  Sparkles,
+  Check,
+  Loader2,
+  FileText,
+  Wand2,
+  MessageCircleQuestion,
+  Plus,
+  Trash2,
+  History,
 } from 'lucide-react';
 
-/** 会话内附带的图片（data URL，前端可直接渲染缩略图） */
 interface ChatAttachment {
-  type: 'image' | 'file'; name: string; mime: string;
-  data_url?: string; id?: string; storage_ref?: string;
+  type: 'image' | 'file';
+  name: string;
+  mime: string;
+  data_url: string;
 }
 
 interface ChatMsg {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  /** 本轮随消息上传的附件（只用于渲染，后端也已存一份） */
   attachments?: ChatAttachment[];
 }
 
-/** 会话状态浮层里的知识条目 */
-interface KnowledgeItem { id: string; source: string; chars: number; preview: string }
-
-/** 会话列表条目 */
 interface ForgeSessionItem {
   session_id: string;
   title: string;
   message_count: number;
-  knowledge_count: number;
-  created_at: string;
   updated_at: string;
-  progress: Record<string, number>;
 }
 
-/** 会话 id 的本地持久化键（历史欠账：原先刷新即丢会话） */
-const FORGE_SESSION_KEY = 'clipwright.forgeSessionId';
-/** 前端侧的附件上限（与后端 ChatForge.MAX_ATTACHMENTS / MAX_ATTACHMENT_CHARS 对齐） */
-const MAX_ATTACHMENTS = 4;
-const MAX_ATTACHMENT_BYTES = 6 * 1024 * 1024;
-const KB_CHUNK_LIMIT = 6000;
-type Dimension = 'identity' | 'language' | 'rhythm' | 'visual' | 'audio' | 'constraints';
-const DIMENSIONS: { key: Dimension; label: string; color: string }[] = [
-  { key: 'identity', get label() { return i18nT('persona.k_0d0b9589'); }, color: '#4F8CFF' },
-  { key: 'language', get label() { return i18nT('persona.k_cd99b225'); }, color: '#A855F7' },
-  { key: 'rhythm', get label() { return i18nT('persona.k_6d29dedb'); }, color: '#FBBF24' },
-  { key: 'visual', get label() { return i18nT('persona.k_6e81cc46'); }, color: '#34D399' },
-  { key: 'audio', get label() { return i18nT('export.k_461189f1'); }, color: '#F59E0B' },
-  { key: 'constraints', get label() { return i18nT('persona.k_056b0fe7'); }, color: '#FF6B6B' },
-];
-
-/** GET /api/persona/forge/chat/state/{session} 的响应结构 */
-interface ChatForgeStateResp {
-  session_id?: string;
-  message_count?: number;
-  persona_draft?: unknown;
-  knowledge_base_count?: number;
-}
+type ForgeMode = 'chat' | 'prompt' | 'script' | 'dialogue';
 
 /**
- * PersonaForgePage — conversational persona creation + extended forge modes.
- * - chat: 对话式创建（含会话状态恢复）
- * - prompt: 从自然语言提示词生成（POST /from-prompt）
- * - script: 从脚本/口播文本生成（POST /from-script）
- * - dialogue: 引导问答生成（POST /dialogue/generate-questions + /dialogue/build）
+ * PersonaForgePage（`/persona/forge`）— AI 双栏协同创作人格工坊。
+ *
+ * 彻底废弃旧版 6 维进度条与数值草稿（academic_density / cut_density_tier），
+ * 收敛为与 TypeForgePage 同源的双栏协同工作台：
+ * - 左栏：历史会话 + 4 种入口模式（对话 + 投喂稿件/文档/截图、一句话提示词、粘贴口播稿、引导问答）
+ * - 右栏：频道身份 + 默认音色 + 实时联动的 SixElementBundleEditor(mode="persona")
+ *         + AI 生成的新 SKILL.md 草案卡片 + 代表作范例 + 一键原子保存
  */
 export function PersonaForgePage() {
   useTranslation();
   const navigate = useNavigate();
+
+  const [mode, setMode] = useState<ForgeMode>('chat');
+  const [sessions, setSessions] = useState<ForgeSessionItem[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [progress, setProgress] = useState<Record<Dimension, number>>({
-    identity: 0, language: 0, rhythm: 0, visual: 0, audio: 0, constraints: 0,
-  });
-  const [draft, setDraft] = useState<Partial<ParameterLayer> | null>(null);
-  const [promptDraft, setPromptDraft] = useState('');
-  const [sessionRevision, setSessionRevision] = useState(0);
-  const [patchOpen, setPatchOpen] = useState(false);
-  const [patchTone, setPatchTone] = useState('');
-  const [patchAcademic, setPatchAcademic] = useState('');
-  const [patchSaving, setPatchSaving] = useState(false);
-  const [visionPromptDraft, setVisionPromptDraft] = useState('');
-  const [personaName, setPersonaName] = useState('');
-  const [kbBusy, setKbBusy] = useState(false);
-  const [kbFile, setKbFile] = useState<{ name: string; total: number; current: number } | null>(null);
-  const [restoreId, setRestoreId] = useState('');
-  const [restoreBusy, setRestoreBusy] = useState(false);
-  const [restoreMsg, setRestoreMsg] = useState('');
-  // 待发送附件（图片/文件）与知识库面板 / 会话列表面板
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
-  const [knowledge, setKnowledge] = useState<KnowledgeItem[]>([]);
-  const [editingKb, setEditingKb] = useState<{ id: string; source: string; content: string } | null>(null);
-  const [kbPanelOpen, setKbPanelOpen] = useState(false);
-  const [sessions, setSessions] = useState<ForgeSessionItem[]>([]);
-  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // 右栏 v2 Persona 实时草案状态
+  const [personaName, setPersonaName] = useState('');
+  const [positioning, setPositioning] = useState('');
+  const [audience, setAudience] = useState('');
+  const [bio, setBio] = useState('');
+  const [voiceId, setVoiceId] = useState('');
+  const [voices, setVoices] = useState<VoiceRecord[]>([]);
+  const [bundle, setBundle] = useState<CreativeBundle>(() => structuredClone(EMPTY_CREATIVE_BUNDLE));
+  const [forgedSkills, setForgedSkills] = useState<ForgedSkillDraft[]>([]);
+  const [exemplars, setExemplars] = useState<PersonaExemplar[]>([]);
+
+  // 快捷入口模式状态（prompt / script / dialogue）
+  const [quickPromptText, setQuickPromptText] = useState('');
+  const [quickScriptText, setQuickScriptText] = useState('');
+  const [quickId, setQuickId] = useState('');
+  const [dialogueTopic, setDialogueTopic] = useState('');
+  const [dialogueQuestions, setDialogueQuestions] = useState<string[]>([]);
+  const [dialogueAnswers, setDialogueAnswers] = useState<Record<string, string>>({});
+
   const scrollRef = useRef<HTMLDivElement>(null);
-  const kbClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 会话 id 持久化（历史欠账：原先刷新/离开即丢，只能靠手抄 id 恢复）
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(FORGE_SESSION_KEY);
-      if (saved) {
-        setRestoreId(saved);
-        setRestoreMsg(i18nT('persona.k_bd0cdfaf', { v0: saved.slice(0, 12) }));
-      }
-    } catch { /* 隐私模式：忽略 */ }
-  }, []);
-
-  useEffect(() => {
-    try {
-      if (sessionId) localStorage.setItem(FORGE_SESSION_KEY, sessionId);
-    } catch { /* ignore */ }
-  }, [sessionId]);
-
-  /** 拉取知识库条目（面板打开时 / 增删改后） */
-  const refreshKnowledge = async (sid: string | null = sessionId) => {
-    if (!sid) return;
-    try {
-      const res = await personaApi.chatForgeKnowledgeList(sid);
-      setKnowledge(res.items ?? []);
-      setKbPanelOpen(true);
-    } catch {
-      toast(i18nT('persona.k_d4b280a3'), 'error');
-    }
-  };
-
-  /** 拉取会话列表（历史欠账：后端原先没有列表端点） */
-  const refreshSessions = async () => {
+  const loadSessions = async () => {
     try {
       const res = await personaApi.chatForgeSessions('mine');
-      setSessions(res.sessions ?? []);
-      setSessionsOpen(true);
+      setSessions(Array.isArray(res.sessions) ? res.sessions : []);
     } catch {
-      toast(i18nT('persona.k_5776dab1'), 'error');
+      /* 忽略离线 */
     }
   };
 
-  useEffect(() => { void refreshSessions(); }, []);
-
-  // 挂载时若 URL 带 ?session= 则自动恢复后端会话状态（GET /state/{session}）
   useEffect(() => {
-    const sid = new URLSearchParams(window.location.search).get('session');
-    if (!sid) return;
-    let alive = true;
-    (async () => {
-      setRestoreBusy(true);
-      try {
-        const detail = await personaApi.chatForgeDetail(sid);
-        if (!alive) return;
-        await applySessionDetail(detail, true);
-        setRestoreMsg(i18nT('persona.k_73b56050', { v0: detail.session_id }));
-      } catch {
-        if (alive) setRestoreMsg(i18nT('persona.k_36df6bd9'));
-      } finally {
-        if (alive) setRestoreBusy(false);
-      }
-    })();
-    return () => { alive = false; };
-  }, []);
-
-  useEffect(() => () => {
-    if (kbClearTimerRef.current) clearTimeout(kbClearTimerRef.current);
+    void loadSessions();
+    voiceApi?.list?.().then((v) => Array.isArray(v) && setVoices(v)).catch(() => {});
+    return () => {
+      if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
+    };
   }, []);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages.length, busy]);
+    scrollRef.current?.scrollTo?.({ top: scrollRef.current.scrollHeight });
+  }, [messages.length]);
 
-  const addMsg = (role: ChatMsg['role'], content: string, attachments?: ChatAttachment[]) =>
-    setMessages((m) => [...m, { id: uid('m'), role, content, ...(attachments?.length ? { attachments } : {}) }]);
-
-  /** 用详情接口恢复真实消息/草稿/Prompt；replace=true 时重建消息列表。 */
-  const applySessionDetail = async (
-    detail: Awaited<ReturnType<typeof personaApi.chatForgeDetail>>,
-    replace: boolean,
-  ) => {
-    setSessionId(detail.session_id);
-    setSessionRevision(Number((detail as { revision?: number }).revision ?? 0));
-    if (detail.persona_draft) {
-      setDraft(detail.persona_draft as Partial<ParameterLayer>);
-      setProgress(estimateProgressFromDraft(detail.persona_draft));
+  const hydrateFromDraft = (raw: unknown) => {
+    if (!raw || typeof raw !== 'object') return;
+    const d = raw as Record<string, unknown>;
+    if (typeof d.positioning === 'string' && d.positioning) setPositioning(d.positioning);
+    if (typeof d.audience === 'string' && d.audience) setAudience(d.audience);
+    if (typeof d.bio === 'string' && d.bio) setBio(d.bio);
+    if (typeof d.voice_id === 'string' && d.voice_id) setVoiceId(d.voice_id);
+    if (d.bundle && typeof d.bundle === 'object') {
+      setBundle(normalizeCreativeBundle(d.bundle));
     }
-    setPromptDraft(detail.prompt_draft ?? '');
-    setVisionPromptDraft(detail.vision_prompt_draft ?? '');
-    if (replace) {
-      const mapped = await Promise.all((detail.messages ?? []).map(async (m) => {
-        const attachments = await Promise.all((m.attachments ?? []).map(async (a) => {
-          let url = a.data_url;
-          if (!url && a.id) {
-            try { url = await personaApi.chatForgeAttachment(detail.session_id, a.id); } catch { url = undefined; }
-          }
-          return { ...a, name: a.name ?? '', mime: a.mime ?? '', data_url: url };
-        }));
-        return {
-          id: uid('m'), role: m.role, content: m.content,
-          ...(attachments.length ? { attachments } : {}),
-        };
-      }));
-      setMessages(mapped);
+    if (Array.isArray(d.forged_skills)) {
+      setForgedSkills(d.forged_skills as ForgedSkillDraft[]);
+    }
+    if (Array.isArray(d.exemplars)) {
+      setExemplars(d.exemplars as PersonaExemplar[]);
     }
   };
 
-  const handleRestore = async () => {
-    const sid = restoreId.trim();
-    if (!sid || restoreBusy) return;
-    setRestoreBusy(true);
-    setRestoreMsg('');
+  const schedulePatch = (extra: {
+    bundle_patch?: Record<string, unknown>;
+    forged_skills?: unknown[];
+    identity_patch?: Record<string, unknown>;
+    exemplars?: unknown[];
+  }) => {
+    if (!sessionId) return;
+    if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
+    patchTimerRef.current = setTimeout(() => {
+      personaApi.chatForgePatch?.(sessionId, {}, undefined, extra).catch(() => {});
+    }, 350);
+  };
+
+  const startNewChat = async () => {
+    setBusy(true);
+    try {
+      const res = await personaApi.chatForgeStart('');
+      setSessionId(res.session_id);
+      setMessages(
+        res.reply
+          ? [{ id: uid(), role: 'assistant', content: res.reply }]
+          : [],
+      );
+      setBundle(structuredClone(EMPTY_CREATIVE_BUNDLE));
+      setForgedSkills([]);
+      setExemplars([]);
+      hydrateFromDraft(res.persona_draft);
+      await loadSessions();
+    } catch {
+      toast('启动对话会话失败，请检查后端连接', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openSession = async (sid: string) => {
+    setBusy(true);
     try {
       const detail = await personaApi.chatForgeDetail(sid);
-      await applySessionDetail(detail, true);
-      setRestoreMsg(i18nT('persona.k_73b56050', { v0: detail.session_id }));
+      setSessionId(detail.session_id);
+      setMessages(
+        (detail.messages ?? []).map((m, idx) => ({
+          id: `${sid}_${idx}`,
+          role: m.role,
+          content: asText(m.content),
+        })),
+      );
+      hydrateFromDraft(detail.persona_draft);
     } catch {
-      setRestoreMsg(i18nT('persona.k_36df6bd9'));
-    } finally {
-      setRestoreBusy(false);
-    }
-  };
-
-  const start = async () => {
-    setBusy(true);
-    setMessages([]);
-    setDraft(null);
-    setPromptDraft('');
-    addMsg('assistant', i18nT('persona.k_b3abae4d'));
-    try {
-      const res = await personaApi.chatForgeStart();
-      setSessionId(res.session_id);
-      if (res.persona_draft) setDraft(res.persona_draft);
-      const prog = res.progress;
-      if (prog) setProgress((p) => ({ ...p, ...normalizeProgress(prog) }));
-    } catch {
-      setMessages([]);
-      toast(i18nT('persona.k_89bcbfd9'), 'error');
+      toast('加载历史会话失败', 'error');
     } finally {
       setBusy(false);
     }
   };
 
-  const send = async () => {
-    const text = input.trim();
-    if ((!text && attachments.length === 0) || busy) return;
-    const outgoing = attachments
-      .filter((a): a is ChatAttachment & { data_url: string } => Boolean(a.data_url))
-      .map((a) => ({ type: a.type, name: a.name, mime: a.mime, data_url: a.data_url }));
-    setInput('');
-    setAttachments([]);
-    addMsg('user', text || i18nT('persona.k_917dc645'), outgoing);
-    setBusy(true);
-
-    // 流式：先插入一个空的助手气泡，增量文本往里追加（不必等完整 JSON）
-    const streamMsgId = uid('m');
-    let streamed = '';
-    setMessages((m) => [...m, { id: streamMsgId, role: 'assistant', content: '' }]);
-    const appendDelta = (delta: string) => {
-      streamed += delta;
-      setMessages((m) => m.map((msg) => (msg.id === streamMsgId ? { ...msg, content: streamed } : msg)));
-    };
-
-    try {
-      if (!sessionId) throw new Error('no session');
-      await personaApi.chatForgeMessageStream(sessionId, text || i18nT('persona.k_e1161b22'), {
-        onDelta: appendDelta,
-        onDone: (state) => {
-          if (state?.persona_draft) setDraft(state.persona_draft);
-          if (state?.reply) {
-            streamed = state.reply;
-            setMessages((m) => m.map((msg) => (msg.id === streamMsgId ? { ...msg, content: state.reply! } : msg)));
-          }
-          const prog = state?.progress;
-          if (prog) {
-            const scaled = normalizeProgress(prog);
-            setProgress((p) => ({ ...p, ...scaled }));
-          }
-          void personaApi.chatForgeDetail(sessionId).then((d) => {
-            setPromptDraft(d.prompt_draft ?? '');
-            setVisionPromptDraft(d.vision_prompt_draft ?? '');
-          }).catch(() => {});
-        },
-        onError: (detail, partial) => {
-          // 中断时保留已产出的文本，并说明原因（不让用户白等）
-          const shown = partial || streamed;
-          setMessages((m) => m.map((msg) => (msg.id === streamMsgId
-            ? { ...msg, content: shown ? i18nT('persona.k_cb6dfb30', { v0: shown, v1: detail }) : i18nT('persona.k_bb1a9a5e', { v0: detail }) }
-            : msg)));
-          toast(i18nT('persona.k_03b6714d', { v0: detail }), 'error');
-        },
-      }, outgoing.length > 0 ? outgoing : undefined);
-    } catch {
-      // 流式不可用（老后端 / 网络异常）→ 回退到同步接口，界面行为与从前一致
-      try {
-        const res = await personaApi.chatForgeMessage(
-          sessionId ?? '', text || i18nT('persona.k_e1161b22'),
-          outgoing.length > 0 ? outgoing : undefined,
-        );
-        if (res?.persona_draft) setDraft(res.persona_draft);
-        const prog = res?.progress;
-        if (prog) setProgress((p) => ({ ...p, ...normalizeProgress(prog) }));
-        void personaApi.chatForgeDetail(sessionId ?? '').then((d) => {
-          setPromptDraft(d.prompt_draft ?? '');
-          setVisionPromptDraft(d.vision_prompt_draft ?? '');
-        }).catch(() => {});
-        const reply = res?.reply ?? i18nT('persona.k_d922d1c3');
-        setMessages((m) => m.map((msg) => (msg.id === streamMsgId ? { ...msg, content: reply } : msg)));
-      } catch {
-        setMessages((m) => m.map((msg) => (msg.id === streamMsgId
-          ? { ...msg, content: i18nT('persona.k_74df5b07') }
-          : msg)));
-        toast(i18nT('persona.k_bbc4a061'), 'error');
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  /** 上传文稿（原“从脚本文稿生成”入口）：把正文载入输入框，随对话发送。 */
-  const handleScriptFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    try {
-      const text = await file.text();
-      setInput((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
-      toast(i18nT('persona.k_cb6f599b', { v0: file.name }), 'success');
-    } catch {
-      toast(i18nT('persona.k_6e0d2797'), 'error');
-    }
-  };
-
-  /** 选择图片/文件 → 读成 data URL 放进待发送队列（客户端先做与后端一致的限额校验） */
-  const handleAttachFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
-    if (files.length === 0) return;
-    const next: ChatAttachment[] = [];
-    for (const file of files) {
-      if (attachments.length + next.length >= MAX_ATTACHMENTS) {
-        toast(i18nT('persona.k_53c73300', { v0: MAX_ATTACHMENTS }), 'error');
-        break;
-      }
-      if (file.size > MAX_ATTACHMENT_BYTES) {
-        toast(i18nT('persona.k_de85444a', { v0: file.name, v1: Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024) }), 'error');
-        continue;
-      }
-      const dataUrl = await new Promise<string | null>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
-        reader.onerror = () => resolve(null);
-        reader.readAsDataURL(file);
-      });
-      if (!dataUrl) {
-        toast(i18nT('persona.k_0db1459f', { v0: file.name }), 'error');
-        continue;
-      }
-      next.push({
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    setAttachments((prev) => [
+      ...prev,
+      {
         type: file.type.startsWith('image/') ? 'image' : 'file',
         name: file.name,
         mime: file.type,
         data_url: dataUrl,
-      });
-    }
-    if (next.length > 0) setAttachments((prev) => [...prev, ...next]);
+      },
+    ]);
   };
 
-  /** 打开一条知识的编辑器（取全文） */
-  const openKnowledgeEditor = async (kbId: string, source: string) => {
-    if (!sessionId) return;
-    try {
-      const doc = await personaApi.chatForgeKnowledgeGet(sessionId, kbId);
-      setEditingKb({ id: kbId, source: doc.source ?? source, content: doc.content ?? '' });
-    } catch {
-      toast(i18nT('persona.k_1a50a212'), 'error');
-    }
-  };
-
-  /** 保存知识编辑（只改存储上下文，重分析需另发消息让模型处理） */
-  const saveKnowledgeEdit = async () => {
-    if (!sessionId || !editingKb) return;
-    try {
-      await personaApi.chatForgeKnowledgeUpdate(sessionId, editingKb.id, {
-        content: editingKb.content, source: editingKb.source,
-      });
-      setEditingKb(null);
-      await refreshKnowledge(sessionId);
-      toast(i18nT('persona.k_bdb5bb20'), 'success');
-    } catch {
-      toast(i18nT('settingsPanels.k_40525a73'), 'error');
-    }
-  };
-
-  const removeKnowledge = async (kbId: string) => {
-    if (!sessionId) return;
-    try {
-      await personaApi.chatForgeKnowledgeDelete(sessionId, kbId);
-      await refreshKnowledge(sessionId);
-    } catch {
-      toast(i18nT('persona.k_72250c59'), 'error');
-    }
-  };
-
-  /** 切换/恢复某个历史会话（会话列表点击） */
-  const switchSession = async (sid: string) => {
-    setSessionsOpen(false);
-    setRestoreId(sid);
-    setRestoreBusy(true);
-    try {
-      const detail = await personaApi.chatForgeDetail(sid);
-      await applySessionDetail(detail, true);
-      void refreshKnowledge(detail.session_id);
-    } catch {
-      toast(i18nT('persona.k_dd9bd1db'), 'error');
-    } finally {
-      setRestoreBusy(false);
-    }
-  };
-
-  /** 删除历史会话（连同后端落盘文件） */
-  const deleteSession = async (sid: string) => {
-    try {
-      await personaApi.chatForgeDeleteSession(sid);
-      setSessions((list) => list.filter((s) => s.session_id !== sid));
-      if (sessionId === sid) {
-        setSessionId(null);
-        setMessages([]);
+  const sendChat = async () => {
+    if ((!input.trim() && attachments.length === 0) || busy) return;
+    let activeSid = sessionId;
+    if (!activeSid) {
+      setBusy(true);
+      try {
+        const started = await personaApi.chatForgeStart('');
+        activeSid = started.session_id;
+        setSessionId(activeSid);
+      } catch {
+        toast('启动会话失败', 'error');
+        setBusy(false);
+        return;
       }
-      toast(i18nT('persona.k_81b7d50c'), 'success');
-    } catch {
-      toast(i18nT('persona.k_72250c59'), 'error');
     }
-  };
 
-  const commit = async () => {
-    if (!personaName.trim()) return;
+    const text = input.trim();
+    const files = attachments;
+    setInput('');
+    setAttachments([]);
     setBusy(true);
+    const assistantId = uid();
+    setMessages((prev) => [
+      ...prev,
+      { id: uid(), role: 'user', content: text || `上传了 ${files.length} 个参考资料`, attachments: files },
+      { id: assistantId, role: 'assistant', content: '' },
+    ]);
+
     try {
-      if (sessionId) await personaApi.chatForgeCommit(sessionId, personaName, {
-        expectedRevision: sessionRevision,
-        idempotencyKey: `forge-${sessionId}`,
-      });
-      toast(i18nT('persona.k_4a060944'), 'success');
-      navigate({ to: '/persona' });
-    } catch (e) {
-      const status = (e as { response?: { status?: number } })?.response?.status;
-      if (status === 409) toast(i18nT('persona.k_180cffa6'), 'error');
-      else toast(i18nT('persona.k_73359fe2'), 'error');
+      let acc = '';
+      if (typeof personaApi.chatForgeMessageStream === 'function') {
+        await personaApi.chatForgeMessageStream(
+          activeSid,
+          text,
+          {
+            onDelta: (chunk) => {
+              acc += chunk;
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, content: acc } : m)),
+              );
+            },
+            onDone: (state) => {
+              if (state.reply) {
+                setMessages((prev) =>
+                  prev.map((m) => (m.id === assistantId ? { ...m, content: state.reply ?? acc } : m)),
+                );
+              }
+              hydrateFromDraft(state.persona_draft);
+            },
+            onError: (errMsg) => toast(errMsg, 'error'),
+          },
+          files,
+        );
+      } else {
+        const res = await personaApi.chatForgeMessage(activeSid, text, files);
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantId ? { ...m, content: res.reply ?? '' } : m)),
+        );
+        hydrateFromDraft(res.persona_draft);
+      }
+      await loadSessions();
+    } catch {
+      toast('消息发送失败，请重试', 'error');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleKnowledge = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const commitPersona = async () => {
     if (!sessionId) {
-      toast(i18nT('persona.k_e9505336'), 'error');
-      e.target.value = '';
+      toast('请先开始对话或创建会话', 'error');
       return;
     }
-    let text: string;
+    const finalName = personaName.trim() || `AI 创作人格_${sessionId.slice(0, 4)}`;
+    setBusy(true);
     try {
-      text = await file.text();
-    } catch {
-      toast(i18nT('persona.k_ea2e2f6a'), 'error');
-      e.target.value = '';
-      return;
-    }
-    const sections = splitByH1(text);
-    setKbFile({ name: file.name, total: sections.length, current: 0 });
-    setKbBusy(true);
-    try {
-      for (let i = 0; i < sections.length; i++) {
-        setKbFile({ name: file.name, total: sections.length, current: i + 1 });
-        const res = await personaApi.chatForgeKnowledge(
-          sessionId,
-          sections[i].content,
-          file.name,
-        );
-        if (res.persona_draft) setDraft(res.persona_draft);
-        const prog = res.progress;
-        if (prog) {
-          const scaled = normalizeProgress(prog);
-          setProgress((p) => ({ ...p, ...scaled }));
-        }
+      // 提交前先确保最新右侧六元勾选与身份同步到后端会话
+      await personaApi
+        .chatForgePatch?.(sessionId, {}, undefined, {
+          identity_patch: { positioning, audience, bio, voice_id: voiceId },
+          bundle_patch: bundle as unknown as Record<string, unknown>,
+          forged_skills: forgedSkills,
+          exemplars,
+        })
+        .catch(() => {});
+
+      const created = await personaApi.chatForgeCommit(sessionId, finalName);
+      toast(`创作人格「${finalName}」已原子保存`, 'success');
+      const targetId = String((created as { persona_id?: string })?.persona_id || '');
+      if (targetId) {
+        navigate({ to: '/persona/$personaId', params: { personaId: targetId } });
+      } else {
+        navigate({ to: '/persona' });
       }
-      addMsg('assistant', i18nT('persona.k_cce79403', { v0: sections.length }));
-    } catch {
-      addMsg('assistant', i18nT('persona.k_86c1566e'));
+    } catch (err) {
+      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast(msg || '保存创作人格失败', 'error');
     } finally {
-      setKbBusy(false);
-      if (kbClearTimerRef.current) clearTimeout(kbClearTimerRef.current);
-      kbClearTimerRef.current = setTimeout(() => setKbFile(null), 2000);
-      e.target.value = '';
+      setBusy(false);
     }
   };
 
-  const saveDraftPatch = async () => {
-    if (!sessionId || patchSaving) return;
-    setPatchSaving(true);
+  const runFromPrompt = async () => {
+    if (!quickPromptText.trim()) return;
+    setBusy(true);
     try {
-      const patch: Record<string, unknown> = {};
-      if (patchTone.trim()) patch.identity = { tone: patchTone.trim() };
-      if (patchAcademic !== '') patch.language = { academic_density: Number(patchAcademic) };
-      const res = await personaApi.chatForgePatch(sessionId, patch, sessionRevision);
-      if (res.persona_draft) setDraft(res.persona_draft as Partial<ParameterLayer>);
-      if (res.revision != null) setSessionRevision(res.revision);
-      setPatchOpen(false);
-      toast(i18nT('persona.k_c07970c8'), 'success');
-    } catch (e) {
-      const status = (e as { response?: { status?: number } })?.response?.status;
-      toast(status === 409 ? i18nT('persona.k_528c466e') : i18nT('persona.k_f95134f6'), 'error');
-    } finally { setPatchSaving(false); }
+      const pid = quickId.trim() || `prompt_${Date.now().toString(36).slice(-5)}`;
+      const res = await personaApi.forgeFromPrompt(pid, quickPromptText.trim(), personaName.trim() || undefined);
+      toast('已由描述生成创作人格', 'success');
+      navigate({ to: '/persona/$personaId', params: { personaId: res.persona_id || pid } });
+    } catch {
+      toast('生成失败，请检查模型配置', 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const overall = Math.round(DIMENSIONS.reduce((s, d) => s + progress[d.key], 0) / DIMENSIONS.length);
+  const runFromScript = async () => {
+    if (!quickScriptText.trim()) return;
+    setBusy(true);
+    try {
+      const pid = quickId.trim() || `script_${Date.now().toString(36).slice(-5)}`;
+      const res = await personaApi.forgeFromScript(pid, quickScriptText.trim(), personaName.trim() || undefined);
+      toast('已从口播稿件提炼创作人格', 'success');
+      navigate({ to: '/persona/$personaId', params: { personaId: res.persona_id || pid } });
+    } catch {
+      toast('从稿件提炼失败，请重试', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runDialogueQuestions = async () => {
+    setBusy(true);
+    try {
+      const qs = await personaApi.forgeDialogueQuestions(dialogueTopic.trim());
+      setDialogueQuestions(
+        Array.isArray(qs)
+          ? qs
+              .map((q) => (typeof q === 'string' ? q : String(q?.question ?? '')))
+              .filter(Boolean)
+          : [],
+      );
+    } catch {
+      toast('生成引导问题失败', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runDialogueBuild = async () => {
+    setBusy(true);
+    try {
+      const pid = quickId.trim() || `dlg_${Date.now().toString(36).slice(-5)}`;
+      const res = await personaApi.forgeDialogueBuild(pid, dialogueAnswers, personaName.trim() || undefined);
+      toast('已根据问答构建创作人格', 'success');
+      navigate({ to: '/persona/$personaId', params: { personaId: res.persona_id || pid } });
+    } catch {
+      toast('问答构建失败', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <div className="h-full flex flex-col bg-surface overflow-hidden">
-      {/* header */}
-      <div className="flex items-center gap-3 px-6 py-3.5 border-b border-outline-variant/25 shrink-0">
-        <button onClick={() => navigate({ to: '/persona' })}
-          className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
-          <ArrowLeft className="w-4.5 h-4.5" />
-        </button>
-        <div className="w-8 h-8 rounded-cw-sm bg-primary-container flex items-center justify-center">
-          <Sparkles className="w-4 h-4 text-on-primary-container" />
+    <div className="h-full flex overflow-hidden bg-surface" data-testid="persona-forge-workbench">
+      {/* 左侧会话栏 */}
+      <aside className="w-[210px] shrink-0 border-r border-outline-variant/25 bg-surface-container-low flex flex-col">
+        <div className="p-3 border-b border-outline-variant/20 space-y-2">
+          <button
+            type="button"
+            onClick={() => navigate({ to: '/persona' })}
+            className="flex items-center gap-1 text-xs text-on-surface-variant hover:text-primary"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> 返回人格库
+          </button>
+          <Button className="w-full" size="sm" onClick={() => void startNewChat()} disabled={busy}>
+            <Plus className="w-4 h-4" /> 新建捏人格会话
+          </Button>
         </div>
-        <div>
-          <h1 className="text-title-sm font-semibold text-on-surface leading-tight">{i18nT('persona.k_fd60b588')}</h1>
-          <p className="text-caption text-on-surface-variant leading-tight">{i18nT('persona.k_3a3bda1a')}</p>
+        <div className="px-3 py-2 flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-on-surface-variant">
+          <History className="w-3 h-3" /> 历史会话
         </div>
-        <Badge variant="info" className="ml-auto font-mono">{overall}{i18nT('persona.k_a976e89d')}</Badge>
-      </div>
-
-      <div className="flex flex-1 overflow-hidden">
-          {/* ── 左侧会话管理 ── */}
-          <aside className="w-[240px] shrink-0 border-r border-outline-variant/25 bg-surface-container-low flex flex-col" data-testid="forge-sidebar">
-            <div className="p-3 border-b border-outline-variant/20">
-              <Button className="w-full" size="sm" onClick={() => void start()} disabled={busy}>
-                <Plus className="w-4 h-4" /> {i18nT('create.personaCreate')} </Button>
+        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          {sessions.map((s) => (
+            <div key={s.session_id} className="group flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('chat');
+                  void openSession(s.session_id);
+                }}
+                className={`flex-1 text-left p-2 rounded-cw-xs text-xs ${
+                  sessionId === s.session_id ? 'bg-surface text-primary' : 'hover:bg-surface'
+                }`}
+              >
+                <span className="block truncate font-medium">
+                  {asText(s.title) || '未命名人格会话'}
+                </span>
+                <span className="block text-[10px] text-on-surface-variant">
+                  {s.message_count} 条消息
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label={`删除会话 ${s.session_id}`}
+                onClick={() =>
+                  void personaApi
+                    .chatForgeDeleteSession(s.session_id)
+                    .then(() => loadSessions())
+                }
+                className="p-1 opacity-0 group-hover:opacity-100 text-on-surface-variant hover:text-error"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
             </div>
-            <div className="px-3 py-2 text-caption uppercase tracking-wide text-on-surface-variant">{i18nT('persona.k_60e77b3d')}</div>
-            <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
-              {sessions.length === 0 && <p className="px-2 py-2 text-caption text-on-surface-variant/60">{i18nT('persona.k_3c453f9a')}</p>}
-              {sessions.map((sess) => (
-                <div key={sess.session_id} className="group flex items-center gap-1">
-                  <button onClick={() => void switchSession(sess.session_id)}
-                    className={`flex-1 text-left px-2 py-2 rounded-cw-xs transition-colors cursor-pointer ${sessionId === sess.session_id ? 'bg-surface text-primary' : 'text-on-surface hover:bg-surface'}`}>
-                    <span className="block text-label-sm truncate">{sess.title || i18nT('persona.k_7b834c75')}</span>
-                    <span className="block text-caption text-on-surface-variant/60 truncate">{sess.message_count} {i18nT('persona.k_e2a639e9')} {new Date(sess.updated_at).toLocaleDateString('zh-CN')}</span>
-                  </button>
-                  <button onClick={() => void deleteSession(sess.session_id)} aria-label={i18nT('persona.k_0d46685a', { v0: sess.session_id })}
-                    className="p-1 text-on-surface-variant/50 hover:text-error cursor-pointer opacity-0 group-hover:opacity-100">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </aside>
-          {/* ── chat column ── */}
-          <div className="flex-1 flex flex-col min-w-0 border-r border-outline-variant/25">
-            <div ref={scrollRef} className="flex-1 overflow-y-auto p-5 space-y-4 min-h-0">
-              {messages.length === 0 && (
-                <div className="flex flex-col items-center justify-center h-full text-center">
-                  <div className="w-16 h-16 rounded-cw-full bg-primary-container/40 border border-primary/30 flex items-center justify-center mb-4">
-                    <Dna className="w-7 h-7 text-primary" />
-                  </div>
-                  <p className="text-title-sm font-semibold text-on-surface mb-1.5">{i18nT('persona.k_29898d8d')}</p>
-                  <p className="text-body-sm text-on-surface-variant max-w-[380px] leading-relaxed mb-5">
-                    {i18nT('persona.k_922f6f25')} </p>
-                  <Button onClick={start}><Sparkles className="w-4 h-4" /> {i18nT('persona.k_df9da1cc')}</Button>
-                </div>
-              )}
+          ))}
+        </div>
+      </aside>
 
-              {messages.map((m) => (
-                <div key={m.id} className={`flex gap-2.5 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                  {m.role === 'assistant' && (
-                    <span className="w-7 h-7 rounded-cw-full bg-primary-container flex items-center justify-center shrink-0 mt-0.5">
-                      <Bot className="w-3.5 h-3.5 text-on-primary-container" />
-                    </span>
-                  )}
-                  <div className={`max-w-[75%] rounded-cw-md px-3.5 py-2.5 text-body-sm leading-relaxed ${
-                    m.role === 'user'
-                      ? 'bg-primary-container text-on-primary-container rounded-br-cw-xs'
-                      : 'bg-surface-container text-on-surface border border-outline-variant/20 rounded-bl-cw-xs'
-                  }`}>
-                    {m.attachments && m.attachments.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mb-1.5" data-testid="msg-attachments">
-                        {m.attachments.map((a, i) => (
-                          a.type === 'image' ? (
-                            <img
-                              key={`${m.id}-att-${i}`}
-                              src={a.data_url}
-                              alt={a.name}
-                              className="w-20 h-20 object-cover rounded-cw-xs border border-outline-variant/30"
-                            />
-                          ) : (
-                            <span key={`${m.id}-att-${i}`}
-                              className="flex items-center gap-1 px-2 py-1 rounded-cw-xs bg-surface/40 text-caption">
-                              <FileText className="w-3 h-3" /> {a.name}
-                            </span>
-                          )
-                        ))}
-                      </div>
-                    )}
-                    {m.content}
-                  </div>
-                  {m.role === 'user' && (
-                    <span className="w-7 h-7 rounded-cw-full bg-secondary-container flex items-center justify-center shrink-0 mt-0.5">
-                      <User className="w-3.5 h-3.5 text-secondary" />
-                    </span>
-                  )}
-                </div>
-              ))}
-
-              {busy && (
-                <div className="flex items-center gap-2 text-label-sm text-on-surface-variant">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" /> {i18nT('persona.k_aa90afe0')} </div>
-              )}
-            </div>
-
-            {/* input */}
-            {messages.length > 0 && (
-              <div className="p-4 border-t border-outline-variant/25 shrink-0">
-                {attachments.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mb-2" data-testid="pending-attachments">
-                    {attachments.map((a, i) => (
-                      <span key={`pending-${i}`}
-                        className="flex items-center gap-1.5 px-2 py-1 rounded-cw-xs bg-surface-container border border-outline-variant/30 text-caption">
-                        {a.type === 'image'
-                          ? <img src={a.data_url} alt={a.name} className="w-6 h-6 object-cover rounded-[3px]" />
-                          : <FileText className="w-3.5 h-3.5" />}
-                        <span className="max-w-[120px] truncate text-on-surface">{a.name}</span>
-                        <button
-                          onClick={() => setAttachments((list) => list.filter((_, idx) => idx !== i))}
-                          className="text-on-surface-variant hover:text-error cursor-pointer"
-                          aria-label={i18nT('persona.k_1b6abc4c', { v0: a.name })}
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <div className="flex gap-2">
-                  {/* 图片/文件附件：随消息一起发给后端（模型看不到图 → 视觉能力开启时先做分析） */}
-                  <label className="p-2.5 rounded-cw-sm bg-surface-container text-on-surface-variant hover:text-primary border border-outline-variant/30 transition-colors cursor-pointer" title={i18nT('persona.k_5e219591')}>
-                    <FileText className="w-4 h-4" />
-                    <input type="file" className="hidden" accept=".txt,.md,.srt" onChange={handleScriptFile} data-testid="script-upload" />
-                  </label>
-                  <label className="p-2.5 rounded-cw-sm bg-surface-container text-on-surface-variant hover:text-primary border border-outline-variant/30 transition-colors cursor-pointer" title={i18nT('persona.k_7b9bb0f5')}>
-                    <ImagePlus className="w-4 h-4" />
-                    <input
-                      type="file"
-                      className="hidden"
-                      accept="image/*,.txt,.md,.json"
-                      multiple
-                      onChange={handleAttachFiles}
-                      data-testid="attachment-input"
-                    />
-                  </label>
-                  <textarea
-                    value={input}
-                    rows={2}
-                    onChange={(e) => setInput(e.target.value)}
-                    placeholder={i18nT('persona.k_ff203701')}
-                    className="flex-1 resize-none bg-surface-container rounded-cw-sm px-3.5 py-2.5 text-body-sm text-on-surface
-                      outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/50"
-                  />
-                  <Button size="icon" onClick={send} data-testid="chat-send"
-                    disabled={(!input.trim() && attachments.length === 0) || busy}>
-                    <Send className="w-4 h-4" />
-                  </Button>
-                </div>
-              </div>
-            )}
+      {/* 中间对话 / 多模式投喂栏 */}
+      <div className="flex-1 flex flex-col min-w-[320px] border-r border-outline-variant/25">
+        <div className="px-5 py-3 border-b border-outline-variant/25 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-title-sm font-semibold text-on-surface">
+              AI 协同创作人格工坊（PersonaForge）
+            </h1>
+            <p className="text-caption text-on-surface-variant">
+              投喂你的代表作口播稿、文章笔记或风格描述，AI 实时在右侧装配六元叠加蓝图与个人专属 SKILL.md。
+            </p>
           </div>
+          <div className="flex items-center gap-1 rounded-lg bg-surface-container p-1 text-xs">
+            {(
+              [
+                ['chat', '对话共创', Sparkles],
+                ['prompt', '一句话生成', Wand2],
+                ['script', '粘贴口播稿', FileText],
+                ['dialogue', '引导问答', MessageCircleQuestion],
+              ] as const
+            ).map(([k, label, Icon]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setMode(k)}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
+                  mode === k
+                    ? 'bg-primary text-on-primary font-medium'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <Icon className="w-3 h-3" />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-          {/* ── live draft panel ── */}
-          <div className="w-[340px] shrink-0 flex flex-col overflow-y-auto p-5 space-y-5 bg-surface-container-low">
-            <div>
-              <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide mb-3">{i18nT('persona.k_60d33d2e')}</h2>
-              <div className="space-y-2.5">
-                {DIMENSIONS.map((d) => (
-                  <div key={d.key}>
-                    <div className="flex justify-between text-label-sm mb-1">
-                      <span className="text-on-surface-variant">{d.label}</span>
-                      <span className="font-mono text-on-surface-variant">{progress[d.key]}%</span>
-                    </div>
-                    <div className="h-1.5 bg-surface rounded-cw-full overflow-hidden">
-                      <div className="h-full rounded-cw-full transition-all duration-long2"
-                        style={{ width: `${progress[d.key]}%`, background: d.color }} />
-                    </div>
+        {mode === 'chat' && (
+          <>
+            <div ref={scrollRef} className="flex-1 overflow-y-auto p-5 space-y-3">
+              {messages.length === 0 && (
+                <div className="h-full flex flex-col items-center justify-center text-center">
+                  <Sparkles className="w-8 h-8 text-primary mb-3" />
+                  <p className="font-medium text-on-surface">
+                    告诉我你想成为怎样的视频创作者，或直接贴入 1 段你的代表作口播稿
+                  </p>
+                  <p className="text-caption text-on-surface-variant max-w-[380px] mt-1">
+                    右侧的六元蓝图（语义能力 / SKILL.md / 私域素材库 / CSS 视觉主题 / 动画风格 / 导演提示词）会与对话实时联动，零数值滑块。
+                  </p>
+                </div>
+              )}
+              {messages.map((m) => (
+                <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                  <div
+                    className={`max-w-[80%] rounded-cw-md px-3.5 py-2.5 text-body-sm whitespace-pre-wrap ${
+                      m.role === 'user'
+                        ? 'bg-primary-container'
+                        : 'bg-surface-container border border-outline-variant/30'
+                    }`}
+                  >
+                    {asText(m.content)}
                   </div>
-                ))}
-                {kbFile && (
-                  <div>
-                    <div className="flex justify-between text-label-sm mb-1">
-                      <span className="text-on-surface-variant truncate max-w-[180px]">📖 {kbFile.name}</span>
-                      <span className="font-mono text-on-surface-variant">{kbFile.current}/{kbFile.total}</span>
-                    </div>
-                    <div className="h-1.5 bg-surface rounded-cw-full overflow-hidden">
-                      <div className="h-full rounded-cw-full transition-all duration-medium2 bg-track-audio animate-pulse"
-                        style={{ width: `${(kbFile.current / kbFile.total) * 100}%` }} />
-                    </div>
-                  </div>
-                )}
-              </div>
+                </div>
+              ))}
+              {busy && (
+                <span className="text-caption text-on-surface-variant flex items-center gap-2">
+                  <Loader2 className="w-3 h-3 animate-spin" /> AI 正在提炼频道基因与方法论...
+                </span>
+              )}
             </div>
 
-            {/* 知识库管理（历史欠账：原先只能追加，不能列出/编辑/删除） */}
-            <div>
-              <div className="flex items-center justify-between mb-2.5">
-                <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide">{i18nT('persona.k_1f23a767')}</h2>
-                <button
-                  onClick={() => (kbPanelOpen ? setKbPanelOpen(false) : void refreshKnowledge())}
-                  disabled={!sessionId}
-                  className="text-caption text-primary disabled:opacity-40 hover:underline cursor-pointer"
-                >
-                  {kbPanelOpen ? i18nT('persona.k_5d581564') : i18nT('persona.k_4989b5cf')}
-                </button>
-              </div>
-              {kbPanelOpen && (
-                <div className="space-y-1.5" data-testid="knowledge-panel">
-                  {knowledge.length === 0 && (
-                    <p className="text-caption text-on-surface-variant/60">{i18nT('persona.k_d124818e')}</p>
-                  )}
-                  {knowledge.map((k) => (
-                    <div key={k.id} className="flex items-start gap-1.5 px-2 py-1.5 rounded-cw-xs bg-surface-container border border-outline-variant/25">
-                      {editingKb?.id === k.id ? (
-                        <div className="flex-1 space-y-1.5">
-                          <input
-                            value={editingKb.source}
-                            onChange={(e) => setEditingKb({ ...editingKb, source: e.target.value })}
-                            className="w-full bg-surface rounded-cw-xs px-2 py-1 text-caption text-on-surface border border-outline-variant/30 outline-none focus:border-primary"
-                          />
-                          <textarea
-                            value={editingKb.content}
-                            onChange={(e) => setEditingKb({ ...editingKb, content: e.target.value })}
-                            rows={5}
-                            className="w-full bg-surface rounded-cw-xs px-2 py-1 text-caption text-on-surface border border-outline-variant/30 outline-none focus:border-primary resize-y"
-                          />
-                          <div className="flex gap-1.5">
-                            <Button size="sm" onClick={saveKnowledgeEdit}>{i18nT('common.save')}</Button>
-                            <Button size="sm" variant="outline" onClick={() => setEditingKb(null)}>{i18nT('common.cancel')}</Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-label-sm text-on-surface truncate">{k.source}</p>
-                            <p className="text-caption text-on-surface-variant/70 truncate">{k.preview}</p>
-                            <p className="text-caption text-on-surface-variant/50 font-mono">{k.chars} {i18nT('persona.k_582c5006')}</p>
-                          </div>
-                          <button
-                            onClick={() => void openKnowledgeEditor(k.id, k.source)}
-                            aria-label={i18nT('persona.k_a6aff3c0', { v0: k.source })}
-                            className="p-1 rounded-cw-xs text-on-surface-variant hover:text-primary cursor-pointer"
-                          >
-                            <Pencil className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={() => void removeKnowledge(k.id)}
-                            aria-label={i18nT('persona.k_f345e344', { v0: k.source })}
-                            className="p-1 rounded-cw-xs text-on-surface-variant hover:text-error cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </>
-                      )}
-                    </div>
+            <div className="p-3 border-t border-outline-variant/25 space-y-2">
+              {attachments.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {attachments.map((a, i) => (
+                    <span
+                      key={`${a.name}-${i}`}
+                      className="text-caption bg-surface-container border rounded-cw-full px-2 py-0.5 flex items-center gap-1"
+                    >
+                      {a.type === 'image' ? '🖼' : '📄'} {asText(a.name)}
+                      <button
+                        type="button"
+                        onClick={() => setAttachments((prev) => prev.filter((_, j) => j !== i))}
+                      >
+                        ×
+                      </button>
+                    </span>
                   ))}
                 </div>
               )}
-            </div>
-
-            {/* live draft preview */}
-            <div>
-              <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide mb-2.5">{i18nT('persona.k_57e34c61')}</h2>
-              <div className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-3.5 space-y-2">
-                {draft ? (
-                  <>
-                    {draft.identity?.persona_name && (
-                      <p className="text-body-sm font-semibold text-on-surface">{draft.identity.persona_name}</p>
-                    )}
-                    {draft.identity?.tone && (
-                      <p className="text-label-sm text-on-surface-variant">{i18nT('persona.k_3d0555a6')}<span className="text-primary font-mono">{draft.identity.tone}</span></p>
-                    )}
-                    {draft.rhythm?.cut_density_tier && (
-                      <p className="text-label-sm text-on-surface-variant">{i18nT('persona.k_034254e3')}<span className="text-primary font-mono">{draft.rhythm.cut_density_tier}</span></p>
-                    )}
-                    {draft.visual?.animation_style && (
-                      <p className="text-label-sm text-on-surface-variant">{i18nT('persona.k_e17b84b7')}<span className="text-primary">{draft.visual.animation_style}</span></p>
-                    )}
-                    {draft.language?.academic_density != null && (
-                      <p className="text-label-sm text-on-surface-variant">{i18nT('persona.k_d62f2a47')}<span className="text-primary font-mono">{draft.language.academic_density}</span></p>
-                    )}
-                  </>
-                ) : (
-                  <p className="text-label-sm text-on-surface-variant/60">{i18nT('persona.k_c6ec5c95')}</p>
-                )}
+              <div className="flex gap-2">
+                <label
+                  title="上传参考口播稿、文章笔记或视觉参考截图"
+                  className="p-2.5 rounded-cw-sm bg-surface-container border border-outline-variant/40 cursor-pointer hover:border-primary"
+                >
+                  <FileText className="w-4 h-4" />
+                  <input
+                    type="file"
+                    className="hidden"
+                    accept="image/*,.txt,.md,.srt,.pdf"
+                    onChange={handleUpload}
+                  />
+                </label>
+                <textarea
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  rows={2}
+                  placeholder="描述你的表达风格、反感什么套路，或直接粘贴你的代表作口播稿..."
+                  className="flex-1 resize-none bg-surface-container rounded-cw-sm px-3 py-2 text-body-sm border border-outline-variant/40 outline-none focus:border-primary"
+                />
+                <Button
+                  size="icon"
+                  onClick={() => void sendChat()}
+                  disabled={(!input.trim() && attachments.length === 0) || busy}
+                >
+                  <Send className="w-4 h-4" />
+                </Button>
               </div>
             </div>
+          </>
+        )}
 
-            {/* 人工修订草稿（PATCH draft） */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide">{i18nT('persona.k_04e1a990')}</h2>
-                <button onClick={() => setPatchOpen((v) => !v)} disabled={!sessionId}
-                  className="text-caption text-primary disabled:opacity-40 hover:underline cursor-pointer">
-                  {patchOpen ? i18nT('persona.k_5d581564') : i18nT('persona.k_422f81b1')}
-                </button>
-              </div>
-              {patchOpen && (
-                <div className="space-y-2 bg-surface-container border border-outline-variant/30 rounded-cw-md p-3">
-                  <input value={patchTone} onChange={(e) => setPatchTone(e.target.value)}
-                    placeholder={i18nT('persona.k_3b2b9adf')}
-                    className="w-full bg-surface rounded-cw-xs px-2 py-1.5 text-caption text-on-surface border border-outline-variant/30 outline-none focus:border-primary" />
-                  <input value={patchAcademic} onChange={(e) => setPatchAcademic(e.target.value)}
-                    type="number" min={0} max={1} step={0.05} placeholder={i18nT('persona.k_9afa58c3')}
-                    className="w-full bg-surface rounded-cw-xs px-2 py-1.5 text-caption text-on-surface border border-outline-variant/30 outline-none focus:border-primary" />
-                  <div className="flex gap-2">
-                    <Button size="sm" onClick={saveDraftPatch} disabled={patchSaving}>{patchSaving ? i18nT('settingsPanels.k_6644f061') : i18nT('persona.k_a182a1de')}</Button>
-                    <Button size="sm" variant="outline" onClick={() => setPatchOpen(false)}>{i18nT('common.cancel')}</Button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Prompt 草稿：对话过程中可见，保存后写入 persona prompt/vision_prompt */}
-            {(promptDraft || visionPromptDraft) && (
-              <div>
-                <h2 className="text-label font-medium text-on-surface-variant uppercase tracking-wide mb-2.5">{i18nT('persona.k_7c6083fd')}</h2>
-                <div className="space-y-2" data-testid="forge-prompt-draft">
-                  {promptDraft && (
-                    <details className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-3">
-                      <summary className="text-label-sm text-on-surface cursor-pointer">{i18nT('persona.k_77ad60c7')}{promptDraft.length} {i18nT('persona.k_83442815')}</summary>
-                      <pre className="mt-2 whitespace-pre-wrap text-caption text-on-surface-variant max-h-40 overflow-y-auto">{promptDraft}</pre>
-                    </details>
-                  )}
-                  {visionPromptDraft && (
-                    <details className="bg-surface-container border border-outline-variant/30 rounded-cw-md p-3">
-                      <summary className="text-label-sm text-on-surface cursor-pointer">{i18nT('persona.k_3f769863')}{visionPromptDraft.length} {i18nT('persona.k_83442815')}</summary>
-                      <pre className="mt-2 whitespace-pre-wrap text-caption text-on-surface-variant max-h-40 overflow-y-auto">{visionPromptDraft}</pre>
-                    </details>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* commit */}
-            <div className="mt-auto pt-3 border-t border-outline-variant/25 space-y-2.5">
-              <input
-                value={personaName}
-                onChange={(e) => setPersonaName(e.target.value)}
-                placeholder={i18nT('persona.k_2ede5334')}
-                className="w-full bg-surface-container rounded-cw-sm px-3 py-2 text-body-sm text-on-surface
-                  outline-none border border-outline-variant/30 focus:border-primary placeholder:text-on-surface-variant/50"
-              />
-              <Button className="w-full" onClick={commit} disabled={!personaName.trim() || busy}>
-                <Check className="w-4 h-4" /> {i18nT('persona.k_c3af5fa6')} </Button>
-            </div>
+        {mode === 'prompt' && (
+          <div className="p-6 space-y-4 overflow-y-auto">
+            <h2 className="text-sm font-semibold text-on-surface">一句话快速生成创作人格</h2>
+            <input
+              value={quickId}
+              onChange={(e) => setQuickId(e.target.value)}
+              placeholder="Persona ID（可选，自动生成）"
+              className={inputCls}
+            />
+            <textarea
+              rows={6}
+              value={quickPromptText}
+              onChange={(e) => setQuickPromptText(e.target.value)}
+              placeholder="例如：像小约翰可汗一样用诙谐反差讲冷门商业史，配 Vibe 暗底细线信息图，严禁说教腔..."
+              className={inputCls}
+            />
+            <Button onClick={() => void runFromPrompt()} disabled={busy || !quickPromptText.trim()}>
+              <Wand2 className="w-4 h-4" /> {busy ? '生成中...' : '生成创作人格'}
+            </Button>
           </div>
+        )}
+
+        {mode === 'script' && (
+          <div className="p-6 space-y-4 overflow-y-auto">
+            <h2 className="text-sm font-semibold text-on-surface">从真实口播逐字稿提炼人格</h2>
+            <input
+              value={quickId}
+              onChange={(e) => setQuickId(e.target.value)}
+              placeholder="Persona ID（可选，自动生成）"
+              className={inputCls}
+            />
+            <textarea
+              rows={10}
+              value={quickScriptText}
+              onChange={(e) => setQuickScriptText(e.target.value)}
+              placeholder="粘贴你最满意的一篇视频口播逐字稿，系统将提取你的思维骨架、口吻特征与反模式..."
+              className={inputCls}
+            />
+            <Button onClick={() => void runFromScript()} disabled={busy || !quickScriptText.trim()}>
+              <FileText className="w-4 h-4" /> {busy ? '分析中...' : '从口播稿提炼人格'}
+            </Button>
+          </div>
+        )}
+
+        {mode === 'dialogue' && (
+          <div className="p-6 space-y-4 overflow-y-auto">
+            <h2 className="text-sm font-semibold text-on-surface">引导问答式构建人格</h2>
+            <div className="flex gap-2">
+              <input
+                value={dialogueTopic}
+                onChange={(e) => setDialogueTopic(e.target.value)}
+                placeholder="你的主要内容方向（如：科技商业分析 / 硬核数码评测）"
+                className={inputCls}
+              />
+              <Button variant="outline" onClick={() => void runDialogueQuestions()} disabled={busy}>
+                生成问题
+              </Button>
+            </div>
+            {dialogueQuestions.map((q, idx) => (
+              <label key={idx} className="block space-y-1 text-xs">
+                <span className="font-medium text-on-surface">{asText(q)}</span>
+                <input
+                  value={dialogueAnswers[q] ?? ''}
+                  onChange={(e) => setDialogueAnswers((prev) => ({ ...prev, [q]: e.target.value }))}
+                  className={inputCls}
+                />
+              </label>
+            ))}
+            {dialogueQuestions.length > 0 && (
+              <Button onClick={() => void runDialogueBuild()} disabled={busy}>
+                构建创作人格
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 右侧实时六元叠加草案 + 新 Skill 草案 */}
+      <aside className="w-[460px] xl:w-[520px] shrink-0 p-5 overflow-y-auto bg-surface-container-low space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-label font-semibold uppercase tracking-wider text-on-surface-variant">
+            实时频道基因与六元叠加草案
+          </h2>
+          <Button
+            size="sm"
+            data-testid="persona-forge-commit-btn"
+            onClick={() => void commitPersona()}
+            disabled={busy || !sessionId}
+          >
+            <Check className="w-4 h-4" /> 保存创作人格
+          </Button>
         </div>
+
+        {/* 频道身份与默认音色 */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl border border-outline-variant/50 bg-surface p-3.5">
+          <input
+            value={personaName}
+            onChange={(e) => setPersonaName(e.target.value)}
+            placeholder="人格 / 频道名称 *"
+            className={inputCls}
+          />
+          <select
+            value={voiceId}
+            onChange={(e) => {
+              setVoiceId(e.target.value);
+              schedulePatch({ identity_patch: { voice_id: e.target.value } });
+            }}
+            className={inputCls}
+          >
+            <option value="">默认绑定音色（可选）</option>
+            {voices.map((v) => (
+              <option key={v.voice_id} value={v.voice_id}>
+                {asText(v.voice_name || v.voice_id)}
+              </option>
+            ))}
+          </select>
+          <input
+            value={positioning}
+            onChange={(e) => {
+              setPositioning(e.target.value);
+              schedulePatch({ identity_patch: { positioning: e.target.value } });
+            }}
+            placeholder="创作者定位（如：冷静犀利的产业分析者）"
+            className={`${inputCls} sm:col-span-2`}
+          />
+          <input
+            value={audience}
+            onChange={(e) => {
+              setAudience(e.target.value);
+              schedulePatch({ identity_patch: { audience: e.target.value } });
+            }}
+            placeholder="目标受众（可选）"
+            className={inputCls}
+          />
+          <input
+            value={bio}
+            onChange={(e) => {
+              setBio(e.target.value);
+              schedulePatch({ identity_patch: { bio: e.target.value } });
+            }}
+            placeholder="一句话频道简介（可选）"
+            className={inputCls}
+          />
+        </div>
+
+        {/* AI 提炼的个人专属 SKILL.md 草案 */}
+        {forgedSkills.length > 0 && (
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-on-surface">
+              AI 提炼的个人专属 SKILL.md（保存时自动落盘并挂载）
+            </div>
+            {forgedSkills.map((sk, idx) => (
+              <ForgedSkillDraftCard
+                key={sk.id || idx}
+                skill={sk}
+                onChange={(next) => {
+                  setForgedSkills((prev) => {
+                    const updated = prev.map((x, i) => (i === idx ? next : x));
+                    schedulePatch({ forged_skills: updated });
+                    return updated;
+                  });
+                }}
+              />
+            ))}
+          </div>
+        )}
+
+        <SixElementBundleEditor
+          mode="persona"
+          value={bundle}
+          onChange={(nextBundle) => {
+            setBundle(nextBundle);
+            schedulePatch({ bundle_patch: nextBundle as unknown as Record<string, unknown> });
+          }}
+        />
+      </aside>
     </div>
   );
 }
 
-function estimateProgressFromDraft(draft: unknown): Record<Dimension, number> {
-  const out: Record<Dimension, number> = { identity: 0, language: 0, rhythm: 0, visual: 0, audio: 0, constraints: 0 };
-  if (!draft || typeof draft !== 'object') return out;
-  const d = draft as Record<string, unknown>;
-  const dims: [Dimension, unknown][] = [
-    ['identity', d.identity], ['language', d.language], ['rhythm', d.rhythm],
-    ['visual', d.visual], ['audio', d.audio], ['constraints', d.constraints],
-  ];
-  for (const [key, val] of dims) if (dimensionHasSignal(val)) out[key] = 100;
-  return out;
-}
-
-function dimensionHasSignal(val: unknown): boolean {
-  if (!val || typeof val !== 'object') return false;
-  return Object.values(val as Record<string, unknown>).some((v) => {
-    if (typeof v === 'string') return v.trim().length > 0;
-    if (typeof v === 'number') return v !== 0;
-    if (typeof v === 'boolean') return v;
-    if (Array.isArray(v)) return v.length > 0;
-    if (v && typeof v === 'object') return Object.keys(v as object).length > 0;
-    return v != null;
-  });
-}
-
-function normalizeProgress(prog: Record<string, number>): Record<string, number> {
-  const vals = Object.values(prog).filter((v) => v > 0);
-  if (vals.length === 0) return prog;
-  const scaled: Record<string, number> = {};
-  for (const [k, v] of Object.entries(prog)) scaled[k] = v <= 1 ? Math.round(v * 100) : v;
-  return scaled;
-}
-
-function splitByH1(text: string): { heading: string; content: string }[] {
-  if (text.length <= KB_CHUNK_LIMIT) return [{ heading: '', content: text }];
-  const sections = text.split(/^# /m);
-  const chunks: { heading: string; content: string }[] = [];
-  for (const section of sections) {
-    if (!section.trim()) continue;
-    const lines = section.split('\n');
-    const heading = lines[0].trim();
-    const body = lines.slice(1).join('\n').trim();
-    const chunkContent = heading ? `# ${heading}\n\n${body}` : body;
-    chunks.push({ heading: heading || `section_${chunks.length + 1}`, content: chunkContent.slice(0, KB_CHUNK_LIMIT) });
-  }
-  return chunks.length ? chunks : [{ heading: '', content: text.slice(0, KB_CHUNK_LIMIT) }];
-}
-
+const inputCls =
+  'w-full bg-surface-container-low rounded-cw-sm px-3 py-1.5 text-xs text-on-surface border border-outline-variant/40 outline-none focus:border-primary';

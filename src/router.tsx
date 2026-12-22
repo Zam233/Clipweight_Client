@@ -32,6 +32,10 @@ const ExportPage = lazyPage(() => import('./pages/ExportPage'), 'ExportPage');
 const PersonaPage = lazyPage(() => import('./pages/PersonaPage'), 'PersonaPage');
 const PersonaDetailPage = lazyPage(() => import('./pages/PersonaDetailPage'), 'PersonaDetailPage');
 const PersonaForgePage = lazyPage(() => import('./pages/PersonaForgePage'), 'PersonaForgePage');
+const PersonaManualCreatePage = lazyPage(
+  () => import('./pages/PersonaManualCreatePage'),
+  'PersonaManualCreatePage',
+);
 const HelpPage = lazyPage(() => import('./pages/HelpPage'), 'HelpPage');
 const PluginPage = lazyPage(() => import('./pages/PluginPage'), 'PluginPage');
 const ModelsPage = lazyPage(() => import('./pages/admin/ModelsPage'), 'ModelsPage');
@@ -153,6 +157,13 @@ const personaRoute = createRoute({
   getParentRoute: () => appShellRoute,
   path: '/persona',
   component: PersonaPage,
+  errorComponent: RouteErrorFallback,
+});
+
+const personaNewRoute = createRoute({
+  getParentRoute: () => appShellRoute,
+  path: '/persona/new',
+  component: PersonaManualCreatePage,
   errorComponent: RouteErrorFallback,
 });
 
@@ -387,6 +398,7 @@ const routeTree = rootRoute.addChildren([
     typesRoute,
     pluginsStandaloneRoute,
     personaRoute,
+    personaNewRoute,
     personaDetailRoute,
     personaForgeRoute,
     voiceRoute,
