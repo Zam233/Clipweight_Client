@@ -150,6 +150,27 @@ export function TypeCatalogPanel() {
                   />
                 </div>
 
+                {t.required_plugins && t.required_plugins.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {t.plugins_ready === false ? (
+                      <span
+                        data-testid={`type-missing-plugins-${t.id}`}
+                        className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300"
+                        title={`缺少/未启用必需插件：${[...(t.missing_plugins ?? []), ...(t.disabled_plugins ?? [])].join(', ')}`}
+                      >
+                        缺 {(t.missing_plugins?.length ?? 0) + (t.disabled_plugins?.length ?? 0)} 个必需插件
+                      </span>
+                    ) : (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full border border-outline-variant/40 bg-surface px-2 py-0.5 text-[10px] text-on-surface-variant"
+                        title={`依赖插件：${t.required_plugins.join(', ')}`}
+                      >
+                        依赖 {t.required_plugins.length} 个插件
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {t.tags && t.tags.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mt-2.5">
                     {textList(t.tags).map((tag) => (
