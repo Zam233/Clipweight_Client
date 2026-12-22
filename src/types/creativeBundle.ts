@@ -26,6 +26,57 @@ export interface CreativeSkillSummary {
   trigger_when: string;
   required_capabilities: string[];
   source: SkillSource;
+  /** 若由插件注册，记录所属插件 ID */
+  plugin_id?: string;
+}
+
+export type PluginRequirementKind =
+  | 'capability'
+  | 'tool'
+  | 'creative_skill'
+  | 'skill'
+  | 'skill_capability'
+  | 'material_source';
+
+export interface PluginRequirementReason {
+  kind: PluginRequirementKind;
+  id: string;
+  provider_name?: string;
+  binding?: string;
+}
+
+export interface RequiredPluginEntry {
+  plugin_id: string;
+  plugin_name?: string;
+  min_version?: string;
+  install_required: boolean;
+  enable_required: boolean;
+  reasons: PluginRequirementReason[];
+}
+
+export interface TypePluginRequirementsManifest {
+  schema_version: number;
+  type_id: string;
+  type_name: string;
+  updated_at?: string;
+  required_plugins: RequiredPluginEntry[];
+}
+
+export interface PluginRequirementStatus extends RequiredPluginEntry {
+  status: 'satisfied' | 'disabled' | 'missing';
+  installed: boolean;
+  enabled: boolean;
+  action: 'none' | 'enable' | 'install';
+}
+
+export interface TypePluginCheckResult {
+  ok: boolean;
+  type_id: string;
+  manifest_file?: string;
+  required_plugins: PluginRequirementStatus[];
+  missing_plugins: string[];
+  disabled_plugins: string[];
+  message: string;
 }
 
 export interface CreativeSkillDetail extends CreativeSkillSummary {
