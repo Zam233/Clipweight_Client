@@ -258,6 +258,18 @@ export function HarnessEntryPage() {
       toast(t('harnessEntry.emptyInput'), 'error');
       return;
     }
+    const chosenType = types.find((item) => item.id === videoTypeId);
+    if (chosenType && chosenType.plugins_ready === false) {
+      const missing = textList(chosenType.missing_plugins);
+      const disabled = textList(chosenType.disabled_plugins);
+      const parts: string[] = [];
+      if (missing.length > 0) parts.push(`需安装并启用插件: ${missing.join(', ')}`);
+      if (disabled.length > 0) parts.push(`需启用插件: ${disabled.join(', ')}`);
+      const msg = `使用视频类型「${asText(chosenType.name || chosenType.id)}」前${parts.join('；')}`;
+      setSendError(msg);
+      toast(msg, 'error');
+      return;
+    }
     setStarting(true);
     setSendError('');
     try {
@@ -412,6 +424,7 @@ export function HarnessEntryPage() {
     stagedFiles,
     t,
     ttsMode,
+    types,
     videoTypeId,
   ]);
 
@@ -431,6 +444,11 @@ export function HarnessEntryPage() {
         ];
 
   const canStart = Boolean(intakeText.trim()) || stagedFiles.length > 0;
+  const selectedTypeObj = useMemo(
+    () => videoTypeOptions.find((item) => item.id === videoTypeId),
+    [videoTypeOptions, videoTypeId],
+  );
+  const selectedTypeUnready = selectedTypeObj?.plugins_ready === false;
 
   return (
     <div className="h-full overflow-y-auto bg-surface text-on-surface">
@@ -466,6 +484,29 @@ export function HarnessEntryPage() {
         {sendError && (
           <div className="max-w-[780px] mx-auto rounded-cw-md border border-error/40 bg-error/10 px-4 py-3 text-body-sm text-error">
             {t('harnessEntry.sendFailed', { v0: sendError })}
+          </div>
+        )}
+
+        {selectedTypeUnready && selectedTypeObj && (
+          <div
+            data-testid="harness-type-plugin-warning"
+            className="max-w-[780px] mx-auto rounded-cw-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2"
+          >
+            <span>
+              当前所选类型「{asText(selectedTypeObj.name || selectedTypeObj.id)}」依赖插件未就绪（
+              {[
+                ...(textList(selectedTypeObj.missing_plugins).length
+                  ? [`未安装: ${textList(selectedTypeObj.missing_plugins).join(', ')}`]
+                  : []),
+                ...(textList(selectedTypeObj.disabled_plugins).length
+                  ? [`未启用: ${textList(selectedTypeObj.disabled_plugins).join(', ')}`]
+                  : []),
+              ].join('；')}
+              ），请先安装/启用后再开始创作。
+            </span>
+            <Link to="/settings/plugins" className="text-primary hover:underline font-medium shrink-0">
+              前往插件管理 →
+            </Link>
           </div>
         )}
 
