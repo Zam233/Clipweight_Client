@@ -117,4 +117,62 @@ describe('SixElementBundleEditor', () => {
     expect(screen.getByText(/留空则自动沿用所选视频类型/)).toBeTruthy();
     expect(screen.getByText(/沿用所选视频类型的默认视觉主题/)).toBeTruthy();
   });
+
+  it('derives required plugins and previews .plugins.json when binding plugin-registered tools/skills', () => {
+    const bundleWithPluginBindings: CreativeBundle = {
+      ...structuredClone(EMPTY_CREATIVE_BUNDLE),
+      capabilities: { preferred: ['web_images'], required: [], disabled: [] },
+      skills: ['plugin_motion_skill'],
+      media_sources: ['pexels'],
+    };
+    render(
+      <SixElementBundleEditor
+        mode="type"
+        value={bundleWithPluginBindings}
+        onChange={vi.fn()}
+        skillsCatalog={[
+          ...MOCK_SKILLS,
+          {
+            id: 'plugin_motion_skill',
+            name: '插件动效方法论',
+            summary: '由插件贡献',
+            tags: ['动效'],
+            scope: ['animation'],
+            trigger_when: '需要高级动效时',
+            required_capabilities: [],
+            source: 'plugin',
+            plugin_id: 'motion_pack',
+          },
+        ]}
+        themesCatalog={MOCK_THEMES}
+        capabilitiesCatalog={[
+          ...MOCK_CAPS,
+          {
+            name: 'web_images',
+            providers: ['web_images'],
+            available: true,
+            category: 'material',
+            plugin_id: 'web_media',
+            plugin_name: '网页媒体与事实判断',
+            builtin: false,
+          },
+        ]}
+        materialSourcesCatalog={[
+          { id: 'pexels', name: 'Pexels 素材库', plugin_id: 'pexels_material', plugin_name: 'Pexels 插件' },
+          { id: 'local', name: '本地工作区素材' },
+        ]}
+      />,
+    );
+
+    expect(screen.getByTestId('type-plugin-requirements-panel')).toBeTruthy();
+    expect(screen.getByTestId('required-plugin-card-web_media')).toBeTruthy();
+    expect(screen.getByTestId('required-plugin-card-motion_pack')).toBeTruthy();
+    expect(screen.getByTestId('required-plugin-card-pexels_material')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('toggle-plugin-json-preview'));
+    const previewText = screen.getByTestId('plugin-requirements-json-preview').textContent || '';
+    expect(previewText).toContain('"plugin_id": "web_media"');
+    expect(previewText).toContain('"install_required": true');
+    expect(previewText).toContain('"enable_required": true');
+  });
 });
