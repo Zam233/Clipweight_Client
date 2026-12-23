@@ -9,7 +9,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import type { Clip, Timeline } from '@/types/timeline';
 import { orderTracksForComposite } from './compositeOrder';
 import { resetPlaybackStats } from './playbackStats';
-import { clearMgImageCache } from './mgRenderer';
+import { clearMgImageCache, onMgImageLoad } from './mgRenderer';
 import { resetMgFidelity, useMgFidelityStore } from './mgFidelity';
 import { MotionSpecOverlay } from './motionSpecOverlay/MotionSpecOverlay';
 import { useOverlayStore } from './motionSpecOverlay/overlayStore';
@@ -583,6 +583,11 @@ export function PreviewPanel() {
         if (s.generation !== prev.generation) scheduleDraw();
       }),
       mediaManager.onChange(() => {
+        bumpPreviewMediaVersion();
+        getPreviewLayerCache().invalidatePrefix('media');
+        scheduleDraw();
+      }),
+      onMgImageLoad(() => {
         bumpPreviewMediaVersion();
         getPreviewLayerCache().invalidatePrefix('media');
         scheduleDraw();
