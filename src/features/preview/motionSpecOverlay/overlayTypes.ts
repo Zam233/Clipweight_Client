@@ -22,6 +22,7 @@ export interface OverlayPlan {
 
 export interface OverlayElementPlan {
   id: string;
+  elementIndex: number;
   kind: 'text' | 'shape' | 'line' | 'circle' | 'ring' | 'arc' | 'bg' | 'image';
   tag: 'div' | 'img';
   text?: string;
@@ -43,6 +44,9 @@ export interface OverlayKeyframe {
   height?: string;
   fontSize?: string;
   letterSpacing?: string;
+  color?: string;
+  background?: string;
+  borderRadius?: string;
 }
 
 export interface OverlayGeometry {
