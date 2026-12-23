@@ -26,12 +26,18 @@ interface MgFidelityState {
 function labelsOf(fidelity: MgFidelity): string[] {
   const out: string[] = [];
   if (fidelity.missingSpec) out.push(i18nT('feat_preview.k_9d42d9a1'));
-  if (fidelity.unsupportedTypes.length > 0) {
+  if ((fidelity.unsupportedTypes?.length ?? 0) > 0) {
     out.push(i18nT('feat_preview.k_1dcdbd94', { v0: fidelity.unsupportedTypes.join('/') }));
   }
-  if (fidelity.blockedResources.length > 0) out.push(i18nT('feat_preview.k_6b3b72d4'));
-  if (fidelity.unknownEasings.length > 0) {
+  if ((fidelity.blockedResources?.length ?? 0) > 0) out.push(i18nT('feat_preview.k_6b3b72d4'));
+  if ((fidelity.unknownEasings?.length ?? 0) > 0) {
     out.push(i18nT('feat_preview.k_f7ddc7b7', { v0: fidelity.unknownEasings.slice(0, 3).join('/') }));
+  }
+  if ((fidelity.unsupportedProps?.length ?? 0) > 0) {
+    out.push(i18nT('feat_preview.unsupportedProps', { v0: fidelity.unsupportedProps.slice(0, 3).join('/') }));
+  }
+  if ((fidelity.approxProps?.length ?? 0) > 0) {
+    out.push(i18nT('feat_preview.approxProps', { v0: fidelity.approxProps.slice(0, 3).join('/') }));
   }
   return out;
 }
