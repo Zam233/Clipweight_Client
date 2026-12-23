@@ -318,6 +318,10 @@ export function resolveElementProps(
     if (key === 'easing' || key === 'filter' || key === 'transform_origin' || key === 'time' || key === 'bezier') continue;
     const av = a[key] ?? b[key];
     const bv = b[key] ?? a[key];
+    if (av === bv && av !== undefined) {
+      out[key] = av;
+      continue;
+    }
     if (typeof av === 'number' && typeof bv === 'number') {
       out[key] = av + (bv - av) * eased;
     } else if (NUMBER_PROPS.has(key)) {
