@@ -31,10 +31,24 @@ export type MgElementType = (typeof MG_ELEMENT_TYPES)[number];
 
 /** 前端只做**能对的**属性插值；字符串型（color/background/font）按段首值吸附。 */
 const NUMBER_PROPS = new Set([
-  'opacity', 'scale', 'translate_x', 'translate_y', 'rotate',
+  'opacity', 'scale', 'scale_x', 'scale_y', 'translate_x', 'translate_y', 'rotate', 'rotate_z',
   'width', 'height', 'font_size', 'border_radius', 'border_width',
   'letter_spacing', 'font_weight', 'line_height',
 ]);
+
+export const UNSUPPORTED_PROPS = ['translate_z', 'rotate_x', 'rotate_y', 'perspective'] as const;
+export const APPROX_PROPS = [
+  'font_stretch', 'background_size', 'background_position', 'blur', 'clip_inset', 'mask',
+] as const;
+
+const ANIMATABLE_STATIC_KEYS = [
+  'opacity', 'scale', 'scale_x', 'scale_y', 'rotate', 'rotate_z',
+  'translate_x', 'translate_y', 'width', 'height',
+  'font_size', 'font_weight', 'letter_spacing', 'line_height',
+  'color', 'font_color', 'background', 'border_radius', 'border_width', 'border_color',
+  'stroke_width', 'stroke_color', 'box_shadow', 'text_shadow', 'blur', 'clip_inset', 'mask',
+  'translate_z', 'rotate_x', 'rotate_y', 'perspective',
+] as const;
 
 /** 后端 easing 名 → 前端曲线名。对不上就退化 linear（并记 fidelity）。 */
 const EASING_MAP: Record<string, EasingName> = {
@@ -116,8 +130,26 @@ export function mgParamsOf(metadata: Record<string, unknown> | undefined): Recor
   return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
 }
 
+/** 合并 spec.params 默认值与外部传入的 mg_params。 */
+export function effectiveMgParams(
+  spec: MgSpec | null | undefined,
+  params: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const declared = spec?.params;
+  if (declared && typeof declared === 'object' && !Array.isArray(declared)) {
+    for (const [k, v] of Object.entries(declared as Record<string, unknown>)) {
+      if (v && typeof v === 'object' && !Array.isArray(v) && 'default' in v) {
+        const def = (v as { default?: unknown }).default;
+        if (def !== undefined && def !== null) out[k] = def;
+      }
+    }
+  }
+  return { ...out, ...params };
+}
+
 /** 替换 `{key}` 占位符：预览此前直接画 `{title}`，看起来像模板占位符。 */
-function withParams(value: string, params: Record<string, unknown>): string {
+export function withParams(value: string, params: Record<string, unknown>): string {
   if (!value || value.indexOf('{') < 0) return value;
   return value.replace(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g, (whole, key: string) => {
     if (!(key in params)) return whole;
@@ -144,9 +176,13 @@ function isAllowedImageSrc(src: string): boolean {
   return true; // 相对路径 → 同源
 }
 
-/** 颜色插值：只处理 #rgb/#rrggbb 与 rgb()/rgba()；其它按段首吸附。 */
+/** 颜色插值：只处理 #rgb/#rrggbb 与 rgb()/rgba() 及常见命名色；其它按段首吸附。 */
 function parseColor(value: string): [number, number, number, number] | null {
   const v = value.trim();
+  const lower = v.toLowerCase();
+  if (lower === 'transparent') return [0, 0, 0, 0];
+  if (lower === 'white') return [255, 255, 255, 1];
+  if (lower === 'black') return [0, 0, 0, 1];
   if (v.startsWith('#')) {
     const hex = v.slice(1);
     if (hex.length === 3 || hex.length === 4) {
@@ -195,6 +231,14 @@ function propsOf(kf: MgKeyframe): Record<string, unknown> {
   return out;
 }
 
+function staticElementProps(el: MgElement): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of ANIMATABLE_STATIC_KEYS) {
+    if (el[k] !== undefined && el[k] !== null) out[k] = el[k];
+  }
+  return out;
+}
+
 function sortedKeyframes(el: MgElement): MgKeyframe[] {
   const kfs = Array.isArray(el.keyframes) ? el.keyframes : [];
   return [...kfs]
@@ -202,22 +246,24 @@ function sortedKeyframes(el: MgElement): MgKeyframe[] {
     .sort((a, b) => a.time - b.time);
 }
 
-/** 在 localSec 处解析元素属性（数字插值 + 颜色插值 + 其余吸附）。 */
+/** 在 localSec 处解析元素属性（跨段继承 + 数字插值 + 颜色插值 + 其余吸附）。 */
 export function resolveElementProps(
   el: MgElement,
   localSec: number,
   fidelity: MgFidelity,
-): Record<string, number | string> {
+): Record<string, unknown> {
   const kfs = sortedKeyframes(el);
   if (kfs.length === 0) {
     // 没有关键帧：用元素静态值（部分模板元素是完全静态的）
-    const out: Record<string, number | string> = {};
+    const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(el)) {
-      if (typeof v === 'number' || typeof v === 'string') out[k] = v;
+      if (v !== undefined && v !== null) out[k] = v;
     }
     return out;
   }
-  if (kfs.length === 1) return { ...propsOf(kfs[0]) } as Record<string, number | string>;
+  if (kfs.length === 1) {
+    return { ...staticElementProps(el), ...propsOf(kfs[0]) };
+  }
   const t = Math.max(kfs[0].time, Math.min(localSec, kfs[kfs.length - 1].time));
   let lo = 0;
   for (let i = 0; i < kfs.length - 1; i += 1) {
@@ -229,9 +275,18 @@ export function resolveElementProps(
   const span = next.time - prev.time;
   const raw = span > 0 ? (t - prev.time) / span : 0;
   // MotionSpec 契约：easing 属于起始帧→下一帧；旧 MG 兼容读取结束帧。
-  const easingName = String(prev.easing || next.easing || 'linear');
+  const rawEasing = prev.easing ?? next.easing;
   let handles = normalizeBezier((prev as { bezier?: unknown }).bezier)
     ?? normalizeBezier((next as { bezier?: unknown }).bezier);
+  if (
+    !handles
+    && Array.isArray(rawEasing)
+    && rawEasing.length === 4
+    && rawEasing.every((v) => typeof v === 'number' && Number.isFinite(v))
+  ) {
+    handles = normalizeBezier({ x1: rawEasing[0], y1: rawEasing[1], x2: rawEasing[2], y2: rawEasing[3] });
+  }
+  const easingName = Array.isArray(rawEasing) ? 'linear' : String(rawEasing || 'linear');
   const cubic = /^cubic-bezier\(([^)]+)\)$/.exec(easingName.trim());
   if (!handles && cubic) {
     const parts = cubic[1].split(',').map((v) => Number(v.trim()));
@@ -251,30 +306,90 @@ export function resolveElementProps(
       eased = (EasingFunctions[mapped] ?? EasingFunctions.linear)(raw);
     }
   }
-  const a = propsOf(prev);
-  const b = propsOf(next);
-  const out: Record<string, number | string> = {};
+  const accumulated: Record<string, unknown> = { ...staticElementProps(el) };
+  for (let i = 0; i <= lo; i += 1) {
+    Object.assign(accumulated, propsOf(kfs[i]));
+  }
+  const a = accumulated;
+  const b = { ...accumulated, ...propsOf(next) };
+  const out: Record<string, unknown> = {};
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const key of keys) {
-    if (key === 'easing' || key === 'filter' || key === 'transform_origin') continue;
+    if (key === 'easing' || key === 'filter' || key === 'transform_origin' || key === 'time' || key === 'bezier') continue;
     const av = a[key] ?? b[key];
     const bv = b[key] ?? a[key];
     if (typeof av === 'number' && typeof bv === 'number') {
       out[key] = av + (bv - av) * eased;
     } else if (NUMBER_PROPS.has(key)) {
+      if (key === 'font_weight' && (typeof av === 'string' && !Number.isFinite(Number(av)))) {
+        out[key] = av;
+        continue;
+      }
       const an = typeof av === 'number' ? av : parseFloat(String(av));
       const bn = typeof bv === 'number' ? bv : parseFloat(String(bv));
       out[key] = Number.isFinite(an) && Number.isFinite(bn)
         ? an + (bn - an) * eased
-        : (av as string);
+        : av;
     } else if (typeof av === 'string' && typeof bv === 'string') {
       const mixed = mixColor(av, bv, eased);
       out[key] = mixed ?? av;   // 颜色能插值就插，其它（如 font_family）吸附段首
-    } else if (typeof av === 'string' || typeof av === 'number') {
+    } else if (av !== undefined) {
       out[key] = av;
     }
   }
   return out;
+}
+
+function recordElementFidelity(
+  el: MgElement,
+  p: Record<string, unknown>,
+  fidelity: MgFidelity,
+): void {
+  for (const key of UNSUPPORTED_PROPS) {
+    if (key in p || key in el) {
+      if (!fidelity.unsupportedProps.includes(key)) fidelity.unsupportedProps.push(key);
+    }
+  }
+  for (const key of ['font_stretch', 'background_size', 'background_position'] as const) {
+    if (key in el && !fidelity.approxProps.includes(key)) fidelity.approxProps.push(key);
+  }
+  for (const key of ['blur', 'clip_inset', 'mask'] as const) {
+    if (key in p || key in el) {
+      if (!fidelity.approxProps.includes(key)) fidelity.approxProps.push(key);
+    }
+  }
+}
+
+export function analyzeMgFidelity(
+  spec: MgSpec | null | undefined,
+  localSec = 0,
+  params: Record<string, unknown> = {},
+): MgFidelity {
+  const fidelity = emptyFidelity();
+  const elements = Array.isArray(spec?.elements) ? spec.elements : [];
+  if (!spec || elements.length === 0) {
+    fidelity.missingSpec = true;
+    return fidelity;
+  }
+  const duration = num(spec.duration_sec, 0);
+  const effParams = effectiveMgParams(spec, params);
+  for (const el of elements) {
+    const type = str(el.type) as MgElementType;
+    if (!MG_ELEMENT_TYPES.includes(type)) {
+      if (!fidelity.unsupportedTypes.includes(type)) fidelity.unsupportedTypes.push(type);
+      continue;
+    }
+    const local = duration > 0 ? Math.max(0, Math.min(localSec, duration)) : Math.max(0, localSec);
+    const p = resolveElementProps(el, local, fidelity);
+    recordElementFidelity(el, p, fidelity);
+    if (type === 'image') {
+      const src = withParams(str(el.src, ''), effParams);
+      if (src && !isAllowedImageSrc(src) && !fidelity.blockedResources.includes(src)) {
+        fidelity.blockedResources.push(src);
+      }
+    }
+  }
+  return fidelity;
 }
 
 function num(v: unknown, fallback: number): number {
@@ -284,6 +399,317 @@ function num(v: unknown, fallback: number): number {
 
 function str(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
+}
+
+function splitTopLevelCommas(input: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      parts.push(input.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(input.slice(start).trim());
+  return parts.filter(Boolean);
+}
+
+function parseDirectionAngle(token: string): number | null {
+  const t = token.trim().toLowerCase();
+  const degM = /^(-?\d+(?:\.\d+)?)deg$/.exec(t);
+  if (degM) return Number(degM[1]);
+  const toM = /^to\s+(.+)$/.exec(t);
+  if (!toM) return null;
+  const dirs = new Set(toM[1].trim().split(/\s+/));
+  const hasTop = dirs.has('top');
+  const hasBottom = dirs.has('bottom');
+  const hasLeft = dirs.has('left');
+  const hasRight = dirs.has('right');
+  if (hasTop && hasRight) return 45;
+  if (hasBottom && hasRight) return 135;
+  if (hasBottom && hasLeft) return 225;
+  if (hasTop && hasLeft) return 315;
+  if (hasTop) return 0;
+  if (hasRight) return 90;
+  if (hasBottom) return 180;
+  if (hasLeft) return 270;
+  return null;
+}
+
+function resolveFillStyle(
+  ctx: CanvasRenderingContext2D,
+  raw: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): string | CanvasGradient {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'transparent' || trimmed === 'none') return '';
+  if (!/^linear-gradient\s*\(/i.test(trimmed)) return trimmed;
+  const openIdx = trimmed.indexOf('(');
+  const closeIdx = trimmed.lastIndexOf(')');
+  if (openIdx < 0 || closeIdx <= openIdx) return trimmed;
+  const inner = trimmed.slice(openIdx + 1, closeIdx);
+  const parts = splitTopLevelCommas(inner);
+  if (parts.length < 2) return trimmed;
+
+  let deg = 180;
+  let stopStartIdx = 0;
+  const dirAngle = parseDirectionAngle(parts[0]);
+  if (dirAngle !== null) {
+    deg = dirAngle;
+    stopStartIdx = 1;
+  }
+  const stopTokens = parts.slice(stopStartIdx);
+  if (stopTokens.length === 0) return trimmed;
+
+  const stops: Array<{ color: string; pos: number | null }> = [];
+  for (const tok of stopTokens) {
+    const pctM = /^(.*?)\s+(-?\d+(?:\.\d+)?)%\s*$/.exec(tok);
+    if (pctM) {
+      stops.push({ color: pctM[1].trim(), pos: Number(pctM[2]) / 100 });
+    } else {
+      stops.push({ color: tok.trim(), pos: null });
+    }
+  }
+  if (stops.length === 1) return stops[0].color || trimmed;
+  if (stops[0].pos === null) stops[0].pos = 0;
+  if (stops[stops.length - 1].pos === null) stops[stops.length - 1].pos = 1;
+
+  // Fill intermediate omitted stop positions evenly
+  let prevDefined = 0;
+  for (let i = 1; i < stops.length; i += 1) {
+    if (stops[i].pos !== null) {
+      const span = i - prevDefined;
+      if (span > 1) {
+        const p0 = stops[prevDefined].pos as number;
+        const p1 = stops[i].pos as number;
+        for (let j = 1; j < span; j += 1) {
+          stops[prevDefined + j].pos = p0 + ((p1 - p0) * j) / span;
+        }
+      }
+      prevDefined = i;
+    }
+  }
+
+  if (typeof ctx.createLinearGradient !== 'function') {
+    return stops[0].color || trimmed;
+  }
+  const safeW = Math.max(1, Math.abs(w));
+  const safeH = Math.max(1, Math.abs(h));
+  const rad = (deg * Math.PI) / 180;
+  const dx = Math.sin(rad);
+  const dy = -Math.cos(rad);
+  const half = (Math.abs(safeW * dx) + Math.abs(safeH * dy)) / 2;
+  const cx = x + safeW / 2;
+  const cy = y + safeH / 2;
+  const grad = ctx.createLinearGradient(
+    cx - dx * half,
+    cy - dy * half,
+    cx + dx * half,
+    cy + dy * half,
+  );
+  let lastPos = 0;
+  for (const s of stops) {
+    const pos = Math.max(lastPos, Math.min(1, s.pos ?? 0));
+    lastPos = pos;
+    try {
+      grad.addColorStop(pos, s.color);
+    } catch {
+      return stops[0].color || trimmed;
+    }
+  }
+  return grad;
+}
+
+function parseRadius(raw: unknown, w: number, h: number): number {
+  if (typeof raw === 'string' && raw.trim().endsWith('%')) {
+    const pct = parseFloat(raw);
+    if (Number.isFinite(pct)) {
+      return Math.max(0, (pct / 100) * Math.min(Math.abs(w), Math.abs(h)));
+    }
+    return 0;
+  }
+  return Math.max(0, num(raw, 0));
+}
+
+function traceShapePath(
+  ctx: CanvasRenderingContext2D,
+  shape: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+): void {
+  ctx.beginPath();
+  if (shape === 'ellipse') {
+    if (typeof ctx.ellipse === 'function') {
+      ctx.ellipse(x + w / 2, y + h / 2, Math.abs(w) / 2, Math.abs(h) / 2, 0, 0, Math.PI * 2);
+    } else {
+      ctx.arc(x + w / 2, y + h / 2, Math.min(Math.abs(w), Math.abs(h)) / 2, 0, Math.PI * 2);
+    }
+    return;
+  }
+  if (radius > 0) {
+    const r = Math.min(radius, Math.abs(w) / 2, Math.abs(h) / 2);
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, w, h, r);
+      return;
+    }
+    if (typeof ctx.arcTo === 'function') {
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+      return;
+    }
+  }
+  ctx.rect(x, y, w, h);
+}
+
+interface ParsedShadow {
+  offsetX: number;
+  offsetY: number;
+  blur: number;
+  color: string;
+}
+
+function parseCssShadow(raw: string): ParsedShadow | null {
+  if (!raw || !raw.trim() || raw.trim() === 'none') return null;
+  const layers = splitTopLevelCommas(raw);
+  for (const layer of layers) {
+    if (/\binset\b/i.test(layer)) continue;
+    let rest = layer.trim();
+    let color = '';
+    const colorMatch = /(rgba?\([^)]+\)|#[0-9a-fA-F]{3,8})/.exec(rest);
+    if (colorMatch) {
+      color = colorMatch[1];
+      rest = `${rest.slice(0, colorMatch.index)} ${rest.slice(colorMatch.index + colorMatch[0].length)}`.trim();
+    } else {
+      const tokens = rest.split(/\s+/);
+      const last = tokens[tokens.length - 1] ?? '';
+      if (/^[a-zA-Z]+$/.test(last) && !/px$/i.test(last)) {
+        color = last;
+        tokens.pop();
+        rest = tokens.join(' ');
+      }
+    }
+    if (!color) continue;
+    const lengths = [...rest.matchAll(/(-?\d+(?:\.\d+)?)(?:px)?/gi)].map((m) => Number(m[1]));
+    if (lengths.length < 2) continue;
+    return {
+      offsetX: lengths[0],
+      offsetY: lengths[1],
+      blur: Math.max(0, lengths[2] ?? 0),
+      color,
+    };
+  }
+  return null;
+}
+
+function applyShadow(ctx: CanvasRenderingContext2D, shadow: ParsedShadow | null): void {
+  if (!shadow) return;
+  ctx.shadowColor = shadow.color;
+  ctx.shadowOffsetX = shadow.offsetX;
+  ctx.shadowOffsetY = shadow.offsetY;
+  ctx.shadowBlur = shadow.blur;
+}
+
+function clearShadow(ctx: CanvasRenderingContext2D): void {
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 0;
+}
+
+function parseFontWeight(raw: unknown, fallback = 600): string | number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.max(100, Math.min(900, Math.round(raw)));
+  }
+  if (typeof raw === 'string') {
+    const t = raw.trim().toLowerCase();
+    if (t === 'bold' || t === 'normal' || t === 'lighter' || t === 'bolder') return t;
+    const n = Number(t);
+    if (Number.isFinite(n) && n > 0) return Math.max(100, Math.min(900, Math.round(n)));
+  }
+  return fallback;
+}
+
+function measureTextWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  letterSpacing: number,
+): number {
+  if (!text) return 0;
+  if (letterSpacing === 0) return ctx.measureText(text).width;
+  if ('letterSpacing' in (ctx as object)) {
+    const lsCtx = ctx as CanvasRenderingContext2D & { letterSpacing: string };
+    const prev = lsCtx.letterSpacing;
+    lsCtx.letterSpacing = `${letterSpacing}px`;
+    const w = ctx.measureText(text).width;
+    lsCtx.letterSpacing = prev || '0px';
+    return w;
+  }
+  const chars = Array.from(text);
+  let sum = 0;
+  for (const ch of chars) sum += ctx.measureText(ch).width;
+  return sum + letterSpacing * Math.max(0, chars.length - 1);
+}
+
+function wrapTextLines(
+  ctx: CanvasRenderingContext2D,
+  content: string,
+  maxWidth: number,
+  letterSpacing: number,
+): string[] {
+  const paragraphs = content.split('\n');
+  if (!Number.isFinite(maxWidth) || maxWidth <= 0) return paragraphs;
+  const out: string[] = [];
+  for (const para of paragraphs) {
+    if (!para) {
+      out.push('');
+      continue;
+    }
+    if (measureTextWidth(ctx, para, letterSpacing) <= maxWidth) {
+      out.push(para);
+      continue;
+    }
+    const tokens = para.match(/\s+|[A-Za-z0-9_.,!?;:'"-]+|./gu) ?? [para];
+    let cur = '';
+    for (const tok of tokens) {
+      const candidate = cur + tok;
+      if (cur === '' || measureTextWidth(ctx, candidate, letterSpacing) <= maxWidth) {
+        cur = candidate;
+      } else {
+        out.push(cur.trimEnd());
+        const next = tok.trimStart();
+        if (next && measureTextWidth(ctx, next, letterSpacing) > maxWidth) {
+          let chunk = '';
+          for (const ch of Array.from(next)) {
+            if (chunk && measureTextWidth(ctx, chunk + ch, letterSpacing) > maxWidth) {
+              out.push(chunk);
+              chunk = ch;
+            } else {
+              chunk += ch;
+            }
+          }
+          cur = chunk;
+        } else {
+          cur = next;
+        }
+      }
+    }
+    if (cur) out.push(cur.trimEnd());
+  }
+  return out.length > 0 ? out : [''];
 }
 
 export interface MgDrawBox {
@@ -321,6 +747,7 @@ export function drawMgFrame(
   box: MgDrawBox,
   fidelity: MgFidelity = emptyFidelity(),
   params: Record<string, unknown> = {},
+  onAssetLoad?: () => void,
 ): void {
   const elements = Array.isArray(spec.elements) ? spec.elements : [];
   if (elements.length === 0) {
@@ -331,8 +758,9 @@ export function drawMgFrame(
   const designH = num(spec.height, 1080) || 1080;
   const sx = box.w / designW;
   const sy = box.h / designH;
-  const background = str(spec.style?.background, '');
-  const fontFamily = str(spec.style?.font_family, "sans-serif");
+  const effParams = effectiveMgParams(spec, params);
+  const specBg = withParams(str(spec.style?.background, ''), effParams);
+  const fontFamily = str(spec.style?.font_family, 'sans-serif');
   const duration = num(spec.duration_sec, 0);
 
   ctx.save();
@@ -343,8 +771,8 @@ export function drawMgFrame(
   ctx.translate(box.x, box.y);
   ctx.scale(sx, sy);
 
-  if (background && background !== 'transparent') {
-    ctx.fillStyle = background;
+  if (specBg && specBg !== 'transparent' && specBg !== 'none') {
+    ctx.fillStyle = resolveFillStyle(ctx, specBg, 0, 0, designW, designH);
     ctx.fillRect(0, 0, designW, designH);
   }
 
@@ -356,40 +784,79 @@ export function drawMgFrame(
     }
     const local = duration > 0 ? Math.max(0, Math.min(localSec, duration)) : Math.max(0, localSec);
     const p = resolveElementProps(el, local, fidelity);
-    for (const key of ['translate_z', 'rotate_x', 'rotate_y', 'perspective']) {
-      if (key in p || key in el) {
-        if (!fidelity.unsupportedProps.includes(key)) fidelity.unsupportedProps.push(key);
-      }
-    }
-    for (const key of ['font_stretch', 'background_size', 'background_position']) {
-      if (key in el && !fidelity.approxProps.includes(key)) fidelity.approxProps.push(key);
-    }
-    for (const key of ['blur', 'clip_inset', 'mask']) {
-      if (key in p || key in el) {
-        if (!fidelity.approxProps.includes(key)) fidelity.approxProps.push(key);
-      }
-    }
+    recordElementFidelity(el, p, fidelity);
+
     const opacity = Math.max(0, Math.min(1, num(p.opacity, num(el.opacity, 1))));
     if (opacity <= 0.001) continue;
 
-    const scale = num(p.scale, 1);
-    const rot = num(p.rotate, 0);
+    const baseScale = num(p.scale, num(el.scale, 1));
+    const sxEl = baseScale * num(p.scale_x, num(el.scale_x, 1));
+    const syEl = baseScale * num(p.scale_y, num(el.scale_y, 1));
+    if (Math.abs(sxEl) < 1e-4 || Math.abs(syEl) < 1e-4) continue;
+    const rot = num(p.rotate, num(el.rotate, num(p.rotate_z, num(el.rotate_z, 0))));
     const tx = num(p.translate_x, 0);
     const ty = num(p.translate_y, 0);
-    const w = num(p.width, num(el.width, designW));
-    const h = num(p.height, num(el.height, designH));
-    // 后端坐标是锚点语义（center/left/right + offset），不是裸像素左上角；
-    // 旧实现 num('center') → 0，所有元素被画到 (0,0)，预览全挤在左上角。
-    const anchorPos = resolveAnchor(el.x, el.y, num(el.x_offset, 0), num(el.y_offset, 0),
-      w, h, designW, designH);
-    let ex = (type === 'text' ? 0 : anchorPos.x) + tx;
-    let ey = (type === 'text' ? 0 : anchorPos.y) + ty;
+
+    const hasWidth = p.width != null || el.width != null;
+    const hasHeight = p.height != null || el.height != null;
+    let w: number;
+    let h: number;
+    if (type === 'line') {
+      w = num(p.width, num(el.width, 100));
+      h = num(p.height, num(el.height, num(p.border_width, num(el.border_width, 4))));
+    } else if (type === 'bg') {
+      w = num(p.width, num(el.width, designW));
+      h = num(p.height, num(el.height, designH));
+    } else if (type === 'text') {
+      w = num(p.width, num(el.width, designW));
+      h = num(p.height, num(el.height, designH));
+    } else {
+      w = num(p.width, num(el.width, 100));
+      h = num(p.height, num(el.height, 100));
+    }
+
+    // 统一先算 text 测量框与锚点，确保 clip_inset / mask / transform / text_gradient 全用真实 (ex, ey, elemW, elemH)
+    let textContent = '';
+    let textFontSize = 48;
+    let textFontStr = '';
+    let textLetterSpacing = 0;
+    let textLines: string[] = [];
+    let textLineHeight = 60;
+    let elemW = w;
+    let elemH = h;
+    if (type === 'text') {
+      textContent = withParams(str(el.content, ''), effParams);
+      if (!textContent) continue;
+      textFontSize = num(p.font_size, num(el.font_size, hasHeight ? Math.max(24, h * 0.5) : 48));
+      const weight = parseFontWeight(p.font_weight ?? el.font_weight, 600);
+      const elFontFamily = str(el.font_family, fontFamily);
+      const italic = Boolean(el.font_italic);
+      textFontStr = `${italic ? 'italic ' : ''}${weight} ${Math.round(textFontSize)}px ${elFontFamily}`;
+      ctx.font = textFontStr;
+      textLetterSpacing = num(p.letter_spacing, num(el.letter_spacing, 0));
+      textLines = wrapTextLines(ctx, textContent, hasWidth && w > 0 ? w : Infinity, textLetterSpacing);
+      textLineHeight = num(p.line_height, num(el.line_height, 1.25)) * textFontSize;
+      const measured = Math.max(...textLines.map((ln) => measureTextWidth(ctx, ln, textLetterSpacing)), 1);
+      elemW = hasWidth ? Math.max(w, measured) : measured;
+      elemH = hasHeight ? Math.max(h, textLineHeight * textLines.length) : textLineHeight * textLines.length;
+    }
+
+    const anchorPos = type === 'bg' && el.x == null && el.y == null
+      ? { x: 0, y: 0 }
+      : resolveAnchor(el.x, el.y, num(el.x_offset, 0), num(el.y_offset, 0), elemW, elemH, designW, designH);
+    const ex = anchorPos.x + tx;
+    const ey = anchorPos.y + ty;
 
     ctx.save();
-    ctx.globalAlpha = opacity;
+    ctx.globalAlpha *= opacity;
     const _blend = str(el.mix_blend_mode, '');
     if (_blend) {
-      const m: Record<string, GlobalCompositeOperation> = { multiply:'multiply', screen:'screen', overlay:'overlay', darken:'darken', lighten:'lighten', 'color-dodge':'color-dodge', 'color-burn':'color-burn', 'hard-light':'hard-light', 'soft-light':'soft-light', difference:'difference', exclusion:'exclusion', hue:'hue', saturation:'saturation', color:'color', luminosity:'luminosity' };
+      const m: Record<string, GlobalCompositeOperation> = {
+        multiply: 'multiply', screen: 'screen', overlay: 'overlay', darken: 'darken', lighten: 'lighten',
+        'color-dodge': 'color-dodge', 'color-burn': 'color-burn', 'hard-light': 'hard-light',
+        'soft-light': 'soft-light', difference: 'difference', exclusion: 'exclusion',
+        hue: 'hue', saturation: 'saturation', color: 'color', luminosity: 'luminosity',
+      };
       if (m[_blend]) ctx.globalCompositeOperation = m[_blend];
     }
     // 近似原语：blur 用 Canvas filter；clip/mask 用矩形裁剪；3D 已记 unsupported。
@@ -400,11 +867,19 @@ export function drawMgFrame(
       const _cal = canvasBlurRadius(_designBlur, _scale, _dpr >= 2 ? 2 : 1);
       ctx.filter = `blur(${_cal ?? _designBlur}px)`;
     }
+    if (sxEl !== 1 || syEl !== 1 || rot !== 0) {
+      const cx = ex + elemW / 2;
+      const cy = ey + elemH / 2;
+      ctx.translate(cx, cy);
+      if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
+      if (sxEl !== 1 || syEl !== 1) ctx.scale(sxEl, syEl);
+      ctx.translate(-cx, -cy);
+    }
     const _clip = p.clip_inset ?? el.clip_inset;
     if (Array.isArray(_clip) && _clip.length === 4) {
       const [ct, cr, cb, cl] = _clip.map((v) => num(v, 0));
       ctx.beginPath();
-      ctx.rect(cl, ct, Math.max(0, w - cl - cr), Math.max(0, h - ct - cb));
+      ctx.rect(ex + cl, ey + ct, Math.max(0, elemW - cl - cr), Math.max(0, elemH - ct - cb));
       ctx.clip();
     }
     const _maskRaw = p.mask ?? el.mask;
@@ -413,196 +888,225 @@ export function drawMgFrame(
       const mx = num(_mask.x, 0); const my = num(_mask.y, 0);
       const mw = num(_mask.w, 1); const mh = num(_mask.h, 1);
       ctx.beginPath();
-      ctx.rect(ex + mx * w, ey + my * h, mw * w, mh * h);
+      ctx.rect(ex + mx * elemW, ey + my * elemH, mw * elemW, mh * elemH);
       ctx.clip();
-    }
-    if (type !== 'text' && (scale !== 1 || rot !== 0)) {
-      // 变换原点：默认元素左上（与渲染器 transform-origin 缺省一致）
-      ctx.translate(ex + w / 2, ey + h / 2);
-      ctx.rotate((rot * Math.PI) / 180);
-      ctx.scale(scale, scale);
-      ctx.translate(-(ex + w / 2), -(ey + h / 2));
     }
 
     // 颜色/背景/描边中的 {accent} 等占位符也要从 mg_params 替换；否则
     // parseColor('{accent}') 返回 null，线条/描边直接画不出来。
-    const color = withParams(str(p.color, str(el.color, str(el.font_color, '#FFFFFF'))), params);
-    const background = withParams(str(p.background, str(el.background, '')), params);
-    const radius = num(p.border_radius, num(el.border_radius, 0));
+    const color = withParams(str(p.color, str(el.color, str(el.font_color, '#FFFFFF'))), effParams);
+    const background = withParams(str(p.background, str(el.background, '')), effParams);
+    const radius = parseRadius(p.border_radius ?? el.border_radius, elemW, elemH);
+    const boxShadow = parseCssShadow(withParams(str(p.box_shadow, str(el.box_shadow, '')), effParams));
 
     switch (type) {
       case 'text': {
-        const content = withParams(str(el.content, ''), params);
-        if (!content) break;
-        const fontSize = num(p.font_size, num(el.font_size, Math.max(24, h * 0.5)));
-        const weight = num(p.font_weight, num(el.font_weight, 600));
+        ctx.font = textFontStr;
         const align = str(el.text_align, str(el.align, 'left'));
-        const italic = Boolean(el.font_italic);
-        ctx.font = `${italic ? 'italic ' : ''}${Math.round(weight)} ${Math.round(fontSize)}px ${fontFamily}`;
-        const lines = content.split('\n');
-        const lineHeight = num(p.line_height, num(el.line_height, 1.25)) * fontSize;
         // 渐变文字（后端 MGRenderer 用 background-clip:text 输出）
-        const gradientBg = withParams(str(el.background, ''), params);
-        if (Boolean(el.text_gradient) && gradientBg.startsWith('linear-gradient')) {
-          const colors = [...gradientBg.matchAll(/#[0-9a-fA-F]{6,8}|rgba?\([^)]*\)/g)].map((m) => m[0]);
-          if (colors.length >= 2) {
-            const g = ctx.createLinearGradient(ex, ey, ex + Math.max(1, w), ey);
-            colors.forEach((c, i) => g.addColorStop(i / (colors.length - 1), c));
-            ctx.fillStyle = g;
-          } else {
-            ctx.fillStyle = color;
-          }
+        const gradientBg = withParams(str(p.background, str(el.background, '')), effParams);
+        if (Boolean(el.text_gradient) && gradientBg.trim().toLowerCase().startsWith('linear-gradient')) {
+          ctx.fillStyle = resolveFillStyle(ctx, gradientBg, ex, ey, elemW, elemH) || color;
         } else {
           ctx.fillStyle = color;
         }
         // 投影/霓虹/glitch：后端把多层 text-shadow 存在 text_shadow；canvas 只取第一层做主投影。
-        const shadowRaw = str(el.text_shadow, '');
-        if (shadowRaw) {
-          const m = shadowRaw.match(/(-?\d+(?:\.\d+)?)px\s+(-?\d+(?:\.\d+)?)px\s+(\d+(?:\.\d+)?)px\s+(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\))/);
-          if (m) {
-            ctx.shadowColor = m[4];
-            ctx.shadowOffsetX = Number(m[1]);
-            ctx.shadowOffsetY = Number(m[2]);
-            ctx.shadowBlur = Number(m[3]);
-          }
-        }
-        // 文本宽度后端由浏览器布局决定；这里用 canvas 测量来还原 center 锚点。
-        const measured = Math.max(...lines.map((ln) => ctx.measureText(ln).width), 1);
-        // 文本元素通常没有显式 width/height：不能沿用 w/h 的 designW/designH 默认值，
-        // 否则 center 锚点会按整幅画布居中，文字被顶到画面左上/顶部。
-        const hasWidth = p.width != null || el.width != null;
-        const hasHeight = p.height != null || el.height != null;
-        const textW = hasWidth ? Math.max(w, measured) : measured;
-        const textH = hasHeight ? Math.max(h, lineHeight * lines.length) : lineHeight * lines.length;
-        const textAnchor = resolveAnchor(el.x, el.y, num(el.x_offset, 0), num(el.y_offset, 0),
-          textW, textH, designW, designH);
-        ex = textAnchor.x + tx;
-        ey = textAnchor.y + ty;
-        const maxWidth = w > 0 ? w : undefined;
+        const shadowRaw = withParams(str(p.text_shadow, str(el.text_shadow, '')), effParams);
+        const textShadow = parseCssShadow(shadowRaw);
+        applyShadow(ctx, textShadow);
         ctx.textBaseline = 'top';
-        // 文本的缩放/旋转必须绕它自己的测量框中心；上面的全局变换用的是
-        // 尚未测量的 ex/ey（0,0），会让文字绕画布原点飞出去。
-        const textCx = ex + textW / 2;
-        const textCy = ey + textH / 2;
-        if (scale !== 1 || rot !== 0) {
-          ctx.save();
-          ctx.translate(textCx, textCy);
-          ctx.rotate((rot * Math.PI) / 180);
-          ctx.scale(scale, scale);
-          ctx.translate(-textCx, -textCy);
+        const strokeRaw = withParams(str(el.text_stroke, ''), effParams);
+        const strokeMatch = strokeRaw.match(/(\d+(?:\.\d+)?)(?:px)?\s+(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|[a-zA-Z]+)/);
+        const hasNativeLS = 'letterSpacing' in (ctx as object);
+        const lsCtx = ctx as CanvasRenderingContext2D & { letterSpacing: string };
+        const prevLS = hasNativeLS ? lsCtx.letterSpacing : '';
+        if (hasNativeLS && textLetterSpacing !== 0) {
+          lsCtx.letterSpacing = `${textLetterSpacing}px`;
         }
-        const strokeRaw = str(el.text_stroke, '');
-        const strokeMatch = strokeRaw.match(/(\d+(?:\.\d+)?)px\s+(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\))/);
-        lines.forEach((line, i) => {
+        textLines.forEach((line, i) => {
           let textX = ex;
-          if (align === 'center') textX = ex + textW / 2;
-          else if (align === 'right') textX = ex + textW;
-          ctx.textAlign = align === 'center' ? 'center' : (align === 'right' ? 'right' : 'left');
-          if (strokeMatch) {
-            ctx.lineWidth = Number(strokeMatch[1]) * 2;
-            ctx.strokeStyle = strokeMatch[2];
-            ctx.lineJoin = 'round';
-            ctx.strokeText(line, textX, ey + i * lineHeight, maxWidth);
+          if (align === 'center') textX = ex + elemW / 2;
+          else if (align === 'right') textX = ex + elemW;
+          const lineY = ey + i * textLineHeight;
+          if (textLetterSpacing !== 0 && !hasNativeLS) {
+            const lw = measureTextWidth(ctx, line, textLetterSpacing);
+            let charX = align === 'center' ? textX - lw / 2 : align === 'right' ? textX - lw : textX;
+            ctx.textAlign = 'left';
+            for (const ch of Array.from(line)) {
+              if (strokeMatch) {
+                ctx.lineWidth = Number(strokeMatch[1]) * 2;
+                ctx.strokeStyle = strokeMatch[2];
+                ctx.lineJoin = 'round';
+                ctx.strokeText(ch, charX, lineY);
+              }
+              ctx.fillText(ch, charX, lineY);
+              charX += ctx.measureText(ch).width + textLetterSpacing;
+            }
+          } else {
+            ctx.textAlign = align === 'center' ? 'center' : (align === 'right' ? 'right' : 'left');
+            if (strokeMatch) {
+              ctx.lineWidth = Number(strokeMatch[1]) * 2;
+              ctx.strokeStyle = strokeMatch[2];
+              ctx.lineJoin = 'round';
+              ctx.strokeText(line, textX, lineY);
+            }
+            ctx.fillText(line, textX, lineY);
           }
-          ctx.fillText(line, textX, ey + i * lineHeight, maxWidth);
         });
-        if (shadowRaw) {
-          ctx.shadowColor = 'transparent';
-          ctx.shadowBlur = 0;
-          ctx.shadowOffsetX = 0;
-          ctx.shadowOffsetY = 0;
+        if (hasNativeLS && textLetterSpacing !== 0) {
+          lsCtx.letterSpacing = prevLS || '0px';
         }
-        if (scale !== 1 || rot !== 0) ctx.restore();
+        if (textShadow) clearShadow(ctx);
         break;
       }
       case 'shape': {
         const shape = str(el.shape, 'rect');
-        if (background) {
-          ctx.fillStyle = background;
-          if (shape === 'ellipse') {
-            ctx.beginPath();
-            ctx.ellipse(ex + w / 2, ey + h / 2, Math.abs(w) / 2, Math.abs(h) / 2, 0, 0, Math.PI * 2);
-            ctx.fill();
-          } else if (radius > 0) {
-            ctx.beginPath();
-            if (typeof ctx.roundRect === 'function') {
-              ctx.roundRect(ex, ey, w, h, radius);
-            } else {
-              ctx.rect(ex, ey, w, h);
-            }
-            ctx.fill();
+        const propsObj = (el.props && typeof el.props === 'object' && !Array.isArray(el.props))
+          ? (el.props as Record<string, unknown>)
+          : {};
+        const hasExplicitColor = p.color != null || el.color != null || propsObj.color != null;
+        const explicitColor = withParams(str(p.color, str(el.color, str(propsObj.color, ''))), effParams);
+        const bw = num(p.border_width, num(el.border_width, num(el.stroke_width, 0)));
+        const fillRaw = background || (hasExplicitColor ? explicitColor : (bw > 0 ? '' : color));
+        if (fillRaw && fillRaw !== 'transparent' && fillRaw !== 'none') {
+          applyShadow(ctx, boxShadow);
+          ctx.fillStyle = resolveFillStyle(ctx, fillRaw, ex, ey, elemW, elemH);
+          if (shape !== 'ellipse' && radius <= 0) {
+            ctx.fillRect(ex, ey, elemW, elemH);
           } else {
-            ctx.fillRect(ex, ey, w, h);
+            traceShapePath(ctx, shape, ex, ey, elemW, elemH, radius);
+            ctx.fill();
           }
+          clearShadow(ctx);
         }
-        const bw = num(p.border_width, num(el.border_width, 0));
         if (bw > 0) {
-          ctx.strokeStyle = withParams(str(p.border_color, str(el.border_color, color)), params);
+          if (!fillRaw || fillRaw === 'transparent' || fillRaw === 'none') {
+            applyShadow(ctx, boxShadow);
+          }
+          ctx.strokeStyle = withParams(str(p.border_color, str(el.border_color, str(el.stroke_color, color))), effParams);
           ctx.lineWidth = bw;
-          ctx.strokeRect(ex, ey, w, h);
+          if (shape !== 'ellipse' && radius <= 0) {
+            ctx.strokeRect(ex, ey, elemW, elemH);
+          } else {
+            traceShapePath(ctx, shape, ex, ey, elemW, elemH, radius);
+            ctx.stroke();
+          }
+          clearShadow(ctx);
         }
         break;
       }
       case 'line': {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, 4)));
-        ctx.beginPath();
-        ctx.moveTo(ex, ey);
-        ctx.lineTo(ex + w, ey + h);
-        ctx.stroke();
+        const hasEndpoints = typeof el.x1 === 'number' && typeof el.y1 === 'number'
+          && typeof el.x2 === 'number' && typeof el.y2 === 'number';
+        if (hasEndpoints) {
+          applyShadow(ctx, boxShadow);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, 4)));
+          ctx.beginPath();
+          ctx.moveTo(el.x1 as number, el.y1 as number);
+          ctx.lineTo(el.x2 as number, el.y2 as number);
+          ctx.stroke();
+          clearShadow(ctx);
+        } else {
+          const lineFill = background || color;
+          if (lineFill && lineFill !== 'transparent' && lineFill !== 'none') {
+            applyShadow(ctx, boxShadow);
+            ctx.fillStyle = resolveFillStyle(ctx, lineFill, ex, ey, elemW, elemH);
+            if (radius > 0) {
+              traceShapePath(ctx, 'rect', ex, ey, elemW, elemH, radius);
+              ctx.fill();
+            } else {
+              ctx.fillRect(ex, ey, elemW, elemH);
+            }
+            clearShadow(ctx);
+          }
+          const lineBw = num(p.border_width, num(el.border_width, 0));
+          const lineBc = withParams(str(p.border_color, str(el.border_color, '')), effParams);
+          if (lineBw > 0 && lineBc) {
+            ctx.strokeStyle = lineBc;
+            ctx.lineWidth = lineBw;
+            traceShapePath(ctx, 'rect', ex, ey, elemW, elemH, radius);
+            ctx.stroke();
+          }
+        }
         break;
       }
       case 'circle':
       case 'ring': {
-        const cx = ex + w / 2;
-        const cy = ey + h / 2;
+        const cx = ex + elemW / 2;
+        const cy = ey + elemH / 2;
+        applyShadow(ctx, boxShadow);
         ctx.beginPath();
-        ctx.arc(cx, cy, Math.min(Math.abs(w), Math.abs(h)) / 2, 0, Math.PI * 2);
+        ctx.arc(cx, cy, Math.min(Math.abs(elemW), Math.abs(elemH)) / 2, 0, Math.PI * 2);
         if (type === 'ring') {
-          ctx.strokeStyle = color;
-          ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, 8)));
+          ctx.strokeStyle = withParams(
+            str(p.stroke_color, str(el.stroke_color, str(p.border_color, str(el.border_color, color)))),
+            effParams,
+          );
+          ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, num(el.stroke_width, 8))));
           ctx.stroke();
         } else {
-          ctx.fillStyle = background || color;
-          ctx.fill();
+          const circleFill = background || color;
+          if (circleFill && circleFill !== 'transparent' && circleFill !== 'none') {
+            ctx.fillStyle = resolveFillStyle(ctx, circleFill, ex, ey, elemW, elemH);
+            ctx.fill();
+          }
+          const circleBw = num(p.border_width, num(el.border_width, num(el.stroke_width, 0)));
+          const circleBc = withParams(str(p.border_color, str(el.border_color, str(el.stroke_color, ''))), effParams);
+          if (circleBw > 0 && circleBc) {
+            ctx.strokeStyle = circleBc;
+            ctx.lineWidth = circleBw;
+            ctx.stroke();
+          }
         }
+        clearShadow(ctx);
         break;
       }
       case 'arc': {
-        const cx = ex + w / 2;
-        const cy = ey + h / 2;
+        const cx = ex + elemW / 2;
+        const cy = ey + elemH / 2;
         const start = (num(el.start_deg, -90) * Math.PI) / 180;
         const sweep = (num(el.sweep_deg, 270) * Math.PI) / 180;
+        applyShadow(ctx, boxShadow);
         ctx.beginPath();
-        ctx.arc(cx, cy, Math.min(Math.abs(w), Math.abs(h)) / 2, start, start + sweep);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, 10)));
+        ctx.arc(cx, cy, Math.min(Math.abs(elemW), Math.abs(elemH)) / 2, start, start + sweep);
+        ctx.strokeStyle = withParams(
+          str(p.border_color, str(el.border_color, str(el.stroke_color, color))),
+          effParams,
+        );
+        ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, num(el.stroke_width, 10))));
         ctx.stroke();
+        clearShadow(ctx);
         break;
       }
       case 'bg': {
-        ctx.fillStyle = background || color;
-        ctx.fillRect(ex, ey, w || designW, h || designH);
+        const bgFill = background || color;
+        if (bgFill && bgFill !== 'transparent' && bgFill !== 'none') {
+          ctx.fillStyle = resolveFillStyle(ctx, bgFill, ex, ey, elemW || designW, elemH || designH);
+          ctx.fillRect(ex, ey, elemW || designW, elemH || designH);
+        }
         break;
       }
       case 'image': {
-        const src = withParams(str(el.src, ''), params);
+        const src = withParams(str(el.src, ''), effParams);
         if (!src || !isAllowedImageSrc(src)) {
           if (src && !fidelity.blockedResources.includes(src)) fidelity.blockedResources.push(src);
           break;
         }
         const img = imageCache.get(src);
         if (img && img.complete && img.naturalWidth > 0) {
-          const nw = img.naturalWidth || w; const nh = img.naturalHeight || h;
-          const fit = Math.min(Math.abs(w) / nw, Math.abs(h) / nh);
+          const nw = img.naturalWidth || elemW; const nh = img.naturalHeight || elemH;
+          const fit = Math.min(Math.abs(elemW) / nw, Math.abs(elemH) / nh);
           const dw = nw * fit; const dh = nh * fit;
           const op = str(el.object_position, 'center');
-          const ox = op.includes('left') ? 0 : op.includes('right') ? w - dw : (w - dw) / 2;
-          const oy = op.includes('top') ? 0 : op.includes('bottom') ? h - dh : (h - dh) / 2;
+          const ox = op.includes('left') ? 0 : op.includes('right') ? elemW - dw : (elemW - dw) / 2;
+          const oy = op.includes('top') ? 0 : op.includes('bottom') ? elemH - dh : (elemH - dh) / 2;
+          applyShadow(ctx, boxShadow);
           ctx.drawImage(img, ex + ox, ey + oy, dw, dh);
+          clearShadow(ctx);
         } else {
-          // 首帧还没解码完：登记异步加载，下一帧（媒体版本变化）会重绘
-          requestSpecImage(src);
+          // 首帧还没解码完：登记异步加载，加载完成回调重绘
+          requestSpecImage(src, onAssetLoad);
         }
         break;
       }
@@ -622,8 +1126,28 @@ export function drawMgFrame(
  */
 const imageCache = new Map<string, HTMLImageElement>();
 const imagePending = new Set<string>();
+const imageFailed = new Set<string>();
+const mgImageListeners = new Set<() => void>();
+const pendingSrcCallbacks = new Map<string, Set<() => void>>();
 
-function requestSpecImage(src: string): void {
+/** 订阅 MG spec 图片加载完成事件，用于暂停态按需重绘。 */
+export function onMgImageLoad(cb: () => void): () => void {
+  mgImageListeners.add(cb);
+  return () => {
+    mgImageListeners.delete(cb);
+  };
+}
+
+function requestSpecImage(src: string, onAssetLoad?: () => void): void {
+  if (imageFailed.has(src)) return;
+  if (onAssetLoad) {
+    let set = pendingSrcCallbacks.get(src);
+    if (!set) {
+      set = new Set();
+      pendingSrcCallbacks.set(src, set);
+    }
+    set.add(onAssetLoad);
+  }
   if (imagePending.has(src) || imageCache.has(src)) return;
   imagePending.add(src);
   const img = new Image();
@@ -631,9 +1155,15 @@ function requestSpecImage(src: string): void {
   img.onload = () => {
     imageCache.set(src, img);
     imagePending.delete(src);
+    const cbs = pendingSrcCallbacks.get(src);
+    pendingSrcCallbacks.delete(src);
+    cbs?.forEach((cb) => cb());
+    mgImageListeners.forEach((cb) => cb());
   };
   img.onerror = () => {
     imagePending.delete(src);
+    imageFailed.add(src);
+    pendingSrcCallbacks.delete(src);
   };
   img.src = src;
 }
@@ -642,4 +1172,6 @@ function requestSpecImage(src: string): void {
 export function clearMgImageCache(): void {
   imageCache.clear();
   imagePending.clear();
+  imageFailed.clear();
+  pendingSrcCallbacks.clear();
 }
