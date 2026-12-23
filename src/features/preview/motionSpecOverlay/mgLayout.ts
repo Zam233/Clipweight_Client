@@ -11,7 +11,10 @@ export function cssTiming(value: unknown): string {
   const v = value.trim();
   if (v.startsWith('cubic-bezier(')) return v;
   if (['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'].includes(v)) return v;
-  return v === 'back-out' ? 'cubic-bezier(.34,1.56,.64,1)' : 'linear';
+  if (v === 'back-out') return 'cubic-bezier(.34,1.56,.64,1)';
+  if (v === 'elastic-out') return 'cubic-bezier(0.68, -0.55, 0.265, 1.55)';
+  if (v === 'bounce') return 'cubic-bezier(0.25, 0.46, 0.45, 0.94)';
+  return 'linear';
 }
 
 export function assertSafeCssValue(value: string): boolean {
@@ -32,28 +35,62 @@ export function safeImageSrc(src: unknown): string | null {
 }
 
 function num(v: unknown, fallback = 0): number {
-  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return fallback;
+}
+
+function isNumericCoord(v: unknown): boolean {
+  if (typeof v === 'number' && Number.isFinite(v)) return true;
+  if (typeof v === 'string' && v.trim() !== '') return Number.isFinite(Number(v));
+  return false;
 }
 
 /** 锚点只覆盖常用 x/y；未知值按 center 处理并记 approx（由调用方）。 */
-export function anchorCss(el: MgElement, designW: number, designH: number): {
+export function anchorCss(el: MgElement, _designW: number, _designH: number): {
   style: Record<string, string>; reasons: string[];
 } {
+  if (el.type === 'bg' && el.x == null && el.y == null) {
+    return { style: { inset: '0', zIndex: '0' }, reasons: [] };
+  }
   const style: Record<string, string> = {};
   const reasons: string[] = [];
-  const x = el.x; const y = el.y;
-  if (typeof x === 'number') style.left = `${x}px`;
-  else if (x === 'left') style.left = '20px';
-  else if (x === 'right') style.right = '20px';
-  else { style.left = '50%'; reasons.push('x:center'); }
-  if (typeof y === 'number') style.top = `${y}px`;
-  else if (y === 'top') style.top = '20px';
-  else if (y === 'bottom') style.bottom = '60px';
-  else { style.top = '50%'; reasons.push('y:center'); }
-  if (style.left === '50%' || style.right) style.transform = 'translateX(-50%)';
-  if (style.top === '50%' || style.bottom) {
-    style.transform = `${style.transform ?? ''} translateY(-50%)`.trim();
+  const x = el.x;
+  const y = el.y;
+  const xOff = num(el.x_offset, 0);
+  const yOff = num(el.y_offset, 0);
+  let xformX = '';
+  let xformY = '';
+
+  if (isNumericCoord(x)) {
+    style.left = `${Number(x) + xOff}px`;
+  } else if (x === 'left') {
+    style.left = `${20 + xOff}px`;
+  } else if (x === 'right') {
+    style.right = `${20 + xOff}px`;
+  } else {
+    style.left = xOff !== 0 ? `calc(50% + ${xOff}px)` : '50%';
+    xformX = 'translateX(-50%)';
+    if (x !== 'center') reasons.push('x:center');
   }
+
+  if (isNumericCoord(y)) {
+    style.top = `${Number(y) + yOff}px`;
+  } else if (y === 'top') {
+    style.top = `${20 + yOff}px`;
+  } else if (y === 'bottom') {
+    style.bottom = `${60 + yOff}px`;
+  } else {
+    style.top = yOff !== 0 ? `calc(50% + ${yOff}px)` : '50%';
+    xformY = 'translateY(-50%)';
+    if (y !== 'center') reasons.push('y:center');
+  }
+
+  const tf = [xformX, xformY].filter(Boolean).join(' ');
+  if (tf) style.transform = tf;
   return { style, reasons };
 }
 
