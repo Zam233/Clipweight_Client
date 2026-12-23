@@ -2003,6 +2003,8 @@
     "k_1dcdbd94": "Unsupported element: {{v0}}",
     "k_6b3b72d4": "External image blocked",
     "k_f7ddc7b7": "Unknown easing: {{v0}}",
+    "unsupportedProps": "Unsupported props: {{v0}}",
+    "approxProps": "Approximate props: {{v0}}",
     "k_28b6d7ea": "Continuous playback Canvas 2D does not support 3D",
     "k_dce5611a": "CSS3D matches export CSS semantics, without pixel-exact verification",
     "k_6e7e5f84": "Approx ({{v0}})",
