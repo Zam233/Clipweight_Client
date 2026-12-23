@@ -471,15 +471,19 @@ function paintClipContent(
         const _mgLocal = Math.max(0, sourceTimeSec + clip.source_offset_sec);
         ctx.save();
         ctx.globalAlpha = clamp(env.opacity, 0, 1);
-        const _cw = ctx.canvas.clientWidth || ctx.canvas.width;
-        const _ch = ctx.canvas.clientHeight || ctx.canvas.height;
-        const _dx = ctx.canvas.width / _cw;
-        const _dy = ctx.canvas.height / _ch;
-        ctx.setTransform(_dx, 0, 0, _dy, 0, 0);
+        if (tf.x !== 0 || tf.y !== 0) {
+          ctx.translate(tf.x * fw, tf.y * fh);
+        }
+        if (tf.rotation !== 0 || tf.scale !== 1) {
+          ctx.translate(fx + fw / 2, fy + fh / 2);
+          if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
+          if (tf.scale !== 1) ctx.scale(tf.scale, tf.scale);
+          ctx.translate(-(fx + fw / 2), -(fy + fh / 2));
+        }
         drawMgFrame(ctx, _textMg, _mgLocal, { x: fx, y: fy, w: fw, h: fh }, _mgFid,
           mgParamsOf(clip.metadata));
         ctx.restore();
-        reportMgFidelity(clip.asset_id, _mgFid);
+        reportMgFidelity(clip.id || clip.asset_id || 'unknown', _mgFid);
         return false;
       }
       const fontSize = captionFontSize(clip.font_size ?? 48, fw, fh, tf.scale);
@@ -626,14 +630,18 @@ function paintClipContent(
         const specLocal = Math.max(0, sourceTimeSec + clip.source_offset_sec);
         ctx.save();
         ctx.globalAlpha = clamp(env.opacity, 0, 1);
-        if (tf.rotation !== 0) {
+        if (tf.x !== 0 || tf.y !== 0) {
+          ctx.translate(tf.x * fw, tf.y * fh);
+        }
+        if (tf.rotation !== 0 || tf.scale !== 1) {
           ctx.translate(fx + fw / 2, fy + fh / 2);
-          ctx.rotate((tf.rotation * Math.PI) / 180);
+          if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
+          if (tf.scale !== 1) ctx.scale(tf.scale, tf.scale);
           ctx.translate(-(fx + fw / 2), -(fy + fh / 2));
         }
         drawMgFrame(ctx, spec, specLocal, { x: fx, y: fy, w: fw, h: fh }, mgFidelity, mgParamsOf(clip.metadata));
         ctx.restore();
-        reportMgFidelity(clip.asset_id, mgFidelity);
+        reportMgFidelity(clip.id || clip.asset_id || 'unknown', mgFidelity);
         return false;
       }
       const cx = fx + fw / 2 + tf.x * fw;
@@ -669,7 +677,7 @@ function paintClipContent(
       }
       ctx.fill();
       ctx.restore();
-      reportMgFidelity(clip.asset_id, { ...emptyFidelity(), missingSpec: true });
+      reportMgFidelity(clip.id || clip.asset_id || 'unknown', { ...emptyFidelity(), missingSpec: true });
       return false;
     }
     case 'shape': {
