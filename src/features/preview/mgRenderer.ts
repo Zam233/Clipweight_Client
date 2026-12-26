@@ -24,7 +24,9 @@ import {
 } from '@/features/timeline/engine/easing';
 
 /** 后端 `mg/validator.py:VALID_ELEMENT_TYPES` 的镜像（少一个就记 unsupported）。 */
+const V2_TYPES = ['svg_path', 'counter', 'clip_wipe', 'backdrop_card', 'group'] as const;
 export const MG_ELEMENT_TYPES = [
+  ...V2_TYPES,
   'text', 'shape', 'line', 'circle', 'ring', 'arc', 'bg', 'image',
 ] as const;
 export type MgElementType = (typeof MG_ELEMENT_TYPES)[number];
@@ -42,6 +44,7 @@ export const APPROX_PROPS = [
 ] as const;
 
 const ANIMATABLE_STATIC_KEYS = [
+  'progress', 'stroke_dashoffset', 'zoom', 'pan_x', 'pan_y',
   'opacity', 'scale', 'scale_x', 'scale_y', 'rotate', 'rotate_z',
   'translate_x', 'translate_y', 'width', 'height',
   'font_size', 'font_weight', 'letter_spacing', 'line_height',
@@ -89,6 +92,11 @@ export interface MgSpec {
   style?: { background?: string; font_family?: string };
   elements?: MgElement[];
   [key: string]: unknown;
+}
+
+/** DOM overlay cannot represent nested Canvas primitives or a scene camera. */
+export function requiresMgCanvas(spec: MgSpec): boolean {
+  return !!spec.camera || !!spec.elements?.some(el => (V2_TYPES as readonly string[]).includes(el?.type));
 }
 
 export interface MgFidelity {
@@ -171,9 +179,8 @@ export function mgSpecOf(metadata: Record<string, unknown> | undefined): MgSpec 
 function isAllowedImageSrc(src: string): boolean {
   const s = src.trim();
   if (!s) return false;
-  if (s.startsWith('blob:') || s.startsWith('data:image/')) return true;
-  if (s.startsWith('http://') || s.startsWith('https://')) return false;
-  return true; // 相对路径 → 同源
+  if (/^blob:|^data:image\/(png|jpeg|webp|gif);base64,/i.test(s)) return true;
+  return !/^[a-z][\w+.-]*:|^\/\/|[\\\x00-\x1f]/i.test(s);
 }
 
 /** 颜色插值：只处理 #rgb/#rrggbb 与 rgb()/rgba() 及常见命名色；其它按段首吸附。 */
@@ -324,6 +331,9 @@ export function resolveElementProps(
     }
     if (typeof av === 'number' && typeof bv === 'number') {
       out[key] = av + (bv - av) * eased;
+    } else if (key === 'clip_inset' && Array.isArray(av) && Array.isArray(bv)
+      && av.length === 4 && bv.length === 4) {
+      out[key] = av.map((v, i) => num(v, 0) + (num(bv[i], 0) - num(v, 0)) * eased);
     } else if (NUMBER_PROPS.has(key)) {
       if (key === 'font_weight' && (typeof av === 'string' && !Number.isFinite(Number(av)))) {
         out[key] = av;
@@ -358,10 +368,49 @@ function recordElementFidelity(
     if (key in el && !fidelity.approxProps.includes(key)) fidelity.approxProps.push(key);
   }
   for (const key of ['blur', 'clip_inset', 'mask'] as const) {
+    if (key === 'clip_inset' && el.type === 'clip_wipe' && Array.isArray(p.clip_inset)
+      && p.clip_inset.length === 4) continue;
     if (key in p || key in el) {
       if (!fidelity.approxProps.includes(key)) fidelity.approxProps.push(key);
     }
   }
+}
+
+const MAX_GROUP_DEPTH = 32;
+
+function childrenOf(el: MgElement, depth: number, fidelity: MgFidelity): MgElement[] {
+  if (!Array.isArray(el.children)) return [];
+  if (depth < MAX_GROUP_DEPTH) return el.children;
+  if (!fidelity.unsupportedProps.includes('group.depth')) fidelity.unsupportedProps.push('group.depth');
+  return [];
+}
+
+function cameraAt(spec: MgSpec, local: number, fidelity: MgFidelity) {
+  if (!spec.camera || typeof spec.camera !== 'object') return null;
+  const camera = spec.camera as Record<string, unknown>;
+  const duration = num(spec.duration_sec, 0);
+  const easing = str(camera.easing, 'linear');
+  const keyframes: MgKeyframe[] = Array.isArray(camera.keyframes) && camera.keyframes.length
+    ? camera.keyframes.map(k => ({ easing, ...k }))
+    : [
+      { time: 0, zoom: num(camera.zoom_from, 1), pan_x: 0, pan_y: 0, easing },
+      { time: duration, zoom: num(camera.zoom_to, 1), pan_x: num(camera.pan_x, 0), pan_y: num(camera.pan_y, 0) },
+    ];
+  return resolveElementProps({ type: 'camera', zoom: 1, pan_x: 0, pan_y: 0, keyframes }, local, fidelity);
+}
+
+function progressAt(el: MgElement, p: Record<string, unknown>, local: number, duration: number): number {
+  const frames = sortedKeyframes(el);
+  const start = frames[0]?.time ?? 0;
+  const span = (frames.at(-1)?.time ?? duration) - start;
+  return Math.max(0, Math.min(1, num(p.progress, span > 0 ? (local - start) / span : 1)));
+}
+
+function counterText(el: MgElement, progress: number): string {
+  const from = num(el.from_val, 0);
+  const value = from + (num(el.to_val, 0) - from) * progress;
+  const decimals = Math.max(0, Math.min(100, Math.trunc(num(el.decimals, 0))));
+  return str(el.prefix) + value.toFixed(decimals) + str(el.suffix);
 }
 
 export function analyzeMgFidelity(
@@ -377,22 +426,28 @@ export function analyzeMgFidelity(
   }
   const duration = num(spec.duration_sec, 0);
   const effParams = effectiveMgParams(spec, params);
-  for (const el of elements) {
-    const type = str(el.type) as MgElementType;
-    if (!MG_ELEMENT_TYPES.includes(type)) {
-      if (!fidelity.unsupportedTypes.includes(type)) fidelity.unsupportedTypes.push(type);
-      continue;
-    }
-    const local = duration > 0 ? Math.max(0, Math.min(localSec, duration)) : Math.max(0, localSec);
-    const p = resolveElementProps(el, local, fidelity);
-    recordElementFidelity(el, p, fidelity);
-    if (type === 'image') {
-      const src = withParams(str(el.src, ''), effParams);
-      if (src && !isAllowedImageSrc(src) && !fidelity.blockedResources.includes(src)) {
-        fidelity.blockedResources.push(src);
+  cameraAt(spec, localSec, fidelity);
+  function visit(elements: MgElement[], depth: number) {
+    for (const el of elements) {
+      if (!el) continue;
+      if (el.type === 'group') visit(childrenOf(el, depth, fidelity), depth + 1);
+      const type = str(el.type) as MgElementType;
+      if (!MG_ELEMENT_TYPES.includes(type)) {
+        if (!fidelity.unsupportedTypes.includes(type)) fidelity.unsupportedTypes.push(type);
+        continue;
+      }
+      const local = duration > 0 ? Math.max(0, Math.min(localSec, duration)) : Math.max(0, localSec);
+      const p = resolveElementProps(el, local, fidelity);
+      recordElementFidelity(el, p, fidelity);
+      if (type === 'image') {
+        const src = withParams(str(el.src, ''), effParams);
+        if (src && !isAllowedImageSrc(src) && !fidelity.blockedResources.includes(src)) {
+          fidelity.blockedResources.push(src);
+        }
       }
     }
   }
+  visit(elements, 0);
   return fidelity;
 }
 
@@ -780,345 +835,399 @@ export function drawMgFrame(
     ctx.fillRect(0, 0, designW, designH);
   }
 
-  for (const el of elements) {
-    const type = str(el.type) as MgElementType;
-    if (!MG_ELEMENT_TYPES.includes(type)) {
-      if (!fidelity.unsupportedTypes.includes(type)) fidelity.unsupportedTypes.push(type);
-      continue;
-    }
-    const local = duration > 0 ? Math.max(0, Math.min(localSec, duration)) : Math.max(0, localSec);
-    const p = resolveElementProps(el, local, fidelity);
-    recordElementFidelity(el, p, fidelity);
+  const camera = cameraAt(spec, localSec, fidelity);
+  if (camera) {
+    const zoom = num(camera.zoom, 1);
+    ctx.translate(designW / 2 + num(camera.pan_x, 0), designH / 2 + num(camera.pan_y, 0));
+    ctx.scale(zoom, zoom);
+    ctx.translate(-designW / 2, -designH / 2);
+  }
 
-    const opacity = Math.max(0, Math.min(1, num(p.opacity, num(el.opacity, 1))));
-    if (opacity <= 0.001) continue;
+  // Groups share the scene clock, camera and viewport. Only the anchor space changes.
+  function drawElements(elements: MgElement[], designW: number, designH: number, depth: number) {
+    for (const el of elements) {
+      if (!el) continue;
+      const type = str(el.type) as MgElementType;
+      if (!MG_ELEMENT_TYPES.includes(type)) {
+        if (!fidelity.unsupportedTypes.includes(type)) fidelity.unsupportedTypes.push(type);
+        continue;
+      }
+      const local = duration > 0 ? Math.max(0, Math.min(localSec, duration)) : Math.max(0, localSec);
+      const p = resolveElementProps(el, local, fidelity);
+      recordElementFidelity(el, p, fidelity);
 
-    const baseScale = num(p.scale, num(el.scale, 1));
-    const sxEl = baseScale * num(p.scale_x, num(el.scale_x, 1));
-    const syEl = baseScale * num(p.scale_y, num(el.scale_y, 1));
-    if (Math.abs(sxEl) < 1e-4 || Math.abs(syEl) < 1e-4) continue;
-    const rot = num(p.rotate, num(el.rotate, num(p.rotate_z, num(el.rotate_z, 0))));
-    const tx = num(p.translate_x, 0);
-    const ty = num(p.translate_y, 0);
+      const opacity = Math.max(0, Math.min(1, num(p.opacity, num(el.opacity, 1))));
+      if (opacity <= 0.001) continue;
 
-    const hasWidth = p.width != null || el.width != null;
-    const hasHeight = p.height != null || el.height != null;
-    let w: number;
-    let h: number;
-    if (type === 'line') {
-      w = num(p.width, num(el.width, 100));
-      h = num(p.height, num(el.height, num(p.border_width, num(el.border_width, 4))));
-    } else if (type === 'bg') {
-      w = num(p.width, num(el.width, designW));
-      h = num(p.height, num(el.height, designH));
-    } else if (type === 'text') {
-      w = num(p.width, num(el.width, designW));
-      h = num(p.height, num(el.height, designH));
-    } else {
-      w = num(p.width, num(el.width, 100));
-      h = num(p.height, num(el.height, 100));
-    }
+      const baseScale = num(p.scale, num(el.scale, 1));
+      const sxEl = baseScale * num(p.scale_x, num(el.scale_x, 1));
+      const syEl = baseScale * num(p.scale_y, num(el.scale_y, 1));
+      if (Math.abs(sxEl) < 1e-4 || Math.abs(syEl) < 1e-4) continue;
+      const rot = num(p.rotate, num(el.rotate, num(p.rotate_z, num(el.rotate_z, 0))));
+      const tx = num(p.translate_x, 0);
+      const ty = num(p.translate_y, 0);
 
-    // 统一先算 text 测量框与锚点，确保 clip_inset / mask / transform / text_gradient 全用真实 (ex, ey, elemW, elemH)
-    let textContent = '';
-    let textFontSize = 48;
-    let textFontStr = '';
-    let textLetterSpacing = 0;
-    let textLines: string[] = [];
-    let textLineHeight = 60;
-    let elemW = w;
-    let elemH = h;
-    if (type === 'text') {
-      textContent = withParams(str(el.content, ''), effParams);
-      if (!textContent) continue;
-      textFontSize = num(p.font_size, num(el.font_size, hasHeight ? Math.max(24, h * 0.5) : 48));
-      const weight = parseFontWeight(p.font_weight ?? el.font_weight, 600);
-      const elFontFamily = str(el.font_family, fontFamily);
-      const italic = Boolean(el.font_italic);
-      textFontStr = `${italic ? 'italic ' : ''}${weight} ${Math.round(textFontSize)}px ${elFontFamily}`;
-      ctx.font = textFontStr;
-      textLetterSpacing = num(p.letter_spacing, num(el.letter_spacing, 0));
-      textLines = wrapTextLines(ctx, textContent, hasWidth && w > 0 ? w : Infinity, textLetterSpacing);
-      textLineHeight = num(p.line_height, num(el.line_height, 1.25)) * textFontSize;
-      const measured = Math.max(...textLines.map((ln) => measureTextWidth(ctx, ln, textLetterSpacing)), 1);
-      elemW = hasWidth ? Math.max(w, measured) : measured;
-      elemH = hasHeight ? Math.max(h, textLineHeight * textLines.length) : textLineHeight * textLines.length;
-    }
+      const hasWidth = p.width != null || el.width != null;
+      const hasHeight = p.height != null || el.height != null;
+      let w: number;
+      let h: number;
+      if (type === 'line') {
+        w = num(p.width, num(el.width, 100));
+        h = num(p.height, num(el.height, num(p.border_width, num(el.border_width, 4))));
+      } else if (type === 'bg') {
+        w = num(p.width, num(el.width, designW));
+        h = num(p.height, num(el.height, designH));
+      } else if (type === 'text' || type === 'counter') {
+        w = num(p.width, num(el.width, designW));
+        h = num(p.height, num(el.height, designH));
+      } else {
+        w = num(p.width, num(el.width, 100));
+        h = num(p.height, num(el.height, 100));
+      }
 
-    const anchorPos = type === 'bg' && el.x == null && el.y == null
-      ? { x: 0, y: 0 }
-      : resolveAnchor(el.x, el.y, num(el.x_offset, 0), num(el.y_offset, 0), elemW, elemH, designW, designH);
-    const ex = anchorPos.x + tx;
-    const ey = anchorPos.y + ty;
-
-    ctx.save();
-    ctx.globalAlpha *= opacity;
-    const _blend = str(el.mix_blend_mode, '');
-    if (_blend) {
-      const m: Record<string, GlobalCompositeOperation> = {
-        multiply: 'multiply', screen: 'screen', overlay: 'overlay', darken: 'darken', lighten: 'lighten',
-        'color-dodge': 'color-dodge', 'color-burn': 'color-burn', 'hard-light': 'hard-light',
-        'soft-light': 'soft-light', difference: 'difference', exclusion: 'exclusion',
-        hue: 'hue', saturation: 'saturation', color: 'color', luminosity: 'luminosity',
-      };
-      if (m[_blend]) ctx.globalCompositeOperation = m[_blend];
-    }
-    // 近似原语：blur 用 Canvas filter；clip/mask 用矩形裁剪；3D 已记 unsupported。
-    if (typeof p.blur === 'number' || typeof el.blur === 'number') {
-      const _designBlur = num(p.blur, num(el.blur, 0));
-      const _scale = designW > 0 ? box.w / designW : 1;
-      const _dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
-      const _cal = canvasBlurRadius(_designBlur, _scale, _dpr >= 2 ? 2 : 1);
-      ctx.filter = `blur(${_cal ?? _designBlur}px)`;
-    }
-    if (sxEl !== 1 || syEl !== 1 || rot !== 0) {
-      const cx = ex + elemW / 2;
-      const cy = ey + elemH / 2;
-      ctx.translate(cx, cy);
-      if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
-      if (sxEl !== 1 || syEl !== 1) ctx.scale(sxEl, syEl);
-      ctx.translate(-cx, -cy);
-    }
-    const _clip = p.clip_inset ?? el.clip_inset;
-    if (Array.isArray(_clip) && _clip.length === 4) {
-      const [ct, cr, cb, cl] = _clip.map((v) => num(v, 0));
-      ctx.beginPath();
-      ctx.rect(ex + cl, ey + ct, Math.max(0, elemW - cl - cr), Math.max(0, elemH - ct - cb));
-      ctx.clip();
-    }
-    const _maskRaw = p.mask ?? el.mask;
-    if (_maskRaw && typeof _maskRaw === 'object') {
-      const _mask = _maskRaw as Record<string, unknown>;
-      const mx = num(_mask.x, 0); const my = num(_mask.y, 0);
-      const mw = num(_mask.w, 1); const mh = num(_mask.h, 1);
-      ctx.beginPath();
-      ctx.rect(ex + mx * elemW, ey + my * elemH, mw * elemW, mh * elemH);
-      ctx.clip();
-    }
-
-    // 颜色/背景/描边中的 {accent} 等占位符也要从 mg_params 替换；否则
-    // parseColor('{accent}') 返回 null，线条/描边直接画不出来。
-    const color = withParams(str(p.color, str(el.color, str(el.font_color, '#FFFFFF'))), effParams);
-    const background = withParams(str(p.background, str(el.background, '')), effParams);
-    const radius = parseRadius(p.border_radius ?? el.border_radius, elemW, elemH);
-    const boxShadow = parseCssShadow(withParams(str(p.box_shadow, str(el.box_shadow, '')), effParams));
-
-    switch (type) {
-      case 'text': {
+      // 统一先算 text 测量框与锚点，确保 clip_inset / mask / transform / text_gradient 全用真实 (ex, ey, elemW, elemH)
+      let textContent = '';
+      let textFontSize = 48;
+      let textFontStr = '';
+      let textLetterSpacing = 0;
+      let textLines: string[] = [];
+      let textLineHeight = 60;
+      let elemW = w;
+      let elemH = h;
+      if (type === 'text' || type === 'counter') {
+        const content = type === 'counter' ? counterText(el, progressAt(el, p, local, duration)) : str(el.content);
+        textContent = withParams(content, effParams);
+        if (!textContent) continue;
+        textFontSize = num(p.font_size, num(el.font_size, hasHeight ? Math.max(24, h * 0.5) : 48));
+        const weight = parseFontWeight(p.font_weight ?? el.font_weight, 600);
+        const elFontFamily = str(el.font_family, fontFamily);
+        const italic = Boolean(el.font_italic);
+        textFontStr = `${italic ? 'italic ' : ''}${weight} ${Math.round(textFontSize)}px ${elFontFamily}`;
         ctx.font = textFontStr;
-        const align = str(el.text_align, str(el.align, 'left'));
-        // 渐变文字（后端 MGRenderer 用 background-clip:text 输出）
-        const gradientBg = withParams(str(p.background, str(el.background, '')), effParams);
-        if (Boolean(el.text_gradient) && gradientBg.trim().toLowerCase().startsWith('linear-gradient')) {
-          ctx.fillStyle = resolveFillStyle(ctx, gradientBg, ex, ey, elemW, elemH) || color;
-        } else {
-          ctx.fillStyle = color;
+        textLetterSpacing = num(p.letter_spacing, num(el.letter_spacing, 0));
+        textLines = wrapTextLines(ctx, textContent, hasWidth && w > 0 ? w : Infinity, textLetterSpacing);
+        textLineHeight = num(p.line_height, num(el.line_height, 1.25)) * textFontSize;
+        const measured = Math.max(...textLines.map((ln) => measureTextWidth(ctx, ln, textLetterSpacing)), 1);
+        elemW = hasWidth ? Math.max(w, measured) : measured;
+        elemH = hasHeight ? Math.max(h, textLineHeight * textLines.length) : textLineHeight * textLines.length;
+      }
+
+      const anchorPos = type === 'bg' && el.x == null && el.y == null
+        ? { x: 0, y: 0 }
+        : resolveAnchor(el.x, el.y, num(el.x_offset, 0), num(el.y_offset, 0), elemW, elemH, designW, designH);
+      const ex = anchorPos.x + tx;
+      const ey = anchorPos.y + ty;
+
+      ctx.save();
+      ctx.globalAlpha *= opacity;
+      const _blend = str(el.mix_blend_mode, '');
+      if (_blend) {
+        const m: Record<string, GlobalCompositeOperation> = {
+          multiply: 'multiply', screen: 'screen', overlay: 'overlay', darken: 'darken', lighten: 'lighten',
+          'color-dodge': 'color-dodge', 'color-burn': 'color-burn', 'hard-light': 'hard-light',
+          'soft-light': 'soft-light', difference: 'difference', exclusion: 'exclusion',
+          hue: 'hue', saturation: 'saturation', color: 'color', luminosity: 'luminosity',
+        };
+        if (m[_blend]) ctx.globalCompositeOperation = m[_blend];
+      }
+      // 近似原语：blur 用 Canvas filter；clip/mask 用矩形裁剪；3D 已记 unsupported。
+      if (typeof p.blur === 'number' || typeof el.blur === 'number') {
+        const _designBlur = num(p.blur, num(el.blur, 0));
+        const _scale = sx;
+        const _dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
+        const _cal = canvasBlurRadius(_designBlur, _scale, _dpr >= 2 ? 2 : 1);
+        ctx.filter = `blur(${_cal ?? _designBlur}px)`;
+      }
+      if (sxEl !== 1 || syEl !== 1 || rot !== 0) {
+        const cx = ex + elemW / 2;
+        const cy = ey + elemH / 2;
+        ctx.translate(cx, cy);
+        if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
+        if (sxEl !== 1 || syEl !== 1) ctx.scale(sxEl, syEl);
+        ctx.translate(-cx, -cy);
+      }
+      let _clip = p.clip_inset ?? el.clip_inset;
+      if (type === 'clip_wipe') {
+        // v2 insets are percentages. Legacy MotionSpec always uses design pixels.
+        if (!Array.isArray(_clip)) {
+          const hidden = 100 * (1 - progressAt(el, p, local, duration));
+          switch (el.direction) {
+            case 'right_to_left': _clip = [0, 0, 0, hidden]; break;
+            case 'top_to_bottom': _clip = [0, 0, hidden, 0]; break;
+            case 'bottom_to_top': _clip = [hidden, 0, 0, 0]; break;
+            default: _clip = [0, hidden, 0, 0];
+          }
         }
-        // 投影/霓虹/glitch：后端把多层 text-shadow 存在 text_shadow；canvas 只取第一层做主投影。
-        const shadowRaw = withParams(str(p.text_shadow, str(el.text_shadow, '')), effParams);
-        const textShadow = parseCssShadow(shadowRaw);
-        applyShadow(ctx, textShadow);
-        ctx.textBaseline = 'top';
-        const strokeRaw = withParams(str(el.text_stroke, ''), effParams);
-        const strokeMatch = strokeRaw.match(/(\d+(?:\.\d+)?)(?:px)?\s+(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|[a-zA-Z]+)/);
-        const hasNativeLS = 'letterSpacing' in (ctx as object);
-        const lsCtx = ctx as CanvasRenderingContext2D & { letterSpacing: string };
-        const prevLS = hasNativeLS ? lsCtx.letterSpacing : '';
-        if (hasNativeLS && textLetterSpacing !== 0) {
-          lsCtx.letterSpacing = `${textLetterSpacing}px`;
+        if (Array.isArray(_clip)) _clip = _clip.map((v, i) => num(v, 0) * (i % 2 ? elemW : elemH) / 100);
+      }
+      if (Array.isArray(_clip) && _clip.length === 4) {
+        const [ct, cr, cb, cl] = _clip.map((v) => num(v, 0));
+        ctx.beginPath();
+        ctx.rect(ex + cl, ey + ct, Math.max(0, elemW - cl - cr), Math.max(0, elemH - ct - cb));
+        ctx.clip();
+      }
+      const _maskRaw = p.mask ?? el.mask;
+      if (_maskRaw && typeof _maskRaw === 'object') {
+        const _mask = _maskRaw as Record<string, unknown>;
+        const mx = num(_mask.x, 0); const my = num(_mask.y, 0);
+        const mw = num(_mask.w, 1); const mh = num(_mask.h, 1);
+        ctx.beginPath();
+        ctx.rect(ex + mx * elemW, ey + my * elemH, mw * elemW, mh * elemH);
+        ctx.clip();
+      }
+
+      // 颜色/背景/描边中的 {accent} 等占位符也要从 mg_params 替换；否则
+      // parseColor('{accent}') 返回 null，线条/描边直接画不出来。
+      const color = withParams(str(p.color, str(el.color, str(el.font_color, '#FFFFFF'))), effParams);
+      const background = withParams(str(p.background, str(el.background, '')), effParams);
+      const card = type === 'backdrop_card';
+      const radius = parseRadius(p.border_radius ?? el.border_radius ?? (card ? 16 : 0), elemW, elemH);
+      const boxShadow = parseCssShadow(withParams(str(p.box_shadow, str(el.box_shadow, card ? '0px 8px 24px rgba(0,0,0,0.2)' : '')), effParams));
+
+      switch (type) {
+        case 'group':
+          ctx.translate(ex, ey);
+          drawElements(childrenOf(el, depth, fidelity), elemW, elemH, depth + 1);
+          break;
+        case 'svg_path': {
+          const d = str(el.d).trim();
+          if (!/^[Mm][MmZzLlHhVvCcSsQqTtAaEe0-9.,+\s-]+$/.test(d) || typeof Path2D === 'undefined') {
+            if (!fidelity.unsupportedProps.includes('d')) fidelity.unsupportedProps.push('d');
+            break;
+          }
+          ctx.translate(ex, ey);
+          ctx.strokeStyle = withParams(str(p.stroke_color, str(el.stroke_color, color)), effParams);
+          ctx.lineWidth = num(p.stroke_width, num(el.stroke_width, 2));
+          const offset = num(p.stroke_dashoffset, 0);
+          const dash = sortedKeyframes(el).reduce((max, k) =>
+            Math.max(max, Math.abs(num(propsOf(k).stroke_dashoffset, 0))), Math.abs(num(el.stroke_dashoffset, 0)));
+          if (dash > 0) {
+            ctx.setLineDash([dash, dash]);
+            ctx.lineDashOffset = offset;
+          }
+          ctx.stroke(new Path2D(d));
+          break;
         }
-        textLines.forEach((line, i) => {
-          let textX = ex;
-          if (align === 'center') textX = ex + elemW / 2;
-          else if (align === 'right') textX = ex + elemW;
-          const lineY = ey + i * textLineHeight;
-          if (textLetterSpacing !== 0 && !hasNativeLS) {
-            const lw = measureTextWidth(ctx, line, textLetterSpacing);
-            let charX = align === 'center' ? textX - lw / 2 : align === 'right' ? textX - lw : textX;
-            ctx.textAlign = 'left';
-            for (const ch of Array.from(line)) {
+        case 'counter':
+        case 'text': {
+          ctx.font = textFontStr;
+          const align = str(el.text_align, str(el.align, 'left'));
+          // 渐变文字（后端 MGRenderer 用 background-clip:text 输出）
+          const gradientBg = withParams(str(p.background, str(el.background, '')), effParams);
+          if (Boolean(el.text_gradient) && gradientBg.trim().toLowerCase().startsWith('linear-gradient')) {
+            ctx.fillStyle = resolveFillStyle(ctx, gradientBg, ex, ey, elemW, elemH) || color;
+          } else {
+            ctx.fillStyle = color;
+          }
+          // 投影/霓虹/glitch：后端把多层 text-shadow 存在 text_shadow；canvas 只取第一层做主投影。
+          const shadowRaw = withParams(str(p.text_shadow, str(el.text_shadow, '')), effParams);
+          const textShadow = parseCssShadow(shadowRaw);
+          applyShadow(ctx, textShadow);
+          ctx.textBaseline = 'top';
+          const strokeRaw = withParams(str(el.text_stroke, ''), effParams);
+          const strokeMatch = strokeRaw.match(/(\d+(?:\.\d+)?)(?:px)?\s+(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|[a-zA-Z]+)/);
+          const hasNativeLS = 'letterSpacing' in (ctx as object);
+          const lsCtx = ctx as CanvasRenderingContext2D & { letterSpacing: string };
+          const prevLS = hasNativeLS ? lsCtx.letterSpacing : '';
+          if (hasNativeLS && textLetterSpacing !== 0) {
+            lsCtx.letterSpacing = `${textLetterSpacing}px`;
+          }
+          textLines.forEach((line, i) => {
+            let textX = ex;
+            if (align === 'center') textX = ex + elemW / 2;
+            else if (align === 'right') textX = ex + elemW;
+            const lineY = ey + i * textLineHeight;
+            if (textLetterSpacing !== 0 && !hasNativeLS) {
+              const lw = measureTextWidth(ctx, line, textLetterSpacing);
+              let charX = align === 'center' ? textX - lw / 2 : align === 'right' ? textX - lw : textX;
+              ctx.textAlign = 'left';
+              for (const ch of Array.from(line)) {
+                if (strokeMatch) {
+                  ctx.lineWidth = Number(strokeMatch[1]) * 2;
+                  ctx.strokeStyle = strokeMatch[2];
+                  ctx.lineJoin = 'round';
+                  ctx.strokeText(ch, charX, lineY);
+                }
+                ctx.fillText(ch, charX, lineY);
+                charX += ctx.measureText(ch).width + textLetterSpacing;
+              }
+            } else {
+              ctx.textAlign = align === 'center' ? 'center' : (align === 'right' ? 'right' : 'left');
               if (strokeMatch) {
                 ctx.lineWidth = Number(strokeMatch[1]) * 2;
                 ctx.strokeStyle = strokeMatch[2];
                 ctx.lineJoin = 'round';
-                ctx.strokeText(ch, charX, lineY);
+                ctx.strokeText(line, textX, lineY);
               }
-              ctx.fillText(ch, charX, lineY);
-              charX += ctx.measureText(ch).width + textLetterSpacing;
+              ctx.fillText(line, textX, lineY);
             }
-          } else {
-            ctx.textAlign = align === 'center' ? 'center' : (align === 'right' ? 'right' : 'left');
-            if (strokeMatch) {
-              ctx.lineWidth = Number(strokeMatch[1]) * 2;
-              ctx.strokeStyle = strokeMatch[2];
-              ctx.lineJoin = 'round';
-              ctx.strokeText(line, textX, lineY);
-            }
-            ctx.fillText(line, textX, lineY);
+          });
+          if (hasNativeLS && textLetterSpacing !== 0) {
+            lsCtx.letterSpacing = prevLS || '0px';
           }
-        });
-        if (hasNativeLS && textLetterSpacing !== 0) {
-          lsCtx.letterSpacing = prevLS || '0px';
+          if (textShadow) clearShadow(ctx);
+          break;
         }
-        if (textShadow) clearShadow(ctx);
-        break;
-      }
-      case 'shape': {
-        const shape = str(el.shape, 'rect');
-        const propsObj = (el.props && typeof el.props === 'object' && !Array.isArray(el.props))
-          ? (el.props as Record<string, unknown>)
-          : {};
-        const hasExplicitColor = p.color != null || el.color != null || propsObj.color != null;
-        const explicitColor = withParams(str(p.color, str(el.color, str(propsObj.color, ''))), effParams);
-        const bw = num(p.border_width, num(el.border_width, num(el.stroke_width, 0)));
-        const fillRaw = background || (hasExplicitColor ? explicitColor : (bw > 0 ? '' : color));
-        if (fillRaw && fillRaw !== 'transparent' && fillRaw !== 'none') {
-          applyShadow(ctx, boxShadow);
-          ctx.fillStyle = resolveFillStyle(ctx, fillRaw, ex, ey, elemW, elemH);
-          if (shape !== 'ellipse' && radius <= 0) {
-            ctx.fillRect(ex, ey, elemW, elemH);
-          } else {
-            traceShapePath(ctx, shape, ex, ey, elemW, elemH, radius);
-            ctx.fill();
-          }
-          clearShadow(ctx);
-        }
-        if (bw > 0) {
-          if (!fillRaw || fillRaw === 'transparent' || fillRaw === 'none') {
+        case 'backdrop_card':
+        case 'clip_wipe':
+        case 'shape': {
+          const shape = str(el.shape, 'rect');
+          const propsObj = (el.props && typeof el.props === 'object' && !Array.isArray(el.props))
+            ? (el.props as Record<string, unknown>)
+            : {};
+          const hasExplicitColor = p.color != null || el.color != null || propsObj.color != null;
+          const explicitColor = withParams(str(p.color, str(el.color, str(propsObj.color, ''))), effParams);
+          const bw = num(p.border_width, num(el.border_width, num(el.stroke_width, 0)));
+          const fillRaw = background || (hasExplicitColor ? explicitColor : card ? 'rgba(15,23,42,0.78)' : (bw > 0 ? '' : color));
+          if (fillRaw && fillRaw !== 'transparent' && fillRaw !== 'none') {
             applyShadow(ctx, boxShadow);
-          }
-          ctx.strokeStyle = withParams(str(p.border_color, str(el.border_color, str(el.stroke_color, color))), effParams);
-          ctx.lineWidth = bw;
-          if (shape !== 'ellipse' && radius <= 0) {
-            ctx.strokeRect(ex, ey, elemW, elemH);
-          } else {
-            traceShapePath(ctx, shape, ex, ey, elemW, elemH, radius);
-            ctx.stroke();
-          }
-          clearShadow(ctx);
-        }
-        break;
-      }
-      case 'line': {
-        const hasEndpoints = typeof el.x1 === 'number' && typeof el.y1 === 'number'
-          && typeof el.x2 === 'number' && typeof el.y2 === 'number';
-        if (hasEndpoints) {
-          applyShadow(ctx, boxShadow);
-          ctx.strokeStyle = color;
-          ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, 4)));
-          ctx.beginPath();
-          ctx.moveTo(el.x1 as number, el.y1 as number);
-          ctx.lineTo(el.x2 as number, el.y2 as number);
-          ctx.stroke();
-          clearShadow(ctx);
-        } else {
-          const lineFill = background || color;
-          if (lineFill && lineFill !== 'transparent' && lineFill !== 'none') {
-            applyShadow(ctx, boxShadow);
-            ctx.fillStyle = resolveFillStyle(ctx, lineFill, ex, ey, elemW, elemH);
-            if (radius > 0) {
-              traceShapePath(ctx, 'rect', ex, ey, elemW, elemH, radius);
-              ctx.fill();
-            } else {
+            ctx.fillStyle = resolveFillStyle(ctx, fillRaw, ex, ey, elemW, elemH);
+            if (shape !== 'ellipse' && radius <= 0) {
               ctx.fillRect(ex, ey, elemW, elemH);
+            } else {
+              traceShapePath(ctx, shape, ex, ey, elemW, elemH, radius);
+              ctx.fill();
             }
             clearShadow(ctx);
           }
-          const lineBw = num(p.border_width, num(el.border_width, 0));
-          const lineBc = withParams(str(p.border_color, str(el.border_color, '')), effParams);
-          if (lineBw > 0 && lineBc) {
-            ctx.strokeStyle = lineBc;
-            ctx.lineWidth = lineBw;
-            traceShapePath(ctx, 'rect', ex, ey, elemW, elemH, radius);
-            ctx.stroke();
+          if (bw > 0) {
+            if (!fillRaw || fillRaw === 'transparent' || fillRaw === 'none') {
+              applyShadow(ctx, boxShadow);
+            }
+            ctx.strokeStyle = withParams(str(p.border_color, str(el.border_color, str(el.stroke_color, color))), effParams);
+            ctx.lineWidth = bw;
+            if (shape !== 'ellipse' && radius <= 0) {
+              ctx.strokeRect(ex, ey, elemW, elemH);
+            } else {
+              traceShapePath(ctx, shape, ex, ey, elemW, elemH, radius);
+              ctx.stroke();
+            }
+            clearShadow(ctx);
           }
-        }
-        break;
-      }
-      case 'circle':
-      case 'ring': {
-        const cx = ex + elemW / 2;
-        const cy = ey + elemH / 2;
-        applyShadow(ctx, boxShadow);
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.min(Math.abs(elemW), Math.abs(elemH)) / 2, 0, Math.PI * 2);
-        if (type === 'ring') {
-          ctx.strokeStyle = withParams(
-            str(p.stroke_color, str(el.stroke_color, str(p.border_color, str(el.border_color, color)))),
-            effParams,
-          );
-          ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, num(el.stroke_width, 8))));
-          ctx.stroke();
-        } else {
-          const circleFill = background || color;
-          if (circleFill && circleFill !== 'transparent' && circleFill !== 'none') {
-            ctx.fillStyle = resolveFillStyle(ctx, circleFill, ex, ey, elemW, elemH);
-            ctx.fill();
-          }
-          const circleBw = num(p.border_width, num(el.border_width, num(el.stroke_width, 0)));
-          const circleBc = withParams(str(p.border_color, str(el.border_color, str(el.stroke_color, ''))), effParams);
-          if (circleBw > 0 && circleBc) {
-            ctx.strokeStyle = circleBc;
-            ctx.lineWidth = circleBw;
-            ctx.stroke();
-          }
-        }
-        clearShadow(ctx);
-        break;
-      }
-      case 'arc': {
-        const cx = ex + elemW / 2;
-        const cy = ey + elemH / 2;
-        const start = (num(el.start_deg, -90) * Math.PI) / 180;
-        const sweep = (num(el.sweep_deg, 270) * Math.PI) / 180;
-        applyShadow(ctx, boxShadow);
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.min(Math.abs(elemW), Math.abs(elemH)) / 2, start, start + sweep);
-        ctx.strokeStyle = withParams(
-          str(p.border_color, str(el.border_color, str(el.stroke_color, color))),
-          effParams,
-        );
-        ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, num(el.stroke_width, 10))));
-        ctx.stroke();
-        clearShadow(ctx);
-        break;
-      }
-      case 'bg': {
-        const bgFill = background || color;
-        if (bgFill && bgFill !== 'transparent' && bgFill !== 'none') {
-          ctx.fillStyle = resolveFillStyle(ctx, bgFill, ex, ey, elemW || designW, elemH || designH);
-          ctx.fillRect(ex, ey, elemW || designW, elemH || designH);
-        }
-        break;
-      }
-      case 'image': {
-        const src = withParams(str(el.src, ''), effParams);
-        if (!src || !isAllowedImageSrc(src)) {
-          if (src && !fidelity.blockedResources.includes(src)) fidelity.blockedResources.push(src);
           break;
         }
-        const img = imageCache.get(src);
-        if (img && img.complete && img.naturalWidth > 0) {
-          const nw = img.naturalWidth || elemW; const nh = img.naturalHeight || elemH;
-          const fit = Math.min(Math.abs(elemW) / nw, Math.abs(elemH) / nh);
-          const dw = nw * fit; const dh = nh * fit;
-          const op = str(el.object_position, 'center');
-          const ox = op.includes('left') ? 0 : op.includes('right') ? elemW - dw : (elemW - dw) / 2;
-          const oy = op.includes('top') ? 0 : op.includes('bottom') ? elemH - dh : (elemH - dh) / 2;
-          applyShadow(ctx, boxShadow);
-          ctx.drawImage(img, ex + ox, ey + oy, dw, dh);
-          clearShadow(ctx);
-        } else {
-          // 首帧还没解码完：登记异步加载，加载完成回调重绘
-          requestSpecImage(src, onAssetLoad);
+        case 'line': {
+          const hasEndpoints = typeof el.x1 === 'number' && typeof el.y1 === 'number'
+            && typeof el.x2 === 'number' && typeof el.y2 === 'number';
+          if (hasEndpoints) {
+            applyShadow(ctx, boxShadow);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, 4)));
+            ctx.beginPath();
+            ctx.moveTo(el.x1 as number, el.y1 as number);
+            ctx.lineTo(el.x2 as number, el.y2 as number);
+            ctx.stroke();
+            clearShadow(ctx);
+          } else {
+            const lineFill = background || color;
+            if (lineFill && lineFill !== 'transparent' && lineFill !== 'none') {
+              applyShadow(ctx, boxShadow);
+              ctx.fillStyle = resolveFillStyle(ctx, lineFill, ex, ey, elemW, elemH);
+              if (radius > 0) {
+                traceShapePath(ctx, 'rect', ex, ey, elemW, elemH, radius);
+                ctx.fill();
+              } else {
+                ctx.fillRect(ex, ey, elemW, elemH);
+              }
+              clearShadow(ctx);
+            }
+            const lineBw = num(p.border_width, num(el.border_width, 0));
+            const lineBc = withParams(str(p.border_color, str(el.border_color, '')), effParams);
+            if (lineBw > 0 && lineBc) {
+              ctx.strokeStyle = lineBc;
+              ctx.lineWidth = lineBw;
+              traceShapePath(ctx, 'rect', ex, ey, elemW, elemH, radius);
+              ctx.stroke();
+            }
+          }
+          break;
         }
-        break;
+        case 'circle':
+        case 'ring': {
+          const cx = ex + elemW / 2;
+          const cy = ey + elemH / 2;
+          applyShadow(ctx, boxShadow);
+          ctx.beginPath();
+          ctx.arc(cx, cy, Math.min(Math.abs(elemW), Math.abs(elemH)) / 2, 0, Math.PI * 2);
+          if (type === 'ring') {
+            ctx.strokeStyle = withParams(
+              str(p.stroke_color, str(el.stroke_color, str(p.border_color, str(el.border_color, color)))),
+              effParams,
+            );
+            ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, num(el.stroke_width, 8))));
+            ctx.stroke();
+          } else {
+            const circleFill = background || color;
+            if (circleFill && circleFill !== 'transparent' && circleFill !== 'none') {
+              ctx.fillStyle = resolveFillStyle(ctx, circleFill, ex, ey, elemW, elemH);
+              ctx.fill();
+            }
+            const circleBw = num(p.border_width, num(el.border_width, num(el.stroke_width, 0)));
+            const circleBc = withParams(str(p.border_color, str(el.border_color, str(el.stroke_color, ''))), effParams);
+            if (circleBw > 0 && circleBc) {
+              ctx.strokeStyle = circleBc;
+              ctx.lineWidth = circleBw;
+              ctx.stroke();
+            }
+          }
+          clearShadow(ctx);
+          break;
+        }
+        case 'arc': {
+          const cx = ex + elemW / 2;
+          const cy = ey + elemH / 2;
+          const start = (num(el.start_deg, -90) * Math.PI) / 180;
+          const sweep = (num(el.sweep_deg, 270) * Math.PI) / 180;
+          applyShadow(ctx, boxShadow);
+          ctx.beginPath();
+          ctx.arc(cx, cy, Math.min(Math.abs(elemW), Math.abs(elemH)) / 2, start, start + sweep);
+          ctx.strokeStyle = withParams(
+            str(p.border_color, str(el.border_color, str(el.stroke_color, color))),
+            effParams,
+          );
+          ctx.lineWidth = Math.max(1, num(p.border_width, num(el.border_width, num(el.stroke_width, 10))));
+          ctx.stroke();
+          clearShadow(ctx);
+          break;
+        }
+        case 'bg': {
+          const bgFill = background || color;
+          if (bgFill && bgFill !== 'transparent' && bgFill !== 'none') {
+            ctx.fillStyle = resolveFillStyle(ctx, bgFill, ex, ey, elemW || designW, elemH || designH);
+            ctx.fillRect(ex, ey, elemW || designW, elemH || designH);
+          }
+          break;
+        }
+        case 'image': {
+          const src = withParams(str(el.src, ''), effParams);
+          if (!src || !isAllowedImageSrc(src)) {
+            if (src && !fidelity.blockedResources.includes(src)) fidelity.blockedResources.push(src);
+            break;
+          }
+          const img = imageCache.get(src);
+          if (img && img.complete && img.naturalWidth > 0) {
+            const nw = img.naturalWidth || elemW; const nh = img.naturalHeight || elemH;
+            const fit = Math.min(Math.abs(elemW) / nw, Math.abs(elemH) / nh);
+            const dw = nw * fit; const dh = nh * fit;
+            const op = str(el.object_position, 'center');
+            const ox = op.includes('left') ? 0 : op.includes('right') ? elemW - dw : (elemW - dw) / 2;
+            const oy = op.includes('top') ? 0 : op.includes('bottom') ? elemH - dh : (elemH - dh) / 2;
+            applyShadow(ctx, boxShadow);
+            ctx.drawImage(img, ex + ox, ey + oy, dw, dh);
+            clearShadow(ctx);
+          } else {
+            // 首帧还没解码完：登记异步加载，加载完成回调重绘
+            requestSpecImage(src, onAssetLoad);
+          }
+          break;
+        }
+        default:
+          break;
       }
-      default:
-        break;
+      ctx.restore();
     }
-    ctx.restore();
   }
+  drawElements(elements, designW, designH, 0);
   ctx.restore();
 }
 
