@@ -749,8 +749,13 @@ function paintClipContent(
 }
 
 function isCacheableTrack(track: Track, clip: Clip): boolean {
-  // Caption layout depends on live style offsets and stacking absent from the media cache key.
-  if (track.kind === 'caption' || clip.kind === 'caption') return false;
+  if (track.kind === 'caption' || clip.kind === 'caption') {
+    // A plain line needs only one fillText. Reserve full-frame textures for costly
+    // multi-pass captions. Live style overrides are not part of the media key.
+    const multiPass = (clip.stroke_width ?? 0) > 0 || (clip.glow_width ?? 0) > 0
+      || (clip.shadow_blur ?? 0) > 0;
+    return multiPass && !clip.metadata?.style && !hasAnimatedTextMotion(clip);
+  }
   if (track.kind === 'text') {
     // WP-2.2：动效文字/字幕与 MG 旁路静态离屏缓存
     return !hasAnimatedTextMotion(clip);
