@@ -327,14 +327,16 @@ export function compositeTimelineClips(
 ): number {
   const { fx, fy, fw, fh } = geom;
   let drawn = 0;
+  // Keep every animation track in index order, including simultaneous clips sharing an asset.
   const sorted = orderTracksForComposite(timeline.tracks);
+  const overlayIds = useOverlayStore.getState().activeClipIds;
   for (const track of sorted) {
     if (track.hidden) continue;
     if (track.muted && (track.kind === 'audio' || track.kind === 'waveform')) continue;
     for (const clip of track.clips) {
       if (t < clip.start_sec || t >= clip.start_sec + clip.duration_sec) continue;
       if (clip.enabled === false) continue;
-      if (useOverlayStore.getState().activeClipIds.includes(clip.id)) continue;
+      if (track.kind === 'text' && overlayIds.includes(clip.id)) continue;
       if (clip.nested_timeline) {
         drawNestedTimeline(ctx, clip, track, fx, fy, fw, fh, t, 0, dpr, perf);
         drawn += 1;
@@ -747,7 +749,9 @@ function paintClipContent(
 }
 
 function isCacheableTrack(track: Track, clip: Clip): boolean {
-  if (track.kind === 'text' || track.kind === 'caption') {
+  // Caption layout depends on live style offsets and stacking absent from the media cache key.
+  if (track.kind === 'caption' || clip.kind === 'caption') return false;
+  if (track.kind === 'text') {
     // WP-2.2：动效文字/字幕与 MG 旁路静态离屏缓存
     return !hasAnimatedTextMotion(clip);
   }
