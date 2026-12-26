@@ -15,7 +15,6 @@ import { TRACK_COLORS } from '@/types/timeline';
 import type { Clip, Keyframe, MaskRect, Timeline, Track } from '@/types/timeline';
 import { captionFontSize, textLayout } from '../captionLayout';
 import { drawChapterOverlays, drawProductionCaption } from './subtitleOverlayRenderer';
-import { orderTracksForComposite } from '../compositeOrder';
 import { drawMgFrame, emptyFidelity, mgParamsOf, mgSpecOf } from '../mgRenderer';
 import { motionPreviewState } from '@/features/textMotion/adapter';
 import { reportMgFidelity } from '../mgFidelity';
@@ -94,16 +93,61 @@ function mgDefBackgroundColor(metadata: Record<string, unknown> | undefined): st
   return null;
 }
 
+const OVERLAY_LAYER_RANK: Readonly<Record<string, number>> = {
+  bg_anim: 0, main_anim: 1, accent_anim: 2, text_mg: 3, text: 3, caption: 3,
+};
+
+function overlayLayer(track: Track, clip: Clip): string {
+  for (const value of [clip.metadata?.layer, track.metadata?.layer]) {
+    if (typeof value === 'string' && value.trim()) return value.trim().toLowerCase();
+  }
+  for (const value of [track.name, track.id]) {
+    const layer = value.trim().toLowerCase();
+    if (Object.hasOwn(OVERLAY_LAYER_RANK, layer)) return layer;
+  }
+  return clip.kind === 'text' || track.kind === 'text' ? 'text' : 'main_anim';
+}
+
+function isCaption(track: Track, clip: Clip): boolean {
+  return track.kind === 'caption' || clip.kind === 'caption' || clip.metadata?.category === 'caption';
+}
+
+function isOverlay(track: Track, clip: Clip): boolean {
+  return isCaption(track, clip) || track.kind === 'text' || clip.kind === 'text'
+    || track.kind === 'animation' || clip.kind === 'animation';
+}
+
+function isVisibleClip(track: Track, clip: Clip): boolean {
+  if (track.hidden || clip.enabled === false) return false;
+  if (isOverlay(track, clip)) {
+    return !track.muted && track.metadata?.visible !== false && track.metadata?.hidden !== true
+      && track.metadata?.invisible !== true && clip.metadata?.visible !== false
+      && clip.metadata?.invisible !== true;
+  }
+  return !track.muted || (track.kind !== 'audio' && track.kind !== 'waveform');
+}
+
+function activeCompositeClips(tracks: Track[], t: number) {
+  const rankOf = (track: Track, clip: Clip) => {
+    if (isCaption(track, clip)) return 4;
+    if (!isOverlay(track, clip)) return -1;
+    const layer = overlayLayer(track, clip);
+    return Object.hasOwn(OVERLAY_LAYER_RANK, layer) ? OVERLAY_LAYER_RANK[layer] : 1;
+  };
+  return tracks.flatMap((track) => track.clips
+    .filter((clip) => t >= clip.start_sec && t < clip.start_sec + clip.duration_sec
+      && isVisibleClip(track, clip))
+    .map((clip) => ({ track, clip, rank: rankOf(track, clip) })))
+    .sort((a, b) => a.rank - b.rank || a.track.index - b.track.index
+      || (a.rank >= 0 ? a.clip.start_sec - b.clip.start_sec : 0));
+}
+
 function findBgAnimClip(timeline: Timeline, t: number): Clip | undefined {
   let fallback: Clip | undefined;
   for (const track of timeline.tracks ?? []) {
-    if (track.hidden) continue;
-    const trackLayer = String(track.metadata?.layer ?? '').trim().toLowerCase();
     for (const clip of track.clips ?? []) {
-      if (clip.enabled === false) continue;
-      const clipLayer = String(clip.metadata?.layer ?? '').trim().toLowerCase();
-      if (trackLayer !== 'bg_anim' && clipLayer !== 'bg_anim') continue;
-      if (!fallback) fallback = clip;
+      if (!isOverlay(track, clip) || !isVisibleClip(track, clip) || overlayLayer(track, clip) !== 'bg_anim') continue;
+      fallback ??= clip;
       if (t >= clip.start_sec && t < clip.start_sec + clip.duration_sec) return clip;
     }
   }
@@ -340,7 +384,8 @@ export function interpolateFramingAt(rawKeyframes: unknown, timeSec: number): Re
 /** 从视频 clip 顶层 framing_keyframes 解析 timeline 时间点的 framing（clip-local 时间）。 */
 export function resolveClipFraming(clip: Clip, timelineTimeSec: number): ResolvedFraming {
   const localTimeSec = timelineTimeSec - (clip.start_sec || 0);
-  return interpolateFramingAt(clip.framing_keyframes, localTimeSec);
+  const resolved = interpolateFramingAt(clip.framing_keyframes, localTimeSec);
+  return resolved.active ? resolved : interpolateFramingAt(clip.metadata?.framing_keyframes, localTimeSec);
 }
 
 /** 预览循环时钟（performance.now 优先） */
@@ -594,25 +639,29 @@ export function drawNestedTimeline(
   perf?: FramePerf,
 ): void {
   if (depth >= 4 || !parent.nested_timeline) return;
-  const nestedT = t - parent.start_sec;
-  const nt = parent.nested_timeline;
-  const sorted = orderTracksForComposite(nt.tracks);
-  for (const track of sorted) {
-    if (track.hidden) continue;
-    if (track.muted && (track.kind === 'audio' || track.kind === 'waveform')) continue;
-    for (const clip of track.clips) {
-      if (nestedT < clip.start_sec || nestedT >= clip.start_sec + clip.duration_sec) continue;
-      if (clip.enabled === false) continue;
-      if (clip.nested_timeline) {
-        drawNestedTimeline(ctx, clip, track, fx, fy, fw, fh, clip.start_sec + nestedT, depth + 1, dpr, perf);
-        continue;
-      }
-      drawClipToPreview(ctx, clip, track, fx, fy, fw, fh, nestedT, dpr, perf);
-    }
-  }
+  compositeTimelineAt(ctx, parent.nested_timeline, t - parent.start_sec,
+    { fx, fy, fw, fh }, dpr, perf, false, depth + 1);
 }
 
-/** 合成一帧：把时间线上 t 时刻的可见片段按轨道顺序画进 ctx 的给定矩形。 */
+/** Collect video seeks in each nested timeline's local clock. */
+export function snapshotVideoGroups(timeline: Timeline, t: number): Map<number, Clip[]> {
+  const groups = new Map<number, Clip[]>([[t, []]]);
+  function collect(current: Timeline, time: number, depth: number) {
+    for (const { clip } of activeCompositeClips(current.tracks, time)) {
+      if (clip.nested_timeline) {
+        if (depth < 4) collect(clip.nested_timeline, time - clip.start_sec, depth + 1);
+      } else if (clip.kind === 'video') {
+        const clips = groups.get(time);
+        if (clips) clips.push(clip);
+        else groups.set(time, [clip]);
+      }
+    }
+  }
+  collect(timeline, t, 0);
+  return groups;
+}
+
+/** Composite one frame, painting captions after all animation layers. */
 export function compositeTimelineClips(
   ctx: CanvasRenderingContext2D,
   timeline: Timeline,
@@ -621,39 +670,33 @@ export function compositeTimelineClips(
   dpr = 1,
   perf?: FramePerf,
   playing = false,
+  includeEditingText = false,
+): number {
+  return compositeTimelineAt(ctx, timeline, t, geom, dpr, perf, playing, 0,
+    includeEditingText ? [] : useOverlayStore.getState().activeClipIds);
+}
+
+function compositeTimelineAt(
+  ctx: CanvasRenderingContext2D, timeline: Timeline, t: number, geom: FrameRect,
+  dpr: number, perf: FramePerf | undefined, playing: boolean, depth: number,
+  overlayIds: readonly string[] = [],
 ): number {
   const { fx, fy, fw, fh } = geom;
   let drawn = 0;
-  // Keep every animation track in index order, including simultaneous clips sharing an asset.
-  const sorted = orderTracksForComposite(timeline.tracks);
-  const overlayIds = useOverlayStore.getState().activeClipIds;
-  for (const track of sorted) {
-    if (track.hidden) continue;
-    if (track.muted && (track.kind === 'audio' || track.kind === 'waveform')) continue;
-    for (const clip of track.clips) {
-      if (t < clip.start_sec || t >= clip.start_sec + clip.duration_sec) continue;
-      if (clip.enabled === false) continue;
-      if (track.kind === 'text' && overlayIds.includes(clip.id)) continue;
-      if (clip.nested_timeline) {
-        drawNestedTimeline(ctx, clip, track, fx, fy, fw, fh, t, 0, dpr, perf);
-        drawn += 1;
-        continue;
-      }
-      const isCaptionClip = track.kind === 'caption' || clip.kind === 'caption';
-      if (isCaptionClip && timeline.subtitle_config) {
-        if (timeline.subtitle_config.enabled === false) {
-          continue;
-        }
-        const hasCustomMg = !!(clip.metadata && (clip.metadata.mg_def || clip.metadata.motion_spec));
-        if (!hasCustomMg) {
-          drawProductionCaption(ctx, clip, timeline.subtitle_config, fx, fy, fw, fh, t);
-          drawn += 1;
-          continue;
-        }
-      }
+  for (const { track, clip } of activeCompositeClips(timeline.tracks, t)) {
+    if (track.kind === 'text' && overlayIds.includes(clip.id)) continue;
+    const captionConfig = isCaption(track, clip) ? timeline.subtitle_config : undefined;
+    if (captionConfig?.enabled === false) continue;
+    if (clip.nested_timeline) {
+      if (depth >= 4) continue;
+      compositeTimelineAt(ctx, clip.nested_timeline, t - clip.start_sec, geom,
+        dpr, perf, playing, depth + 1, overlayIds);
+    } else if (captionConfig && !clip.metadata?.mg_def && !clip.metadata?.motion_spec) {
+      drawProductionCaption(ctx, clip, captionConfig, fx, fy, fw, fh, t);
+    } else {
       drawClipToPreview(ctx, clip, track, fx, fy, fw, fh, t, dpr, perf, playing);
-      drawn += 1;
     }
+    drawn += 1;
   }
   if (timeline.chapter_config) {
     drawChapterOverlays(ctx, timeline.chapter_config, fx, fy, fw, fh, t);
@@ -1214,33 +1257,27 @@ export function hitTestTopClipAt(
   if (px < frame.fx || px > frame.fx + frame.fw || py < frame.fy || py > frame.fy + frame.fh) {
     return null;
   }
-  const sorted = orderTracksForComposite(tracks).slice().reverse();
-  for (const track of sorted) {
-    if (track.hidden) continue;
+  for (const { track, clip } of activeCompositeClips(tracks, t).reverse()) {
     if (track.kind === 'audio' || track.kind === 'waveform') continue;
-    for (const clip of track.clips) {
-      if (clip.enabled === false) continue;
-      if (t < clip.start_sec || t >= clip.start_sec + clip.duration_sec) continue;
-      if (track.kind === 'text' || track.kind === 'caption') {
-        const hit = hitTestTextClipForEdit(px, py, frame, [track], t);
-        if (hit && hit.clip.id === clip.id) return clip;
-        continue;
-      }
-      const tf = interpolatedTransformAt(clip, t);
-      const cx = frame.fx + frame.fw / 2 + tf.x * frame.fw;
-      const cy = frame.fy + frame.fh / 2 + tf.y * frame.fh;
-      const dx = px - cx;
-      const dy = py - cy;
-      const rad = (-tf.rotation * Math.PI) / 180;
-      const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
-      const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
-      const scaleW = track.kind === 'shape' ? 0.4 : 1;
-      const scaleH = track.kind === 'shape' ? 0.4 : 1;
-      const halfW = (frame.fw * scaleW * tf.scale) / 2;
-      const halfH = (frame.fh * scaleH * tf.scale) / 2;
-      if (Math.abs(lx) <= halfW && Math.abs(ly) <= halfH) {
-        return clip;
-      }
+    if (track.kind === 'text' || track.kind === 'caption') {
+      const hit = hitTestTextClipForEdit(px, py, frame, [{ ...track, clips: [clip] }], t);
+      if (hit && hit.clip.id === clip.id) return clip;
+      continue;
+    }
+    const tf = interpolatedTransformAt(clip, t);
+    const cx = frame.fx + frame.fw / 2 + tf.x * frame.fw;
+    const cy = frame.fy + frame.fh / 2 + tf.y * frame.fh;
+    const dx = px - cx;
+    const dy = py - cy;
+    const rad = (-tf.rotation * Math.PI) / 180;
+    const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+    const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+    const scaleW = track.kind === 'shape' ? 0.4 : 1;
+    const scaleH = track.kind === 'shape' ? 0.4 : 1;
+    const halfW = (frame.fw * scaleW * tf.scale) / 2;
+    const halfH = (frame.fh * scaleH * tf.scale) / 2;
+    if (Math.abs(lx) <= halfW && Math.abs(ly) <= halfH) {
+      return clip;
     }
   }
   return null;
@@ -1252,12 +1289,8 @@ export function hitTestTextClipForEdit(
   tracks: Track[],
   t: number,
 ): { clip: Clip; x: number; y: number } | null {
-  const sorted = orderTracksForComposite(tracks).slice().reverse();
-  for (const track of sorted) {
-    if (track.hidden) continue;
+  for (const { track, clip } of activeCompositeClips(tracks, t).reverse()) {
     if (track.kind !== 'text' && track.kind !== 'caption') continue;
-    const clip = track.clips.find((c) => t >= c.start_sec && t < c.start_sec + c.duration_sec && c.enabled !== false);
-    if (!clip) continue;
     const stackIndex = track.clips
       .slice(0, track.clips.indexOf(clip))
       .filter((c) => (c.kind === 'text' || c.kind === 'caption') && !c.metadata?.position)
