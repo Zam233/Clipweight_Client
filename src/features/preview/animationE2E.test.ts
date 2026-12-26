@@ -450,10 +450,10 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  mediaManager.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   setPreviewLayerCache(new LayerCache({ maxEntries: 48 }));
-  mediaManager.clear();
   resetMgFidelity();
   clearMgImageCache();
   useOverlayStore.getState().clear();
@@ -1137,6 +1137,7 @@ describe('Suite 4 (M3, progressively gated): Feature #24 — Pure-animation stan
     // jsdom lacks media playback and its rAF clock can differ from Vitest's performance origin.
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
     const scheduleFrame = window.requestAnimationFrame.bind(window);
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
       scheduleFrame(() => callback(performance.now())),
