@@ -49,6 +49,7 @@ import {
   interpolatedTransformAt,
   IDENTITY_TRANSFORM,
   perfNow,
+  resolveTimelineBackgroundColor,
   transitionGeometry,
   type Transform2D,
   type TransitionGeometry,
@@ -63,6 +64,7 @@ export {
   getPreviewMediaVersion,
   hitTestTextClipForEdit,
   IDENTITY_TRANSFORM,
+  resolveTimelineBackgroundColor,
   transitionGeometry,
   type Transform2D,
   type TransitionGeometry,
@@ -508,7 +510,7 @@ export function PreviewPanel() {
       const fx = (W - fw) / 2;
       const fy = (H - fh) / 2;
 
-      ctx.fillStyle = '#0E101A';
+      ctx.fillStyle = resolveTimelineBackgroundColor(tl, t);
       ctx.fillRect(fx, fy, fw, fh);
 
       compositeTimelineClips(ctx, tl, t, { fx, fy, fw, fh }, dpr, perf, continuous && pst.isPlaying);
@@ -730,9 +732,10 @@ export function PreviewPanel() {
               ? Math.min(usePreviewStore.getState().currentTimeSec, tl.duration_sec - 0.001)
               : 0;
             const visibleClips = orderTracksForComposite(tl.tracks)
-              .filter((track) => !track.hidden)
+              .filter((track) => !track.hidden && track.kind === 'video')
               .flatMap((track) => track.clips)
-              .filter((clip) => !clip.nested_timeline
+              .filter((clip) => clip.kind === 'video'
+                && !clip.nested_timeline
                 && clip.enabled !== false
                 && t >= clip.start_sec && t < clip.start_sec + clip.duration_sec);
             const prep = await mediaManager.prepareFrameAt(visibleClips, t);
@@ -745,7 +748,7 @@ export function PreviewPanel() {
             off.height = tl.height;
             const ctx = off.getContext('2d');
             if (!ctx) return;
-            ctx.fillStyle = '#0E101A';
+            ctx.fillStyle = resolveTimelineBackgroundColor(tl, t);
             ctx.fillRect(0, 0, off.width, off.height);
             for (const track of orderTracksForComposite(tl.tracks)) {
               if (track.hidden) continue;
