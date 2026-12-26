@@ -95,21 +95,23 @@ it('rejects external images inside nested groups and reports unsupported descend
   expect(analyzeMgFidelity(spec)).toEqual(fidelity);
 });
 
-it('composites repeated frames by index and refreshes caption style over animated layers', () => {
+it('composites semantic layers and captions despite conflicting track indices', () => {
   const { ctx, calls } = canvas();
   setPreviewLayerCache(new LayerCache({ createCanvas: (width, height) =>
     ({ width, height, getContext: () => ctx }) as unknown as HTMLCanvasElement }));
-  function track(index: number, text: string, kind: Track['kind'] = 'animation'): Track {
+  function track(index: number, text: string, kind: Track['kind'] = 'animation', layer?: string): Track {
     const id = String(index);
     const clip = createDefaultClip({ id, track_id: id, kind, duration_sec: 14, text,
       metadata: kind === 'caption' ? {} : { mg_def: { duration_sec: 14,
         elements: [{ type: 'group', children: [{ type: 'text', content: text }] }] } },
     });
-    return { id, index, kind, name: text, clips: [clip], locked: false, muted: false };
+    return { id, index, kind, name: text, clips: [clip], locked: false, muted: false, metadata: { layer } };
   }
-  const cap = track(15, '字幕', 'caption');
+  const cap = track(0, '字幕', 'caption');
   const timeline = { ...createEmptyTimeline('layers'), duration_sec: 14,
-    tracks: [track(8, '强调'), cap, track(2, '底图'), track(4, '主体')] };
+    tracks: [track(2, '强调', 'animation', 'accent_anim'), cap,
+      track(8, '底图', 'animation', 'bg_anim'), track(4, '主体'),
+      { ...track(9, '静音'), muted: true }] };
   for (const t of [1, 9]) {
     cap.clips[0].metadata = { style: { offset_x: t } };
     calls.fillText.mockClear();
