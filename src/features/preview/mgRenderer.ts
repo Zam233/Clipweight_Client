@@ -302,6 +302,10 @@ export function resolveElementProps(
     }
   }
   let eased: number;
+  const curve = CSS_CURVES[easingName];
+  if (!handles && Array.isArray(curve) && (el.type === 'camera' || (V2_TYPES as readonly string[]).includes(el.type))) {
+    handles = { x1: curve[0], y1: curve[1], x2: curve[2], y2: curve[3] };
+  }
   if (handles) {
     eased = cubicBezierEase(raw, handles);
   } else {
@@ -409,13 +413,20 @@ function childrenOf(el: MgElement, depth: number, fidelity: MgFidelity): MgEleme
   return [];
 }
 
+// CSS timing curves used by the backend WAAPI renderer.
+const CSS_CURVES: Record<string, number[]> = {
+  ease: [.25, .1, .25, 1], 'ease-in': [.42, 0, 1, 1], 'ease-out': [0, 0, .58, 1],
+  'ease-in-out': [.42, 0, .58, 1], 'back-out': [.175, .885, .32, 1.275],
+  'elastic-out': [.68, -.55, .265, 1.55], bounce: [.25, .46, .45, .94],
+};
+
 function cameraAt(spec: MgSpec, local: number, fidelity: MgFidelity) {
   if (!spec.camera || typeof spec.camera !== 'object') return null;
   const camera = spec.camera as Record<string, unknown>;
   const duration = num(spec.duration_sec, 0);
   const easing = str(camera.easing, 'linear');
   const keyframes: MgKeyframe[] = Array.isArray(camera.keyframes) && camera.keyframes.length
-    ? camera.keyframes.map(k => ({ easing, ...k }))
+    ? camera.keyframes.map(k => ({ easing: 'linear', ...k }))
     : [
       { time: 0, zoom: num(camera.zoom_from, 1), pan_x: 0, pan_y: 0, easing },
       { time: duration, zoom: num(camera.zoom_to, 1), pan_x: num(camera.pan_x, 0), pan_y: num(camera.pan_y, 0) },
@@ -423,16 +434,13 @@ function cameraAt(spec: MgSpec, local: number, fidelity: MgFidelity) {
   return resolveElementProps({ type: 'camera', zoom: 1, pan_x: 0, pan_y: 0, keyframes }, local, fidelity);
 }
 
-function progressAt(el: MgElement, p: Record<string, unknown>, local: number, duration: number): number {
-  const frames = sortedKeyframes(el);
-  const start = frames[0]?.time ?? 0;
-  const span = (frames.at(-1)?.time ?? duration) - start;
-  return Math.max(0, Math.min(1, num(p.progress, span > 0 ? (local - start) / span : 1)));
+function progressAt(p: Record<string, unknown>, local: number, duration: number): number {
+  return Math.max(0, Math.min(1, num(p.progress, duration > 0 ? local / duration : 1)));
 }
 
 function counterText(el: MgElement, progress: number): string {
   const from = num(el.from_val, 0);
-  const value = from + (num(el.to_val, 0) - from) * progress;
+  const value = (1 - progress) * from + num(el.to_val, 0) * progress;
   const decimals = Math.max(0, Math.min(10, Math.trunc(num(el.decimals, 0))));
   return str(el.prefix) + value.toFixed(decimals) + str(el.suffix);
 }
@@ -919,18 +927,19 @@ export function drawMgFrame(
       let elemW = w;
       let elemH = h;
       if (type === 'text' || type === 'counter') {
-        const content = type === 'counter' ? counterText(el, progressAt(el, p, local, duration)) : str(el.content);
+        const content = type === 'counter' ? counterText(el, progressAt(p, local, duration)) : str(el.content);
         textContent = withParams(content, effParams);
         if (!textContent) continue;
         textFontSize = num(p.font_size, num(el.font_size, hasHeight ? Math.max(24, h * 0.5) : 48));
-        const weight = parseFontWeight(p.font_weight ?? el.font_weight, 600);
+        const weight = parseFontWeight(p.font_weight ?? el.font_weight, type === 'counter' ? 400 : 600);
         const elFontFamily = str(el.font_family, fontFamily);
         const italic = Boolean(el.font_italic);
         textFontStr = `${italic ? 'italic ' : ''}${weight} ${Math.round(textFontSize)}px ${elFontFamily}`;
         ctx.font = textFontStr;
         textLetterSpacing = num(p.letter_spacing, num(el.letter_spacing, 0));
-        textLines = wrapTextLines(ctx, textContent, hasWidth && w > 0 ? w : Infinity, textLetterSpacing);
-        textLineHeight = num(p.line_height, num(el.line_height, 1.25)) * textFontSize;
+        textLines = type === 'counter' ? textContent.split('\n')
+          : wrapTextLines(ctx, textContent, hasWidth && w > 0 ? w : Infinity, textLetterSpacing);
+        textLineHeight = num(p.line_height, num(el.line_height, type === 'counter' ? 1.3 : 1.25)) * textFontSize;
         const measured = Math.max(...textLines.map((ln) => measureTextWidth(ctx, ln, textLetterSpacing)), 1);
         elemW = hasWidth ? Math.max(w, measured) : measured;
         elemH = hasHeight ? Math.max(h, textLineHeight * textLines.length) : textLineHeight * textLines.length;
@@ -966,15 +975,15 @@ export function drawMgFrame(
         const cx = ex + elemW / 2;
         const cy = ey + elemH / 2;
         ctx.translate(cx, cy);
-        if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
         if (sxEl !== 1 || syEl !== 1) ctx.scale(sxEl, syEl);
+        if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
         ctx.translate(-cx, -cy);
       }
       let _clip = p.clip_inset ?? el.clip_inset;
       if (type === 'clip_wipe') {
         // v2 insets are percentages. Legacy MotionSpec always uses design pixels.
         if (!Array.isArray(_clip)) {
-          const hidden = 100 * (1 - progressAt(el, p, local, duration));
+          const hidden = 100 * (1 - progressAt(p, local, duration));
           switch (el.direction) {
             case 'right_to_left': _clip = [0, 0, 0, hidden]; break;
             case 'top_to_bottom': _clip = [0, 0, hidden, 0]; break;
@@ -1007,7 +1016,7 @@ export function drawMgFrame(
       const background = withParams(str(p.background, str(el.background, '')), effParams);
       const card = type === 'backdrop_card';
       const radius = parseRadius(p.border_radius ?? el.border_radius ?? (card ? 16 : 0), elemW, elemH);
-      const boxShadow = parseCssShadow(withParams(str(p.box_shadow, str(el.box_shadow, card ? '0px 8px 24px rgba(0,0,0,0.2)' : '')), effParams));
+      const boxShadow = parseCssShadow(withParams(str(p.box_shadow, str(el.box_shadow, card ? '0px 6px 18px rgba(0,0,0,0.22)' : '')), effParams));
 
       switch (type) {
         case 'group':
@@ -1031,12 +1040,14 @@ export function drawMgFrame(
           }
           const peak = sortedKeyframes(el).reduce((max, k) =>
             Math.max(max, Math.abs(num(propsOf(k).stroke_dashoffset, 0))), Math.abs(num(el.stroke_dashoffset, 0)));
-          const dash = num(el.stroke_dasharray, 0) || peak || (p.progress != null ? pathLength(el, d) : 0);
-          const offset = num(p.stroke_dashoffset, dash * (1 - num(p.progress, 1)));
-          if (dash > 0) {
-            ctx.setLineDash([dash, dash]);
-            ctx.lineDashOffset = offset;
-          }
+          // SVG pathLength normalizes authored dash units. Canvas uses geometric lengths.
+          const units = num(el.stroke_dasharray, 0) || peak || 1;
+          const length = pathLength(el, d) || units;
+          const offset = p.progress != null || p.stroke_dashoffset == null
+            ? 1 - progressAt(p, local, duration) : num(p.stroke_dashoffset, 0) / units;
+          ctx.lineCap = 'round';
+          ctx.setLineDash([length, length]);
+          ctx.lineDashOffset = length * offset;
           ctx.stroke(path);
           break;
         }
@@ -1111,7 +1122,7 @@ export function drawMgFrame(
           const explicitColor = withParams(str(p.color, str(el.color, str(propsObj.color, ''))), effParams);
           const bw = num(p.border_width, num(el.border_width, num(el.stroke_width, 0)));
           const container = type === 'clip_wipe' && Array.isArray(el.children);
-          const fallback = card ? 'rgba(15,23,42,0.78)' : (bw > 0 || container ? '' : color);
+          const fallback = card ? 'rgba(15,23,42,0.72)' : (bw > 0 || container ? '' : color);
           const fillRaw = background || (hasExplicitColor ? explicitColor : fallback);
           if (fillRaw && fillRaw !== 'transparent' && fillRaw !== 'none') {
             applyShadow(ctx, boxShadow);
