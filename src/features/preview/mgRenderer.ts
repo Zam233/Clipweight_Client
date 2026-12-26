@@ -333,7 +333,10 @@ export function resolveElementProps(
       out[key] = av + (bv - av) * eased;
     } else if (key === 'clip_inset' && Array.isArray(av) && Array.isArray(bv)
       && av.length === 4 && bv.length === 4) {
-      out[key] = av.map((v, i) => num(v, 0) + (num(bv[i], 0) - num(v, 0)) * eased);
+      out[key] = av.map((v, i) => {
+        const value = num(v, 0) + (num(bv[i], 0) - num(v, 0)) * eased;
+        return str(v).endsWith('%') || str(bv[i]).endsWith('%') ? value + '%' : value;
+      });
     } else if (NUMBER_PROPS.has(key)) {
       if (key === 'font_weight' && (typeof av === 'string' && !Number.isFinite(Number(av)))) {
         out[key] = av;
@@ -367,12 +370,33 @@ function recordElementFidelity(
   for (const key of ['font_stretch', 'background_size', 'background_position'] as const) {
     if (key in el && !fidelity.approxProps.includes(key)) fidelity.approxProps.push(key);
   }
+  if (num(el.backdrop_blur, 0) > 0 && !fidelity.approxProps.includes('backdrop_blur')) {
+    fidelity.approxProps.push('backdrop_blur');
+  }
   for (const key of ['blur', 'clip_inset', 'mask'] as const) {
-    if (key === 'clip_inset' && el.type === 'clip_wipe' && Array.isArray(p.clip_inset)
+    if (key === 'clip_inset' && (el.type === 'clip_wipe' || el.type === 'group') && Array.isArray(p.clip_inset)
       && p.clip_inset.length === 4) continue;
     if (key in p || key in el) {
       if (!fidelity.approxProps.includes(key)) fidelity.approxProps.push(key);
     }
+  }
+}
+
+// Measure only numeric SVG geometry, never attach a node or parse markup.
+const pathLengths = new WeakMap<MgElement, { d: string; length: number }>();
+function pathLength(el: MgElement, d: string): number {
+  const known = pathLengths.get(el);
+  if (known?.d === d) return known.length;
+  if (typeof document === 'undefined') return 0;
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  if (!path.getTotalLength) return 0;
+  path.setAttribute('d', d);
+  try {
+    const length = path.getTotalLength();
+    pathLengths.set(el, { d, length });
+    return length;
+  } catch {
+    return 0;
   }
 }
 
@@ -409,7 +433,7 @@ function progressAt(el: MgElement, p: Record<string, unknown>, local: number, du
 function counterText(el: MgElement, progress: number): string {
   const from = num(el.from_val, 0);
   const value = from + (num(el.to_val, 0) - from) * progress;
-  const decimals = Math.max(0, Math.min(100, Math.trunc(num(el.decimals, 0))));
+  const decimals = Math.max(0, Math.min(10, Math.trunc(num(el.decimals, 0))));
   return str(el.prefix) + value.toFixed(decimals) + str(el.suffix);
 }
 
@@ -430,7 +454,7 @@ export function analyzeMgFidelity(
   function visit(elements: MgElement[], depth: number) {
     for (const el of elements) {
       if (!el) continue;
-      if (el.type === 'group') visit(childrenOf(el, depth, fidelity), depth + 1);
+      if (el.type === 'group' || el.type === 'clip_wipe') visit(childrenOf(el, depth, fidelity), depth + 1);
       const type = str(el.type) as MgElementType;
       if (!MG_ELEMENT_TYPES.includes(type)) {
         if (!fidelity.unsupportedTypes.includes(type)) fidelity.unsupportedTypes.push(type);
@@ -958,10 +982,11 @@ export function drawMgFrame(
             default: _clip = [0, hidden, 0, 0];
           }
         }
-        if (Array.isArray(_clip)) _clip = _clip.map((v, i) => num(v, 0) * (i % 2 ? elemW : elemH) / 100);
       }
       if (Array.isArray(_clip) && _clip.length === 4) {
-        const [ct, cr, cb, cl] = _clip.map((v) => num(v, 0));
+        const [ct, cr, cb, cl] = _clip.map((v, i) =>
+          type === 'clip_wipe' || str(v).endsWith('%')
+            ? num(v, 0) * (i % 2 ? elemW : elemH) / 100 : num(v, 0));
         ctx.beginPath();
         ctx.rect(ex + cl, ey + ct, Math.max(0, elemW - cl - cr), Math.max(0, elemH - ct - cb));
         ctx.clip();
@@ -991,21 +1016,28 @@ export function drawMgFrame(
           break;
         case 'svg_path': {
           const d = str(el.d).trim();
-          if (!/^[Mm][MmZzLlHhVvCcSsQqTtAaEe0-9.,+\s-]+$/.test(d) || typeof Path2D === 'undefined') {
+          if (d.length > 65536 || !/^[Mm][MmZzLlHhVvCcSsQqTtAaEe0-9.,+\s-]+$/.test(d) || typeof Path2D === 'undefined') {
             if (!fidelity.unsupportedProps.includes('d')) fidelity.unsupportedProps.push('d');
             break;
           }
           ctx.translate(ex, ey);
           ctx.strokeStyle = withParams(str(p.stroke_color, str(el.stroke_color, color)), effParams);
           ctx.lineWidth = num(p.stroke_width, num(el.stroke_width, 2));
-          const offset = num(p.stroke_dashoffset, 0);
-          const dash = sortedKeyframes(el).reduce((max, k) =>
+          const path = new Path2D(d);
+          const fill = withParams(str(el.fill_color), effParams);
+          if (fill && fill !== 'none') {
+            ctx.fillStyle = fill;
+            ctx.fill(path);
+          }
+          const peak = sortedKeyframes(el).reduce((max, k) =>
             Math.max(max, Math.abs(num(propsOf(k).stroke_dashoffset, 0))), Math.abs(num(el.stroke_dashoffset, 0)));
+          const dash = num(el.stroke_dasharray, 0) || peak || (p.progress != null ? pathLength(el, d) : 0);
+          const offset = num(p.stroke_dashoffset, dash * (1 - num(p.progress, 1)));
           if (dash > 0) {
             ctx.setLineDash([dash, dash]);
             ctx.lineDashOffset = offset;
           }
-          ctx.stroke(new Path2D(d));
+          ctx.stroke(path);
           break;
         }
         case 'counter':
@@ -1078,7 +1110,9 @@ export function drawMgFrame(
           const hasExplicitColor = p.color != null || el.color != null || propsObj.color != null;
           const explicitColor = withParams(str(p.color, str(el.color, str(propsObj.color, ''))), effParams);
           const bw = num(p.border_width, num(el.border_width, num(el.stroke_width, 0)));
-          const fillRaw = background || (hasExplicitColor ? explicitColor : card ? 'rgba(15,23,42,0.78)' : (bw > 0 ? '' : color));
+          const container = type === 'clip_wipe' && Array.isArray(el.children);
+          const fallback = card ? 'rgba(15,23,42,0.78)' : (bw > 0 || container ? '' : color);
+          const fillRaw = background || (hasExplicitColor ? explicitColor : fallback);
           if (fillRaw && fillRaw !== 'transparent' && fillRaw !== 'none') {
             applyShadow(ctx, boxShadow);
             ctx.fillStyle = resolveFillStyle(ctx, fillRaw, ex, ey, elemW, elemH);
@@ -1103,6 +1137,10 @@ export function drawMgFrame(
               ctx.stroke();
             }
             clearShadow(ctx);
+          }
+          if (container) {
+            ctx.translate(ex, ey);
+            drawElements(childrenOf(el, depth, fidelity), elemW, elemH, depth + 1);
           }
           break;
         }
