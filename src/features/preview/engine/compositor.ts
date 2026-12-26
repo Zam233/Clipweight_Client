@@ -12,7 +12,7 @@
  */
 import { t as i18nT } from '@/i18n';
 import { TRACK_COLORS } from '@/types/timeline';
-import type { Clip, Keyframe, Timeline, Track } from '@/types/timeline';
+import type { Clip, Keyframe, MaskRect, Timeline, Track } from '@/types/timeline';
 import { captionFontSize, textLayout } from '../captionLayout';
 import { drawChapterOverlays, drawProductionCaption } from './subtitleOverlayRenderer';
 import { orderTracksForComposite } from '../compositeOrder';
@@ -24,7 +24,13 @@ import type { FrameRect } from '../frameGeometry';
 import { clamp } from '@/lib/utils';
 import { secondsToFrame } from '@/lib/mediaTime';
 import { mediaManager } from '@/services/media/mediaManager';
-import { interpolateProperties } from '@/features/timeline/engine/easing';
+import {
+  EasingFunctions,
+  cubicBezierEase,
+  interpolateProperties,
+  normalizeBezier,
+  type EasingName,
+} from '@/features/timeline/engine/easing';
 import { contentKey, getPreviewLayerCache, quantize, type Layer2DContext } from '../layerCache';
 import type { FramePerf } from '../perf';
 
@@ -145,6 +151,196 @@ export interface TransitionGeometry {
   dx: number;
   /** 可见宽度（像素）：wipe 转场用；null = 不裁剪 */
   clipW: number | null;
+}
+
+/** M4：解析后的视频构图运镜状态（identity 见 `IDENTITY_FRAMING`）。 */
+export interface ResolvedFraming {
+  /** 是否存在可用的 framing_keyframes（缺省/空数组/非法输入时为 false） */
+  active: boolean;
+  /** 缩放倍率（identity = 1） */
+  scale: number;
+  /** 相对画面中心的归一化水平平移（identity = 0） */
+  translateX: number;
+  /** 相对画面中心的归一化垂直平移（identity = 0） */
+  translateY: number;
+  /** 归一化源裁切框（x/y/w/h，0..1；null = 不裁切） */
+  cropRect: MaskRect | null;
+  /** 输出画幅像素的圆角半径（identity = 0） */
+  borderRadius: number;
+}
+
+export const IDENTITY_FRAMING: ResolvedFraming = {
+  active: false,
+  scale: 1,
+  translateX: 0,
+  translateY: 0,
+  cropRect: null,
+  borderRadius: 0,
+};
+
+const FRAMING_EASING_ALIASES: Record<string, EasingName> = {
+  ease: 'ease-in-out',
+  'ease-in-out': 'ease-in-out',
+  easeinout: 'ease-in-out',
+  smooth: 'ease-in-out',
+  smoothstep: 'ease-in-out',
+  'ease-in': 'ease-in',
+  easein: 'ease-in',
+  'ease-out': 'ease-out',
+  easeout: 'ease-out',
+  'back-out': 'ease-out-back',
+  'elastic-out': 'ease-out-elastic',
+  bounce: 'ease-out-bounce',
+};
+
+function framingNumber(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+function framingCropRect(raw: unknown): MaskRect | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const x = framingNumber(rec.x);
+  const y = framingNumber(rec.y);
+  const w = framingNumber(rec.w);
+  const h = framingNumber(rec.h);
+  if (x == null || y == null || w == null || h == null) return null;
+  const cx = clamp(x, 0, 0.999);
+  const cy = clamp(y, 0, 0.999);
+  const cw = clamp(w, 0.001, 1 - cx);
+  const ch = clamp(h, 0.001, 1 - cy);
+  if (!(cw > 0 && ch > 0)) return null;
+  return { x: cx, y: cy, w: cw, h: ch };
+}
+
+function resolveFramingEasing(raw: unknown): (progress: number) => number {
+  if (Array.isArray(raw) && raw.length === 4) {
+    const handles = normalizeBezier({ x1: raw[0], y1: raw[1], x2: raw[2], y2: raw[3] });
+    if (handles) return (progress) => cubicBezierEase(progress, handles);
+  }
+  if (typeof raw === 'string') {
+    const s = raw.trim();
+    if (!s) return EasingFunctions.linear;
+    const cubic = /^cubic-bezier\(([^)]+)\)$/i.exec(s);
+    if (cubic) {
+      const parts = cubic[1].split(',').map((v) => Number(v.trim()));
+      if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
+        const handles = normalizeBezier({ x1: parts[0], y1: parts[1], x2: parts[2], y2: parts[3] });
+        if (handles) return (progress) => cubicBezierEase(progress, handles);
+      }
+    }
+    const normalized = s
+      .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+      .toLowerCase()
+      .replace(/[\s_]+/g, '-');
+    const mapped = FRAMING_EASING_ALIASES[normalized] ?? normalized;
+    const fns = EasingFunctions as Record<string, (progress: number) => number>;
+    if (Object.prototype.hasOwnProperty.call(fns, mapped)) return fns[mapped];
+  }
+  return EasingFunctions.linear;
+}
+
+interface NormalizedFramingKeyframe {
+  timeSec: number;
+  scale: number;
+  translateX: number;
+  translateY: number;
+  cropRect: MaskRect | null;
+  borderRadius: number;
+  easing: unknown;
+}
+
+function normalizeFramingKeyframes(raw: unknown): NormalizedFramingKeyframe[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NormalizedFramingKeyframe[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const timeSec = framingNumber(rec.time_sec);
+    if (timeSec == null) continue;
+    const scaleRaw = framingNumber(rec.scale);
+    const scale = scaleRaw != null && scaleRaw > 0 ? scaleRaw : 1;
+    const radiusRaw = framingNumber(rec.border_radius);
+    const borderRadius = radiusRaw != null && radiusRaw > 0 ? radiusRaw : 0;
+    out.push({
+      timeSec,
+      scale,
+      translateX: framingNumber(rec.translate_x) ?? 0,
+      translateY: framingNumber(rec.translate_y) ?? 0,
+      cropRect: framingCropRect(rec.crop_rect),
+      borderRadius,
+      easing: rec.easing,
+    });
+  }
+  out.sort((a, b) => a.timeSec - b.timeSec);
+  return out;
+}
+
+function framingFromKeyframe(kf: NormalizedFramingKeyframe): ResolvedFraming {
+  return {
+    active: true,
+    scale: kf.scale,
+    translateX: kf.translateX,
+    translateY: kf.translateY,
+    cropRect: kf.cropRect ? { ...kf.cropRect } : null,
+    borderRadius: kf.borderRadius,
+  };
+}
+
+/**
+ * M4/F4.1：对 framing_keyframes 按 clip-local 秒做平滑插值。
+ *
+ * 缺省/空数组/全非法条目时返回 identity（scale=1、translate=0、无裁切/圆角），
+ * 保证 legacy clip 与 standard video 行为完全不变。
+ */
+export function interpolateFramingAt(rawKeyframes: unknown, timeSec: number): ResolvedFraming {
+  const kfs = normalizeFramingKeyframes(rawKeyframes);
+  if (kfs.length === 0) return { ...IDENTITY_FRAMING };
+  const t = Number.isFinite(timeSec) ? timeSec : 0;
+  if (t <= kfs[0].timeSec) return framingFromKeyframe(kfs[0]);
+  const last = kfs[kfs.length - 1];
+  if (t >= last.timeSec) return framingFromKeyframe(last);
+
+  let lo = 0;
+  let hi = kfs.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (kfs[mid].timeSec <= t) lo = mid; else hi = mid;
+  }
+  const prev = kfs[lo];
+  const next = kfs[hi];
+  const span = next.timeSec - prev.timeSec;
+  const rawProgress = span > 0 ? clamp((t - prev.timeSec) / span, 0, 1) : 1;
+  const ease = resolveFramingEasing(prev.easing ?? next.easing);
+  const eased = ease(rawProgress);
+  const lerp = (a: number, b: number) => a + (b - a) * eased;
+  const scale = Math.max(0.01, lerp(prev.scale, next.scale));
+  const translateX = lerp(prev.translateX, next.translateX);
+  const translateY = lerp(prev.translateY, next.translateY);
+  const borderRadius = Math.max(0, lerp(prev.borderRadius, next.borderRadius));
+  let cropRect: MaskRect | null = null;
+  if (prev.cropRect || next.cropRect) {
+    const a = prev.cropRect ?? { x: 0, y: 0, w: 1, h: 1 };
+    const b = next.cropRect ?? { x: 0, y: 0, w: 1, h: 1 };
+    cropRect = {
+      x: clamp(lerp(a.x, b.x), 0, 1),
+      y: clamp(lerp(a.y, b.y), 0, 1),
+      w: clamp(lerp(a.w, b.w), 0.001, 1),
+      h: clamp(lerp(a.h, b.h), 0.001, 1),
+    };
+  }
+  return { active: true, scale, translateX, translateY, cropRect, borderRadius };
+}
+
+/** 从视频 clip 顶层 framing_keyframes 解析 timeline 时间点的 framing（clip-local 时间）。 */
+export function resolveClipFraming(clip: Clip, timelineTimeSec: number): ResolvedFraming {
+  const localTimeSec = timelineTimeSec - (clip.start_sec || 0);
+  return interpolateFramingAt(clip.framing_keyframes, localTimeSec);
 }
 
 /** 预览循环时钟（performance.now 优先） */
@@ -476,6 +672,7 @@ interface ClipPaintEnv {
   perf?: FramePerf;
   now: () => number;
   playing?: boolean;
+  framing?: ResolvedFraming | null;
 }
 
 function paintClipContent(
@@ -520,7 +717,15 @@ function paintClipContent(
           mediaManager.seekVideo(clip.asset_id, sourceT);
           if (env.perf) env.perf.resolveMs += env.now() - seekStart;
         }
-        drawMediaFit(ctx, videoEl, fx, fy, fw, fh, tf, clip.image_fit ?? 'cover', clip.image_rect ?? null);
+        drawMediaFit(
+          ctx,
+          videoEl,
+          fx, fy, fw, fh,
+          tf,
+          clip.image_fit ?? 'cover',
+          clip.image_rect ?? null,
+          env.framing,
+        );
         drewReal = true;
       }
 
@@ -914,8 +1119,11 @@ export function drawClipToPreview(
     perf.layers += 1;
   }
 
+  // M4/F4.1：仅 video clip 消费顶层 framing_keyframes；undefined/空即 identity
+  const framing = track.kind === 'video' ? resolveClipFraming(clip, t) : null;
+
   const env: ClipPaintEnv = {
-    tf, localT, speed, sourceTimeSec, color, opacity, entry, perf, now: perfNow, playing,
+    tf, localT, speed, sourceTimeSec, color, opacity, entry, perf, now: perfNow, playing, framing,
   };
 
   ctx.save();
@@ -956,10 +1164,22 @@ export function drawClipToPreview(
     const sourceFrame = track.kind === 'video' && entry?.videoEl
       ? secondsToFrame(sourceTimeSec + clip.source_offset_sec, sourceFps)
       : -1;
+    const framingKey = framing?.active
+      ? [
+          quantize(framing.scale, 4),
+          quantize(framing.translateX, 4),
+          quantize(framing.translateY, 4),
+          quantize(framing.borderRadius, 2),
+          framing.cropRect
+            ? `${quantize(framing.cropRect.x, 4)},${quantize(framing.cropRect.y, 4)},${quantize(framing.cropRect.w, 4)},${quantize(framing.cropRect.h, 4)}`
+            : '',
+        ].join(',')
+      : '';
     const key = contentKey('media', [
       track.kind, clip.asset_id, clip.id, sourceFrame, previewMediaVersion,
       quantize(fx, 1), quantize(fy, 1), quantize(fw, 1), quantize(fh, 1), quantize(dpr, 2),
       quantize(tf.x), quantize(tf.y), quantize(tf.scale), quantize(tf.rotation),
+      framingKey,
       clip.image_fit ?? 'cover',
       clip.image_rect ? `${clip.image_rect.x},${clip.image_rect.y},${clip.image_rect.w},${clip.image_rect.h}` : '',
       clip.text ?? '', clip.font ?? '', clip.font_size ?? '', clip.font_weight ?? '',
@@ -1083,6 +1303,126 @@ function drawErrorPlaceholder(
   ctx.textBaseline = 'alphabetic';
 }
 
+function clipRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number, radius: number,
+): void {
+  const rr = Math.max(0, Math.min(radius, w / 2, h / 2));
+  ctx.beginPath();
+  const roundedCtx = ctx as CanvasRenderingContext2D & {
+    roundRect?: (rx: number, ry: number, rw: number, rh: number, rr: number) => void;
+  };
+  if (typeof roundedCtx.roundRect === 'function') {
+    roundedCtx.roundRect(x, y, w, h, rr);
+  } else if (typeof ctx.arcTo === 'function') {
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  } else {
+    ctx.rect(x, y, w, h);
+  }
+  ctx.clip();
+}
+
+/**
+ * M4/F4.1：把视频按 framing_keyframes 解析结果平滑缩放/平移/圆角裁切。
+ *
+ * 坐标系约定（与 Suite 5 及后端 framing 语义一致）：
+ * 1. 先平移到 `画面中心 + (translate_x + tf.x) * fw/fh`（平移不随缩放缩放）；
+ * 2. 再 `scale(framing.scale * tf.scale)`，让画布矩阵直接携带 scale / 平移；
+ * 3. 在缩放后的本地坐标以 `(0,0)` 为中心绘制拟合后的画面，圆角半径按输出像素折算回本地坐标；
+ * 4. crop_rect 为归一化源裁切框，先裁源再按 cover/contain/free 拟合到画幅。
+ */
+function drawMediaFitWithFraming(
+  ctx: CanvasRenderingContext2D,
+  src: HTMLVideoElement | HTMLImageElement,
+  sw: number,
+  sh: number,
+  fx: number, fy: number, fw: number, fh: number,
+  tf: Transform2D,
+  fit: 'cover' | 'contain' | 'free',
+  imageRect: { x: number; y: number; w: number; h: number } | null,
+  framing: ResolvedFraming,
+): void {
+  const tfScale = tf.scale > 0 ? tf.scale : 1;
+  const totalScale = Math.max(0.01, framing.scale * tfScale);
+  const centerX = fx + fw / 2;
+  const centerY = fy + fh / 2;
+  const offsetX = (framing.translateX + tf.x) * fw;
+  const offsetY = (framing.translateY + tf.y) * fh;
+
+  const crop = framing.cropRect ?? { x: 0, y: 0, w: 1, h: 1 };
+  const cropX = clamp(crop.x, 0, 0.999) * sw;
+  const cropY = clamp(crop.y, 0, 0.999) * sh;
+  const cropW = Math.max(1, clamp(crop.w, 0.001, 1) * sw);
+  const cropH = Math.max(1, clamp(crop.h, 0.001, 1) * sh);
+
+  let destX = -fw / 2;
+  let destY = -fh / 2;
+  let destW = fw;
+  let destH = fh;
+  let srcX = cropX;
+  let srcY = cropY;
+  let srcW = cropW;
+  let srcH = cropH;
+
+  if (fit === 'free' && imageRect) {
+    destW = Math.max(1, imageRect.w * fw);
+    destH = Math.max(1, imageRect.h * fh);
+    destX = (imageRect.x + imageRect.w / 2 - 0.5) * fw - destW / 2;
+    destY = (imageRect.y + imageRect.h / 2 - 0.5) * fh - destH / 2;
+  } else if (fit === 'contain') {
+    const subAspect = cropW / cropH;
+    const dstAspect = fw / fh;
+    let dw = fw;
+    let dh = fh;
+    if (subAspect > dstAspect) {
+      dh = fw / subAspect;
+    } else {
+      dw = fh * subAspect;
+    }
+    destW = dw;
+    destH = dh;
+    destX = -dw / 2;
+    destY = -dh / 2;
+  } else {
+    const subAspect = cropW / cropH;
+    const dstAspect = fw / fh;
+    if (subAspect > dstAspect) {
+      srcW = cropH * dstAspect;
+      srcX = cropX + (cropW - srcW) / 2;
+      srcY = cropY;
+      srcH = cropH;
+    } else {
+      srcH = cropW / dstAspect;
+      srcY = cropY + (cropH - srcH) / 2;
+      srcX = cropX;
+      srcW = cropW;
+    }
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(fx, fy, fw, fh);
+  ctx.clip();
+
+  ctx.translate(centerX + offsetX, centerY + offsetY);
+  if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
+  ctx.scale(totalScale, totalScale);
+
+  if (framing.borderRadius > 0) {
+    clipRoundedRect(ctx, destX, destY, destW, destH, framing.borderRadius / totalScale);
+  }
+
+  try {
+    ctx.drawImage(src, srcX, srcY, srcW, srcH, destX, destY, destW, destH);
+  } catch { /* frame not ready */ }
+  ctx.restore();
+}
+
 /** WP-2.2：支持 cover / contain / free（配合 image_rect）的统一媒体绘制。 */
 export function drawMediaFit(
   ctx: CanvasRenderingContext2D,
@@ -1091,10 +1431,16 @@ export function drawMediaFit(
   tf: Transform2D,
   fit: 'cover' | 'contain' | 'free' = 'cover',
   imageRect: { x: number; y: number; w: number; h: number } | null = null,
+  framing?: ResolvedFraming | null,
 ): void {
   const sw = (src as HTMLVideoElement).videoWidth || (src as HTMLImageElement).naturalWidth;
   const sh = (src as HTMLVideoElement).videoHeight || (src as HTMLImageElement).naturalHeight;
   if (!sw || !sh) return;
+
+  if (framing?.active) {
+    drawMediaFitWithFraming(ctx, src, sw, sh, fx, fy, fw, fh, tf, fit, imageRect, framing);
+    return;
+  }
 
   ctx.save();
   ctx.beginPath();
