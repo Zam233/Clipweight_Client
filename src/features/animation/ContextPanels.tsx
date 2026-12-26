@@ -2,6 +2,7 @@ import type { AnimationCall, AnimationContext } from './contextApi';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { AnimationBriefCard } from './BriefAndStyle';
+import { asText, textList } from '@/lib/render';
 
 export function ContextInspector({ ctx }: { ctx: AnimationContext | null }) {
   useTranslation();
@@ -43,6 +44,19 @@ export function CallDetailDrawer({ call, onClose }: { call: AnimationCall | null
   );
 }
 
+function findingLines(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const rec = item as Record<string, unknown>;
+        return asText(rec.observation ?? rec.message ?? rec.detail ?? rec);
+      }
+      return asText(item);
+    })
+    .filter((line) => line !== '');
+}
+
 export function QAReportPanel({ ctx }: { ctx: AnimationContext | null }) {
   useTranslation();
   const shots = Array.isArray((ctx?.blackboard as { shots?: unknown[] } | undefined)?.shots)
@@ -51,12 +65,44 @@ export function QAReportPanel({ ctx }: { ctx: AnimationContext | null }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 }}>
       {shots.map((s, i) => {
-        const qa = (s.last_qa as { ok?: boolean; text_issues?: string[]; motion_issues?: string[] } | undefined) ?? {};
+        const qa = (s.last_qa as {
+          ok?: boolean;
+          errors?: unknown;
+          text_issues?: unknown;
+          motion_issues?: unknown;
+          visual_status?: unknown;
+          evidence_status?: unknown;
+          degraded_reasons?: unknown;
+          findings?: unknown;
+          checked_frames?: unknown;
+        } | undefined) ?? {};
+        const visualStatus = asText(qa.visual_status).trim().toLowerCase();
+        const failed = qa.ok === false || visualStatus === 'failed' || visualStatus === 'blocked';
+        const degraded = !failed && visualStatus === 'degraded';
+        const statusLabel = failed ? 'qa_failed' : degraded ? 'visual_degraded' : 'passed';
+        const statusColor = failed ? '#dc2626' : degraded ? '#d97706' : '#16a34a';
+        const issues = [
+          ...textList(qa.text_issues),
+          ...textList(qa.motion_issues),
+          ...textList(qa.errors),
+        ];
+        const reasons = textList(qa.degraded_reasons);
+        const findings = findingLines(qa.findings);
+        const evidence = asText(qa.evidence_status);
+        const frames = asText(qa.checked_frames);
         return (
           <div key={i} style={{ border: '1px solid rgba(255,255,255,.12)', borderRadius: 6, padding: 6 }}>
-            <div><b>shot {String(s.index ?? i + 1)}</b> · <span style={{ color: qa.ok ? '#16a34a' : '#dc2626' }}>{qa.ok ? 'passed' : 'qa_failed'}</span></div>
-            {(qa.text_issues ?? []).map((x, j) => <div key={j} style={{ color: '#fbbf24' }}>{x}</div>)}
-            {(qa.motion_issues ?? []).map((x, j) => <div key={j} style={{ color: '#fbbf24' }}>{x}</div>)}
+            <div>
+              <b>shot {asText(s.index ?? i + 1)}</b>
+              {' · '}
+              <span style={{ color: statusColor }}>{statusLabel}</span>
+              {visualStatus ? <span style={{ opacity: 0.7 }}>{` · visual:${visualStatus}`}</span> : null}
+              {evidence ? <span style={{ opacity: 0.7 }}>{` · evidence:${evidence}`}</span> : null}
+              {frames ? <span style={{ opacity: 0.7 }}>{` · frames:${frames}`}</span> : null}
+            </div>
+            {issues.map((x, j) => <div key={`issue-${j}`} style={{ color: '#fbbf24' }}>{x}</div>)}
+            {reasons.map((x, j) => <div key={`reason-${j}`} style={{ color: '#d97706' }}>{x}</div>)}
+            {findings.map((x, j) => <div key={`finding-${j}`} style={{ color: '#f87171' }}>{x}</div>)}
           </div>
         );
       })}
