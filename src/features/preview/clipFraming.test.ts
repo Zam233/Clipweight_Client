@@ -434,6 +434,10 @@ describe('compositor video framing_keyframes (M4 / F4.1)', () => {
     const videoDraw0 = commands0.find((c) => c.op === 'drawImage' && c.layerCanvas);
     expect(videoDraw0).toBeDefined();
     expect(videoDraw0!.matrix).toEqual([1, 0, 0, 1, 480, 270]);
+    const overlayAt0 = commands0.find(
+      (c) => c.op === 'fillText' && c.args[0] === 'SIDEBAR_CARD',
+    );
+    expect(overlayAt0).toBeDefined();
 
     // t=1：scale 0.8，左移 -0.125 画幅宽，下移 +0.025 画幅高
     const commands1 = sample(1);
@@ -472,8 +476,10 @@ describe('compositor video framing_keyframes (M4 / F4.1)', () => {
     expect(overlayIndex).toBeGreaterThan(-1);
     expect(videoBlitIndex).toBeGreaterThan(-1);
     expect(overlayIndex).toBeGreaterThan(videoBlitIndex);
-    expect(commands2[overlayIndex].matrix[0]).toBeCloseTo(1, 5);
-    expect(commands2[overlayIndex].matrix[3]).toBeCloseTo(1, 5);
+    // 叠加层只携带自身设计分辨率缩放（1920→960 的 0.5），不跟随视频 framing 的 0.6
+    expect(commands2[overlayIndex].matrix).toEqual(overlayAt0!.matrix);
+    expect(commands2[overlayIndex].matrix[0]).toBeCloseTo(0.5, 5);
+    expect(commands2[overlayIndex].matrix[3]).toBeCloseTo(0.5, 5);
 
     // 后续 standard video clip 复位 identity（scale=1 / translate 0 / 无圆角）
     const commandsStd = sample(4);
