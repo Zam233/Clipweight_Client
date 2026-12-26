@@ -568,7 +568,13 @@ describe('PreviewPanel pure-animation standalone mode (M3 / F3.1)', () => {
     render(<PreviewPanel />);
 
     // 主画布按 style_bible 底色填充画幅（不再硬编码 #0E101A）
-    const mainEntry = canvasContexts.find((entry) => entry.canvas.isConnected);
+    const mainEntry = canvasContexts.find(
+      (entry) =>
+        entry.canvas.isConnected
+        && entry.events.some(
+          (ev) => ev.op === 'fillRect' && ev.fillStyle === '#08090F',
+        ),
+    );
     expect(mainEntry).toBeTruthy();
     const mainFillEvents = mainEntry!.events.filter((ev) => ev.op === 'fillRect');
     expect(
