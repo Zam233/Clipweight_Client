@@ -119,3 +119,24 @@ it('composites repeated frames by index and refreshes caption style over animate
     expect(useMgFidelityStore.getState().clipCount).toBe(0);
   }
 });
+
+it('keeps compiler percentage units on groups and clips child strokes inside wipes', () => {
+  vi.stubGlobal('Path2D', class { constructor(public d: string) {} });
+  const { ctx, calls } = canvas();
+  const spec: MgSpec = { duration_sec: 2, width: 800, height: 400, elements: [{
+    type: 'group', width: 360, height: 80, keyframes: [
+      { time: 0, clip_inset: [0, '100%', 0, 0] }, { time: 2, clip_inset: [0, '0%', 0, 0] },
+    ], children: [{ type: 'clip_wipe', width: 300, height: 80, direction: 'right_to_left',
+      children: [{ type: 'svg_path', d: 'M0 0 L300 0', stroke_dasharray: 300,
+        keyframes: [{ time: 0, progress: 0 }, { time: 2, progress: 1 }] }],
+    }],
+  }] };
+  const fid = emptyFidelity();
+  drawMgFrame(ctx, spec, 1, box, fid);
+  expect(calls.rect).toHaveBeenCalledWith(0, 0, 180, 80);
+  expect(calls.rect).toHaveBeenCalledWith(150, 0, 150, 80);
+  expect(calls.lineDashOffset).toBe(150);
+  expect(calls.fillRect).not.toHaveBeenCalled();
+  expect(fid).toEqual(emptyFidelity());
+  expect(analyzeMgFidelity(spec, 1)).toEqual(fid);
+});
