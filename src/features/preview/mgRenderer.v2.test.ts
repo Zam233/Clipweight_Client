@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+import { createDefaultClip, createEmptyTimeline, type Track } from '@/types/timeline';
+import { compositeTimelineClips } from './engine/compositor';
+import { getPreviewLayerCache, LayerCache, setPreviewLayerCache } from './layerCache';
+import { resetMgFidelity, useMgFidelityStore } from './mgFidelity';
+import { analyzeMgFidelity, drawMgFrame, emptyFidelity, type MgSpec } from './mgRenderer';
+
+const box = { x: 0, y: 0, w: 800, h: 400 };
+const originalCache = getPreviewLayerCache();
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setPreviewLayerCache(originalCache);
+  resetMgFidelity();
+});
+
+function canvas() {
+  const calls = {
+    globalAlpha: 1, beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+    save: vi.fn(), restore: vi.fn(), translate: vi.fn(), scale: vi.fn(), rotate: vi.fn(),
+    roundRect: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), fillText: vi.fn(), stroke: vi.fn(),
+    setLineDash: vi.fn(), lineDashOffset: 0, setTransform: vi.fn(), clearRect: vi.fn(),
+    drawImage: vi.fn(), measureText: (s: string) => ({ width: s.length * 10 }),
+  };
+  return { calls, ctx: calls as unknown as CanvasRenderingContext2D };
+}
+
+it('animates the compact camera, stroke, percentage insets and implicit countdown on the same clock', () => {
+  vi.stubGlobal('Path2D', class { constructor(public d: string) {} });
+  const { ctx, calls } = canvas();
+  const spec: MgSpec = {
+    duration_sec: 8, width: 800, height: 400,
+    camera: { zoom_from: 1, zoom_to: 1.2, pan_x: -60, pan_y: 30, easing: 'linear' },
+    elements: [
+      { type: 'backdrop_card', width: 320, height: 100, border_radius: 12 },
+      { type: 'svg_path', d: 'M0 5 Q40 0 80 5', stroke_width: 3, keyframes: [
+        { time: 0, stroke_dashoffset: 90 }, { time: 8, stroke_dashoffset: 0 },
+      ] },
+      { type: 'clip_wipe', x: 10, y: 20, width: 320, height: 100, keyframes: [
+        { time: 0, clip_inset: [20, 100, 0, 0] }, { time: 8, clip_inset: [0, 0, 0, 0] },
+      ] },
+      { type: 'group', x: 25, y: 15, rotate: 90, scale: 2, children: [
+        { type: 'counter', from_val: 5, to_val: -10, decimals: 2, prefix: 'Δ', suffix: '%',
+          keyframes: [{ time: 0, opacity: 0 }, { time: 1, opacity: 1 }, { time: 8, opacity: 1 }] },
+      ] },
+    ],
+  };
+  const fidelity = emptyFidelity();
+  drawMgFrame(ctx, spec, 4, box, fidelity);
+  expect(calls.translate).toHaveBeenCalledWith(370, 215);
+  expect(calls.scale).toHaveBeenCalledWith(1.1, 1.1);
+  expect(calls.roundRect).toHaveBeenCalledWith(0, 0, 320, 100, 12);
+  expect(calls.setLineDash).toHaveBeenCalledWith([90, 90]);
+  expect(calls.lineDashOffset).toBe(45);
+  expect(calls.stroke).toHaveBeenCalledWith(expect.objectContaining({ d: 'M0 5 Q40 0 80 5' }));
+  expect(calls.rect).toHaveBeenCalledWith(10, 30, 160, 90);
+  expect(calls.rotate).toHaveBeenCalledWith(Math.PI / 2);
+  expect(calls.scale).toHaveBeenCalledWith(2, 2);
+  expect(calls.translate).toHaveBeenCalledWith(25, 15);
+  expect(calls.fillText.mock.calls[0][0]).toBe('Δ-2.50%');
+  expect(calls.save.mock.calls.length).toBe(calls.restore.mock.calls.length);
+  expect(fidelity).toEqual(emptyFidelity());
+  expect(analyzeMgFidelity(spec, 4)).toEqual(emptyFidelity());
+});
+
+it('uses independent camera keyframes and explicit reveal progress', () => {
+  const { ctx, calls } = canvas();
+  drawMgFrame(ctx, { width: 800, height: 400, duration_sec: 8,
+    camera: { keyframes: [{ time: 0, zoom: 1 }, { time: 4, zoom: 2, pan_x: 40 }] },
+    elements: [
+      { type: 'clip_wipe', direction: 'bottom_to_top', width: 200, height: 80, progress: 0.75 },
+      { type: 'counter', from_val: 10, to_val: 60, keyframes: [
+        { time: 0, properties: { progress: 0 } }, { time: 4, properties: { progress: 0.8 } },
+      ] },
+    ],
+  }, 2, box);
+  expect(calls.translate).toHaveBeenCalledWith(420, 200);
+  expect(calls.scale).toHaveBeenCalledWith(1.5, 1.5);
+  expect(calls.rect).toHaveBeenCalledWith(0, 20, 200, 60);
+  expect(calls.fillText.mock.calls[0][0]).toBe('30');
+});
+
+it('rejects external images inside nested groups and reports unsupported descendants', () => {
+  const image = vi.fn();
+  vi.stubGlobal('Image', image);
+  const spec = { elements: [{ type: 'group', children: [{ type: 'group', children: [
+    { type: 'image', src: '//example.invalid/p.png' }, { type: 'image', src: 'HTTPS://example.invalid/a' },
+    { type: 'unknown' },
+  ] }] }] };
+  const fidelity = emptyFidelity();
+  drawMgFrame(canvas().ctx, spec, 0, box, fidelity);
+  expect(image).not.toHaveBeenCalled();
+  expect(fidelity.blockedResources).toHaveLength(2);
+  expect(fidelity.unsupportedTypes).toEqual(['unknown']);
+  expect(analyzeMgFidelity(spec)).toEqual(fidelity);
+});
+
+it('composites repeated frames by index and refreshes caption style over animated layers', () => {
+  const { ctx, calls } = canvas();
+  setPreviewLayerCache(new LayerCache({ createCanvas: (width, height) =>
+    ({ width, height, getContext: () => ctx }) as unknown as HTMLCanvasElement }));
+  function track(index: number, text: string, kind: Track['kind'] = 'animation'): Track {
+    const id = String(index);
+    const clip = createDefaultClip({ id, track_id: id, kind, duration_sec: 14, text,
+      metadata: kind === 'caption' ? {} : { mg_def: { duration_sec: 14,
+        elements: [{ type: 'group', children: [{ type: 'text', content: text }] }] } },
+    });
+    return { id, index, kind, name: text, clips: [clip], locked: false, muted: false };
+  }
+  const cap = track(15, '字幕', 'caption');
+  const timeline = { ...createEmptyTimeline('layers'), duration_sec: 14,
+    tracks: [track(8, '强调'), cap, track(2, '底图'), track(4, '主体')] };
+  for (const t of [1, 9]) {
+    cap.clips[0].metadata = { style: { offset_x: t } };
+    calls.fillText.mockClear();
+    compositeTimelineClips(ctx, timeline, t, { fx: 0, fy: 0, fw: 800, fh: 400 });
+    expect(calls.fillText.mock.calls.map(([text]) => text)).toEqual(['底图', '主体', '强调', '字幕']);
+    expect(calls.translate).toHaveBeenCalledWith(400 + t, expect.any(Number));
+    expect(useMgFidelityStore.getState().clipCount).toBe(0);
+  }
+});
