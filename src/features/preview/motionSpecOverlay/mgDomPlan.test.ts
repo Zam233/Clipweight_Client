@@ -11,9 +11,14 @@ describe('MG CSS layout', () => {
     expect(t.indexOf('perspective')).toBeLessThan(t.indexOf('translateZ'));
     expect(t.indexOf('translateZ')).toBeLessThan(t.indexOf('rotateX'));
   });
-  it('rejects external/unsafe images', () => {
+  it('rejects external/unsafe images and URL-normalization bypasses', () => {
     expect(safeImageSrc('https://x/a.png')).toBeNull();
+    expect(safeImageSrc('\\\\evil.example\\p.png')).toBeNull();
+    expect(safeImageSrc('\\evil.example\\p.png')).toBeNull();
+    expect(safeImageSrc('ht\ttps://evil.example/p.png')).toBeNull();
+    expect(safeImageSrc('https:\n//evil.example/p.png')).toBeNull();
     expect(safeImageSrc('blob:abc')).toBe('blob:abc');
+    expect(safeImageSrc('avatar.png')).toBe('avatar.png');
   });
   it('builds keyframe plan with 3D approx and text', () => {
     const plan = buildOverlayPlan({
