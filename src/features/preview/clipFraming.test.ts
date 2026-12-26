@@ -498,3 +498,14 @@ describe('compositor video framing_keyframes (M4 / F4.1)', () => {
     expect(emptyDraw!.matrix).toEqual([1, 0, 0, 1, 480, 270]);
   });
 });
+
+
+it('resolves legacy metadata framing when top-level frames are absent or empty', () => {
+  const clip = createDefaultClip({ kind: 'video', start_sec: 5, duration_sec: 3,
+    metadata: { framing_keyframes: [{ time_sec: 0, scale: 0.8, translate_x: 0.2 }] },
+  });
+  expect(resolveClipFraming(clip, 6)).toMatchObject({ active: true, scale: 0.8, translateX: 0.2 });
+  expect(resolveClipFraming({ ...clip, framing_keyframes: [] }, 6)).toMatchObject({ scale: 0.8 });
+  expect(resolveClipFraming({ ...clip, framing_keyframes: [{ time_sec: 0, scale: 1.2 }] }, 6))
+    .toMatchObject({ scale: 1.2 });
+});
