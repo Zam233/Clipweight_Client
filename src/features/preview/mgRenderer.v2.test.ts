@@ -10,6 +10,7 @@ const box = { x: 0, y: 0, w: 800, h: 400 };
 const originalCache = getPreviewLayerCache();
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   setPreviewLayerCache(originalCache);
   resetMgFidelity();
 });
@@ -59,8 +60,8 @@ it('animates the compact camera, stroke, percentage insets and implicit countdow
   expect(calls.translate).toHaveBeenCalledWith(25, 15);
   expect(calls.fillText.mock.calls[0][0]).toBe('Δ-2.50%');
   expect(calls.save.mock.calls.length).toBe(calls.restore.mock.calls.length);
-  expect(fidelity).toEqual(emptyFidelity());
-  expect(analyzeMgFidelity(spec, 4)).toEqual(emptyFidelity());
+  expect(fidelity).toEqual({ ...emptyFidelity(), approxProps: ['backdrop_blur'] });
+  expect(analyzeMgFidelity(spec, 4)).toEqual(fidelity);
 });
 
 it('uses independent camera keyframes and explicit reveal progress', () => {
@@ -141,4 +142,28 @@ it('keeps compiler percentage units on groups and clips child strokes inside wip
   expect(calls.fillRect).not.toHaveBeenCalled();
   expect(fid).toEqual(emptyFidelity());
   expect(analyzeMgFidelity(spec, 1)).toEqual(fid);
+});
+
+
+it('paints overlapping children opaquely and applies the group opacity once', () => {
+  const { ctx, calls } = canvas();
+  const target = document.createElement('canvas');
+  Object.assign(ctx, { canvas: target, getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) });
+  const isolated = canvas();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(isolated.ctx);
+  const childAlpha: number[] = [];
+  isolated.calls.fillText.mockImplementation(() => { childAlpha.push(isolated.calls.globalAlpha); });
+  const groupAlpha: number[] = [];
+  calls.drawImage.mockImplementation(() => { groupAlpha.push(calls.globalAlpha); });
+  const spec: MgSpec = { elements: [{ type: 'group', opacity: 0.5, children: [
+    { type: 'text', content: 'first' }, { type: 'text', content: 'second' },
+  ] }] };
+  const fidelity = emptyFidelity();
+  drawMgFrame(ctx, spec, 0, box, fidelity);
+  expect(childAlpha).toEqual([1, 1]);
+  expect(groupAlpha).toEqual([0.5]);
+  expect(calls.fillText).not.toHaveBeenCalled();
+  expect(fidelity).toEqual(emptyFidelity());
+  expect(analyzeMgFidelity({ elements: [{ type: 'backdrop_card', backdrop_blur: 0 }] }))
+    .toEqual(emptyFidelity());
 });
