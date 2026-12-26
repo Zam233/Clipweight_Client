@@ -1181,34 +1181,35 @@ describe('Suite 4 (M3, progressively gated): Feature #24 — Pure-animation stan
           }),
         ]),
         makeTrack('animation', 1, [
-          makeClip({
-            id: 'pa-main',
+          ...['纯动画成片标题', '纯动画后半段'].map((content, index) => makeClip({
+            id: `pa-main-${index}`,
             kind: 'animation',
             track_id: 'tr-1',
-            asset_id: 'mg-main-1',
-            duration_sec: 8.0,
+            asset_id: `mg-main-${index}`,
+            start_sec: index * 4,
+            duration_sec: 4.0,
             metadata: {
               mg_def: {
-                animation_id: 'pa-main',
-                duration_sec: 8.0,
+                animation_id: `pa-main-${index}`,
+                duration_sec: 4.0,
                 width: 1920,
                 height: 1080,
                 elements: [
                   {
                     type: 'text',
-                    content: '纯动画成片标题',
+                    content,
                     x: 'center',
                     y: 'center',
                     font_size: 64,
                     keyframes: [
                       { time: 0.0, opacity: 1 },
-                      { time: 8.0, opacity: 1 },
+                      { time: 4.0, opacity: 1 },
                     ],
                   },
                 ],
               },
             },
-          }),
+          })),
         ]),
         makeTrack('caption', 2, [
           makeClip({ id: 'pa-cap', kind: 'caption', track_id: 'tr-2', duration_sec: 8.0, text: '纯动画旁白字幕' }),
@@ -1245,7 +1246,9 @@ describe('Suite 4 (M3, progressively gated): Feature #24 — Pure-animation stan
     act(() => usePreviewStore.getState().setCurrentTime(6.5));
     await waitFor(() => {
       expect(usePreviewStore.getState().currentTimeSec).toBeCloseTo(6.5, 3);
-      expect(harness.commands.some((c) => c.op === 'fillText' && c.args[0] === '纯动画成片标题')).toBe(true);
+      const drawn = harness.commands.filter((c) => c.op === 'fillText').map((c) => c.args[0]);
+      expect(drawn).toContain('纯动画后半段');
+      expect(drawn).not.toContain('纯动画成片标题');
     });
 
     // Snapshot button works cleanly with zero video tracks
