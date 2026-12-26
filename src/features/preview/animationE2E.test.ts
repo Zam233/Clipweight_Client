@@ -1134,6 +1134,13 @@ describe('Suite 4 (M3, progressively gated): Feature #24 — Pure-animation stan
       'full_animation standalone snapshot/playback without video tracks not yet complete',
     );
 
+    // jsdom lacks media playback and its rAF clock can differ from Vitest's performance origin.
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const scheduleFrame = window.requestAnimationFrame.bind(window);
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      scheduleFrame(() => callback(performance.now())),
+    );
     const setActiveSpy = vi.spyOn(mediaManager, 'setActiveVideos');
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
