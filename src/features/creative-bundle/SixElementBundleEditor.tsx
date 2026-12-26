@@ -27,6 +27,7 @@ import {
   type CreativeSkillSummary,
   type PluginRequirementReason,
   type RequiredPluginEntry,
+  type StageOrchestrationHint,
   type VisualStyleTheme,
 } from '@/types/creativeBundle';
 import { SkillPickerDrawer } from './SkillPickerDrawer';
@@ -143,6 +144,8 @@ export function SixElementBundleEditor({
   const [inspectSkillId, setInspectSkillId] = useState<string | null>(null);
   const [showExtraPrompts, setShowExtraPrompts] = useState(false);
   const [showPluginJson, setShowPluginJson] = useState(false);
+  const [showStageOrchestration, setShowStageOrchestration] = useState(true);
+  const [newStageName, setNewStageName] = useState('');
   const [customMetaphor, setCustomMetaphor] = useState('');
   const [customForbidden, setCustomForbidden] = useState('');
   const [customCapName, setCustomCapName] = useState('');
@@ -303,6 +306,106 @@ export function SixElementBundleEditor({
 
   const emit = (next: CreativeBundle) => {
     if (!readOnly) onChange(next);
+  };
+
+  // 子 Agent 软性编排建议（StageOrchestrationHint）派生视图与编辑操作
+  const stageHint = bundle.stage_orchestration;
+  const stageRecommendedOrder = stageHint?.recommended_order ?? [];
+  const stageOptionalStages = stageHint?.optional_stages ?? [];
+  const stageNotes = stageHint?.stage_notes ?? {};
+  const stageRationale = stageHint?.rationale ?? '';
+  const stageOrderList = textList(stageRecommendedOrder);
+  const stageOptionalList = textList(stageOptionalStages);
+  const extraOptionalStages = stageOptionalList.filter(
+    (stage) => !stageOrderList.includes(stage),
+  );
+  const stageNoteEntries = Array.from(
+    new Set([...stageOrderList, ...stageOptionalList, ...Object.keys(stageNotes)]),
+  );
+  const hasStageHint = Boolean(
+    stageOrderList.length > 0 ||
+      stageOptionalList.length > 0 ||
+      Object.keys(stageNotes).length > 0 ||
+      stageRationale,
+  );
+
+  const baseStageHint = (): StageOrchestrationHint =>
+    bundle.stage_orchestration ?? {
+      recommended_order: [],
+      optional_stages: [],
+      stage_notes: {},
+      rationale: '',
+    };
+
+  const updateStageOrchestration = (
+    updater: (current: StageOrchestrationHint) => StageOrchestrationHint,
+  ) => {
+    if (readOnly) return;
+    emit({
+      ...bundle,
+      stage_orchestration: updater(baseStageHint()),
+    });
+  };
+
+  const moveRecommendedStage = (stage: string, direction: -1 | 1) => {
+    updateStageOrchestration((current) => {
+      const idx = current.recommended_order.indexOf(stage);
+      const target = idx + direction;
+      if (idx < 0 || target < 0 || target >= current.recommended_order.length) {
+        return current;
+      }
+      const nextOrder = [...current.recommended_order];
+      [nextOrder[idx], nextOrder[target]] = [nextOrder[target], nextOrder[idx]];
+      return { ...current, recommended_order: nextOrder };
+    });
+  };
+
+  const toggleOptionalStage = (stage: string, checked: boolean) => {
+    const cleaned = stage.trim();
+    if (!cleaned) return;
+    updateStageOrchestration((current) => {
+      const has = current.optional_stages.includes(cleaned);
+      if (checked) {
+        if (has) return current;
+        return { ...current, optional_stages: [...current.optional_stages, cleaned] };
+      }
+      if (!has) return current;
+      return {
+        ...current,
+        optional_stages: current.optional_stages.filter((s) => s !== cleaned),
+      };
+    });
+  };
+
+  const updateStageNote = (stage: string, text: string) => {
+    const cleaned = stage.trim();
+    if (!cleaned) return;
+    updateStageOrchestration((current) => {
+      const nextNotes = { ...current.stage_notes };
+      if (text.trim()) {
+        nextNotes[cleaned] = text;
+      } else {
+        delete nextNotes[cleaned];
+      }
+      return { ...current, stage_notes: nextNotes };
+    });
+  };
+
+  const updateStageRationale = (text: string) => {
+    updateStageOrchestration((current) => ({ ...current, rationale: text }));
+  };
+
+  const addRecommendedStage = () => {
+    const cleaned = newStageName.trim();
+    if (!cleaned || readOnly) return;
+    updateStageOrchestration((current) => {
+      if (current.recommended_order.includes(cleaned)) return current;
+      return {
+        ...current,
+        recommended_order: [...current.recommended_order, cleaned],
+      };
+    });
+    setNewStageName('');
   };
 
   /** 点击能力芯片：默认 → 优先 → 禁用 → 默认 */
@@ -851,6 +954,267 @@ export function SixElementBundleEditor({
                 />
               </label>
             ))}
+          </div>
+        )}
+      </section>
+
+      {/* 7. 子 Agent 软性编排建议（供主 Agent 自主参考，非固定串行管线） */}
+      <section
+        data-testid="stage-orchestration-section"
+        className="rounded-2xl border border-outline-variant/70 bg-surface-container-low p-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-primary" />
+            <h3 className="text-sm font-semibold text-on-surface">
+              7. <span>子 Agent 软性编排建议（供主 Agent 自主参考）</span>
+            </h3>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-surface-container-high px-2 py-0.5 text-[10px] text-on-surface-variant">
+              {hasStageHint ? '已配置软建议' : '未配置（由主 Agent 自主编排）'}
+            </span>
+            <button
+              type="button"
+              data-testid="toggle-stage-orchestration"
+              aria-expanded={showStageOrchestration}
+              onClick={() => setShowStageOrchestration((v) => !v)}
+              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+            >
+              {showStageOrchestration ? '收起' : '展开'}
+              {showStageOrchestration ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <p className="text-[11px] text-on-surface-variant">
+          仅作为主 Agent 自主编排的参考建议，不是固定串行管线；未知阶段名会原样保存并交由后端校验。
+        </p>
+
+        {showStageOrchestration && (
+          <div className="space-y-3">
+            {/* 只读/编辑均可读的回显摘要（所有文本经 asText / textList 安全渲染） */}
+            <div
+              data-testid="stage-orchestration-summary"
+              className="rounded-xl border border-outline-variant/50 bg-surface px-3 py-2.5 space-y-1.5 text-xs text-on-surface-variant"
+            >
+              <div>
+                <span className="font-medium text-on-surface">推荐顺序：</span>
+                {stageOrderList.length > 0 ? (
+                  <span>
+                    {stageOrderList.map((stage, idx) => (
+                      <span key={`${stage}-${idx}`}>
+                        {idx > 0 ? ' → ' : ''}
+                        <span className="font-mono text-on-surface">{asText(stage)}</span>
+                        {stageOptionalList.includes(stage) && (
+                          <span className="ml-1 text-[10px] text-primary">（可选跳过）</span>
+                        )}
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  <span>未指定（由主 Agent 按任务自主决定）</span>
+                )}
+              </div>
+              {extraOptionalStages.length > 0 && (
+                <div>
+                  <span className="font-medium text-on-surface">其它可选跳过阶段：</span>
+                  <span>{extraOptionalStages.map((stage) => asText(stage)).join('、')}</span>
+                </div>
+              )}
+              {Object.keys(stageNotes).length > 0 && (
+                <div>
+                  <span className="font-medium text-on-surface">阶段说明：</span>
+                  <span>
+                    {Object.entries(stageNotes).map(([stage, note], idx) => (
+                      <span key={stage}>
+                        {idx > 0 ? '；' : ''}
+                        <span className="font-mono">{asText(stage)}</span>：{asText(note)}
+                      </span>
+                    ))}
+                  </span>
+                </div>
+              )}
+              {stageRationale && (
+                <div>
+                  <span className="font-medium text-on-surface">编排依据：</span>
+                  <span>{asText(stageRationale)}</span>
+                </div>
+              )}
+            </div>
+
+            {/* 推荐顺序上下调序 + 可选跳过阶段勾选 */}
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-on-surface-variant">
+                推荐子 Agent 顺序（上下调序；勾选表示允许主 Agent 跳过）
+              </div>
+              {stageOrderList.length === 0 ? (
+                <p className="text-[11px] text-on-surface-variant">
+                  尚未设置推荐顺序，可在下方添加阶段名（不限制枚举，后端会校验未知阶段）。
+                </p>
+              ) : (
+                <div className="space-y-1.5" data-testid="stage-orch-order-list">
+                  {stageOrderList.map((stage, idx) => {
+                    const optional = stageOptionalList.includes(stage);
+                    return (
+                      <div
+                        key={stage}
+                        data-testid={`stage-orch-row-${stage}`}
+                        className="flex flex-wrap items-center gap-2 rounded-xl border border-outline-variant/60 bg-surface px-3 py-2"
+                      >
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-medium text-primary">
+                          {idx + 1}
+                        </span>
+                        <span className="min-w-[96px] font-mono text-xs font-medium text-on-surface">
+                          {asText(stage)}
+                        </span>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-on-surface-variant">
+                          <input
+                            type="checkbox"
+                            data-testid={`stage-orch-optional-${stage}`}
+                            aria-label={`可选跳过阶段 ${stage}`}
+                            checked={optional}
+                            disabled={readOnly}
+                            onChange={(e) => toggleOptionalStage(stage, e.target.checked)}
+                            className="h-3.5 w-3.5 accent-primary"
+                          />
+                          可选跳过
+                        </label>
+                        <div className="ml-auto flex items-center gap-1">
+                          <button
+                            type="button"
+                            data-testid={`stage-orch-up-${stage}`}
+                            aria-label={`上移阶段 ${stage}`}
+                            disabled={readOnly || idx === 0}
+                            onClick={() => moveRecommendedStage(stage, -1)}
+                            className="inline-flex items-center gap-0.5 rounded-lg border border-outline-variant/70 bg-surface px-1.5 py-1 text-[11px] text-on-surface-variant hover:border-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <ChevronUp className="h-3.5 w-3.5" />
+                            上移
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`stage-orch-down-${stage}`}
+                            aria-label={`下移阶段 ${stage}`}
+                            disabled={readOnly || idx === stageOrderList.length - 1}
+                            onClick={() => moveRecommendedStage(stage, 1)}
+                            className="inline-flex items-center gap-0.5 rounded-lg border border-outline-variant/70 bg-surface px-1.5 py-1 text-[11px] text-on-surface-variant hover:border-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <ChevronDown className="h-3.5 w-3.5" />
+                            下移
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {extraOptionalStages.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-outline-variant/50 bg-surface px-3 py-2">
+                  <span className="text-[11px] text-on-surface-variant">其它可选跳过阶段：</span>
+                  {extraOptionalStages.map((stage) => (
+                    <label
+                      key={stage}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 px-2 py-0.5 text-[11px] text-on-surface-variant"
+                    >
+                      <input
+                        type="checkbox"
+                        data-testid={`stage-orch-optional-${stage}`}
+                        aria-label={`可选跳过阶段 ${stage}`}
+                        checked
+                        disabled={readOnly}
+                        onChange={(e) => toggleOptionalStage(stage, e.target.checked)}
+                        className="h-3.5 w-3.5 accent-primary"
+                      />
+                      <span className="font-mono">{asText(stage)}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {!readOnly && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    data-testid="stage-orch-add-input"
+                    aria-label="添加推荐阶段"
+                    value={newStageName}
+                    onChange={(e) => setNewStageName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addRecommendedStage();
+                      }
+                    }}
+                    placeholder="添加阶段名（如 audio / edit / animation，不限制枚举）"
+                    className="flex-1 rounded-lg border border-outline-variant bg-surface px-3 py-1.5 text-xs text-on-surface outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    data-testid="stage-orch-add-btn"
+                    onClick={addRecommendedStage}
+                    className="inline-flex items-center gap-1 rounded-lg border border-outline-variant bg-surface px-3 py-1.5 text-xs text-on-surface hover:border-primary"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    添加阶段
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 阶段说明 stage_notes */}
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-on-surface-variant">
+                阶段说明（stage_notes，软性提示，不作为硬前置条件）
+              </div>
+              {stageNoteEntries.length === 0 ? (
+                <p className="text-[11px] text-on-surface-variant">
+                  暂无阶段说明条目，可先添加推荐阶段或已有可选阶段后填写说明。
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {stageNoteEntries.map((stage) => (
+                    <label key={stage} className="block space-y-1">
+                      <span className="font-mono text-[11px] text-on-surface-variant">
+                        {asText(stage)}
+                      </span>
+                      <input
+                        type="text"
+                        data-testid={`stage-orch-note-${stage}`}
+                        aria-label={`阶段说明 ${stage}`}
+                        disabled={readOnly}
+                        value={asText(stageNotes[stage] ?? '')}
+                        onChange={(e) => updateStageNote(stage, e.target.value)}
+                        placeholder="该阶段的软性说明（供主 Agent 参考）"
+                        className="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 text-xs text-on-surface outline-none focus:border-primary disabled:opacity-75"
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 编排依据 rationale */}
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-on-surface-variant">
+                编排依据（rationale）
+              </span>
+              <textarea
+                rows={2}
+                data-testid="stage-orch-rationale"
+                aria-label="编排依据"
+                disabled={readOnly}
+                value={asText(stageRationale)}
+                onChange={(e) => updateStageRationale(e.target.value)}
+                placeholder="说明为何推荐这种软性编排顺序（仅供主 Agent 参考，非强制约束）"
+                className="w-full rounded-xl border border-outline-variant bg-surface p-2.5 text-xs leading-relaxed text-on-surface outline-none focus:border-primary disabled:opacity-75"
+              />
+            </label>
           </div>
         )}
       </section>
