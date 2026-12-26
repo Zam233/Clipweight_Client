@@ -8,7 +8,7 @@ import { useOverlayStore } from './overlayStore';
 import { buildOverlayPlan } from './mgDomPlan';
 import { overlayEligibility } from './overlayEligibility';
 import { transformCss, has3D } from './mgLayout';
-import { mgParamsOf, mgSpecOf, resolveElementProps } from '../mgRenderer';
+import { mgParamsOf, mgSpecOf, requiresMgCanvas, resolveElementProps } from '../mgRenderer';
 import { asText } from '@/lib/render';
 import { computePreviewFrameRect, type FrameRect } from '../frameGeometry';
 import { useProjectStore } from '@/stores/projectStore';
@@ -60,7 +60,7 @@ export function MotionSpecOverlay({ wrapRef }: { wrapRef: RefObject<HTMLDivEleme
       .map(({ c }) => c)
       .filter((c) => {
         const spec = mgSpecOf(c.metadata);
-        return !!spec && (spec.elements ?? []).some((el) => (el.keyframes ?? []).some(
+        return !!spec && !requiresMgCanvas(spec) && (spec.elements ?? []).some((el) => (el.keyframes ?? []).some(
           (k) => has3D({ ...el, ...(k.properties as Record<string, unknown>), ...k } as Record<string, unknown>),
         ));
       });
