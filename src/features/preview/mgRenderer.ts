@@ -374,7 +374,8 @@ function recordElementFidelity(
   for (const key of ['font_stretch', 'background_size', 'background_position'] as const) {
     if (key in el && !fidelity.approxProps.includes(key)) fidelity.approxProps.push(key);
   }
-  if (num(el.backdrop_blur, 0) > 0 && !fidelity.approxProps.includes('backdrop_blur')) {
+  if (el.type === 'backdrop_card' && num(el.backdrop_blur, 12) > 0
+    && !fidelity.approxProps.includes('backdrop_blur')) {
     fidelity.approxProps.push('backdrop_blur');
   }
   for (const key of ['blur', 'clip_inset', 'mask'] as const) {
@@ -813,6 +814,24 @@ export interface MgDrawBox {
  * 坐标系：spec 的 width/height 是设计分辨率，这里按 box 等比缩放——
  * 与后端渲染的 `width/height` 语义一致，避免"预览里偏左上角"这种错位。
  */
+// Reuse backing stores by target and nesting level, with a per-target memory bound.
+const groupOpacityLayers = new WeakMap<HTMLCanvasElement, HTMLCanvasElement[]>();
+
+function groupOpacityLayer(target: HTMLCanvasElement | undefined, level: number) {
+  if (!target?.width || !target.height || typeof document === 'undefined'
+    || (level + 1) * target.width * target.height > 16_777_216) return null;
+  let layers = groupOpacityLayers.get(target);
+  if (!layers) {
+    layers = [];
+    groupOpacityLayers.set(target, layers);
+  }
+  const canvas = layers[level] ??= document.createElement('canvas');
+  if (canvas.width !== target.width) canvas.width = target.width;
+  if (canvas.height !== target.height) canvas.height = target.height;
+  const ctx = canvas.getContext('2d');
+  return ctx ? { canvas, ctx } : null;
+}
+
 /** 复刻后端 mg_renderer 的锚点语义：center/left/right/top/bottom + offset。 */
 function resolveAnchor(
   x: unknown, y: unknown, xOff: number, yOff: number,
@@ -876,7 +895,9 @@ export function drawMgFrame(
   }
 
   // Groups share the scene clock, camera and viewport. Only the anchor space changes.
-  function drawElements(elements: MgElement[], designW: number, designH: number, depth: number) {
+  const targetCanvas = ctx.canvas;
+  function drawElements(ctx: CanvasRenderingContext2D, elements: MgElement[], designW: number,
+    designH: number, depth: number, isolationLevel: number) {
     for (const el of elements) {
       if (!el) continue;
       const type = str(el.type) as MgElementType;
@@ -1019,10 +1040,41 @@ export function drawMgFrame(
       const boxShadow = parseCssShadow(withParams(str(p.box_shadow, str(el.box_shadow, card ? '0px 6px 18px rgba(0,0,0,0.22)' : '')), effParams));
 
       switch (type) {
-        case 'group':
-          ctx.translate(ex, ey);
-          drawElements(childrenOf(el, depth, fidelity), elemW, elemH, depth + 1);
+        case 'group': {
+          const children = childrenOf(el, depth, fidelity);
+          const paintGroup = (surface: CanvasRenderingContext2D, level: number) => {
+            if (background && background !== 'transparent' && background !== 'none') {
+              surface.fillStyle = resolveFillStyle(surface, background, ex, ey, elemW, elemH);
+              traceShapePath(surface, 'rect', ex, ey, elemW, elemH, radius);
+              surface.fill();
+            }
+            surface.translate(ex, ey);
+            drawElements(surface, children, elemW, elemH, depth + 1, level);
+          };
+          // CSS applies group opacity once after children have been composited together.
+          // Keep the current transform on the isolated surface and the current clip on its destination.
+          const layer = opacity < 1 && typeof ctx.getTransform === 'function'
+            ? groupOpacityLayer(targetCanvas, isolationLevel) : null;
+          if (layer) {
+            layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
+            layer.ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
+            layer.ctx.save();
+            try {
+              layer.ctx.setTransform(ctx.getTransform());
+              paintGroup(layer.ctx, isolationLevel + 1);
+            } finally {
+              layer.ctx.restore();
+            }
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.drawImage(layer.canvas, 0, 0);
+          } else {
+            if (opacity < 1 && !fidelity.approxProps.includes('group.opacity')) {
+              fidelity.approxProps.push('group.opacity');
+            }
+            paintGroup(ctx, isolationLevel);
+          }
           break;
+        }
         case 'svg_path': {
           const d = str(el.d).trim();
           if (d.length > 65536 || !/^[Mm][MmZzLlHhVvCcSsQqTtAaEe0-9.,+\s-]+$/.test(d) || typeof Path2D === 'undefined') {
@@ -1151,7 +1203,7 @@ export function drawMgFrame(
           }
           if (container) {
             ctx.translate(ex, ey);
-            drawElements(childrenOf(el, depth, fidelity), elemW, elemH, depth + 1);
+            drawElements(ctx, childrenOf(el, depth, fidelity), elemW, elemH, depth + 1, isolationLevel);
           }
           break;
         }
@@ -1276,7 +1328,7 @@ export function drawMgFrame(
       ctx.restore();
     }
   }
-  drawElements(elements, designW, designH, 0);
+  drawElements(ctx, elements, designW, designH, 0, 0);
   ctx.restore();
 }
 
