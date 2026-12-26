@@ -1220,10 +1220,25 @@ describe('Suite 4 (M3, progressively gated): Feature #24 — Pure-animation stan
     expect(harness.commands.some((c) => c.op === 'fillText' && c.args[0] === '纯动画成片标题')).toBe(true);
     expect(harness.commands.some((c) => c.op === 'fillText' && String(c.args[0]).includes('空'))).toBe(false);
 
-    // Toggle play & verify decode pool receives []
+    // The initial paused paint also deactivates videos. Only count playback calls.
+    setActiveSpy.mockClear();
     fireEvent.click(screen.getByTestId('preview-play-toggle'));
-    expect(setActiveSpy).toHaveBeenCalledWith([], expect.any(Object));
+    await waitFor(() => {
+      expect(usePreviewStore.getState().isPlaying).toBe(true);
+      expect(usePreviewStore.getState().currentTimeSec).toBeGreaterThan(2);
+      expect(setActiveSpy).toHaveBeenLastCalledWith([], expect.objectContaining({ rates: {} }));
+    });
+    expect(setActiveSpy.mock.calls.every(([ids]) => ids.length === 0)).toBe(true);
     fireEvent.click(screen.getByTestId('preview-play-toggle'));
+    expect(usePreviewStore.getState().isPlaying).toBe(false);
+
+    harness.resetLogs();
+    getPreviewLayerCache().clear();
+    act(() => usePreviewStore.getState().setCurrentTime(6.5));
+    await waitFor(() => {
+      expect(usePreviewStore.getState().currentTimeSec).toBeCloseTo(6.5, 3);
+      expect(harness.commands.some((c) => c.op === 'fillText' && c.args[0] === '纯动画成片标题')).toBe(true);
+    });
 
     // Snapshot button works cleanly with zero video tracks
     const controls = screen.getByTestId('preview-controls');
@@ -1252,12 +1267,6 @@ describe('Suite 5 (M4, progressively gated): Feature #27 — Talking-head framin
       track_id: 'tr-0',
       asset_id: 'probe-th-asset',
       duration_sec: 4,
-      metadata: {
-        framing_keyframes: [
-          { time_sec: 0, scale: 1, translate_x: 0, translate_y: 0 },
-          { time_sec: 2, scale: 0.6, translate_x: -0.25, translate_y: 0.05 },
-        ],
-      },
     }) as Clip & { framing_keyframes?: unknown[] };
     probeClip.framing_keyframes = [
       { time_sec: 0, scale: 1, translate_x: 0, translate_y: 0 },
@@ -1318,7 +1327,6 @@ describe('Suite 5 (M4, progressively gated): Feature #27 — Talking-head framin
       asset_id: 'talking-head-asset',
       start_sec: 0,
       duration_sec: 3,
-      metadata: { framing_keyframes: framingKfs },
     }) as Clip & { framing_keyframes?: unknown[] };
     thClip.framing_keyframes = framingKfs;
 
@@ -1351,11 +1359,20 @@ describe('Suite 5 (M4, progressively gated): Feature #27 — Talking-head framin
     const d2 = sampleDraw(2.0);
     const dStd = sampleDraw(4.0);
 
-    // Smooth monotonic framing transition across t=0 -> 1 -> 2
-    expect(d1.matrix).not.toEqual(d0.matrix);
-    expect(d2.matrix).not.toEqual(d1.matrix);
-    expect(d1.matrix[0]).toBeGreaterThan(d2.matrix[0]);
-    expect(d1.matrix[0]).toBeLessThanOrEqual(d0.matrix[0]);
+    // Compare equally scaled frames to isolate pan from scaling around the center.
+    thClip.framing_keyframes = framingKfs.map((kf) => ({ ...kf, translate_x: 0, translate_y: 0 }));
+    const centered1 = sampleDraw(1);
+    const centered2 = sampleDraw(2);
+    for (const axis of [0, 3] as const) {
+      expect(d1.matrix[axis]).toBeCloseTo(d0.matrix[axis] * 0.8, 4);
+      expect(d2.matrix[axis]).toBeCloseTo(d0.matrix[axis] * 0.6, 4);
+    }
+    const dx = d2.matrix[4] - centered2.matrix[4];
+    const dy = d2.matrix[5] - centered2.matrix[5];
+    expect(dx).toBeLessThan(0);
+    expect(dy).toBeGreaterThan(0);
+    expect(d1.matrix[4] - centered1.matrix[4]).toBeCloseTo(dx / 2, 2);
+    expect(d1.matrix[5] - centered1.matrix[5]).toBeCloseTo(dy / 2, 2);
     // Standard subsequent clip resets cleanly back to identity scale/origin matching t=0
     expect(dStd.matrix[0]).toBeCloseTo(d0.matrix[0], 4);
     expect(dStd.matrix[4]).toBeCloseTo(d0.matrix[4], 2);
