@@ -58,6 +58,14 @@ let ctxSeq = 0;
 let clickedLink: HTMLAnchorElement | null = null;
 let dataUrlCanvas: HTMLCanvasElement | null = null;
 
+function rememberClickedLink(link: HTMLAnchorElement) {
+  clickedLink = link;
+}
+
+function rememberDataUrlCanvas(canvas: HTMLCanvasElement) {
+  dataUrlCanvas = canvas;
+}
+
 function createFakeContext(canvas: HTMLCanvasElement, tag: string) {
   const localEvents: RecordedEvent[] = [];
   const state: Record<string, unknown> = {
@@ -328,7 +336,7 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(function (
     this: HTMLCanvasElement,
   ) {
-    dataUrlCanvas = this;
+    rememberDataUrlCanvas(this);
     return 'data:image/png;base64,iVBORw0KGgo=';
   });
 
@@ -346,7 +354,7 @@ beforeEach(() => {
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
     this: HTMLAnchorElement,
   ) {
-    clickedLink = this;
+    rememberClickedLink(this);
   });
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
