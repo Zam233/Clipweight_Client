@@ -24,6 +24,9 @@ export function assertSafeCssValue(value: string): boolean {
 
 export function safeImageSrc(src: unknown): string | null {
   if (typeof src !== 'string') return null;
+  // Reject backslashes/control chars before scheme checks: browsers normalize
+  // them in URLs (e.g. "\evil\a.png" or "ht\ttps://...") into remote requests.
+  if (/[\\\u0000-\u001f\u007f]/.test(src)) return null;
   const s = src.trim();
   if (!s) return null;
   if (s.startsWith('blob:') || s.startsWith('data:image/png;base64,')
