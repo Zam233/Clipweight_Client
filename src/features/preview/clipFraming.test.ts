@@ -501,7 +501,7 @@ describe('compositor video framing_keyframes (M4 / F4.1)', () => {
 
 
 it('resolves legacy metadata framing when top-level frames are absent or empty', () => {
-  const clip = createDefaultClip({ kind: 'video', start_sec: 5, duration_sec: 3,
+  const clip = createDefaultClip({ id: 'legacy-frame', track_id: 'video', kind: 'video', start_sec: 5, duration_sec: 3,
     metadata: { framing_keyframes: [{ time_sec: 0, scale: 0.8, translate_x: 0.2 }] },
   });
   expect(resolveClipFraming(clip, 6)).toMatchObject({ active: true, scale: 0.8, translateX: 0.2 });
