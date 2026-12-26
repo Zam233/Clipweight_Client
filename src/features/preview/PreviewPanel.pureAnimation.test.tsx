@@ -572,13 +572,16 @@ describe('PreviewPanel pure-animation standalone mode (M3 / F3.1)', () => {
     expect(mainEntry).toBeTruthy();
     const mainFillEvents = mainEntry!.events.filter((ev) => ev.op === 'fillRect');
     expect(
-      mainFillEvents.some(
-        (ev) =>
-          ev.fillStyle === '#f5efe6'
-          && Number(ev.args[2]) > 800
-          && Number(ev.args[3]) > 450,
-      ),
-    ).toBe(true);
+      mainFillEvents.map((ev) => ({ fillStyle: ev.fillStyle, args: ev.args })),
+    ).toContainEqual({
+      fillStyle: '#f5efe6',
+      args: [
+        expect.closeTo(28.444, 1),
+        expect.closeTo(16, 1),
+        expect.closeTo(903.111, 1),
+        expect.closeTo(508, 1),
+      ],
+    });
     expect(mainFillEvents.some((ev) => ev.fillStyle === '#0E101A')).toBe(false);
 
     // 多层 MGDef 按轨序绘制；text 轨跟随；不出现空时间线提示
