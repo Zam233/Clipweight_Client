@@ -311,9 +311,9 @@ beforeEach(() => {
   }
 
   const ctxByCanvas = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
     this: HTMLCanvasElement,
-  ) => {
+  ) {
     let existing = ctxByCanvas.get(this);
     if (!existing) {
       const tag = `canvas#${ctxSeq++}`;
@@ -323,7 +323,7 @@ beforeEach(() => {
       canvasContexts.push({ canvas: this, tag, events: fake.localEvents });
     }
     return existing as never;
-  }) as unknown as typeof HTMLCanvasElement.prototype.getContext);
+  } as unknown as typeof HTMLCanvasElement.prototype.getContext);
 
   vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(function (
     this: HTMLCanvasElement,
