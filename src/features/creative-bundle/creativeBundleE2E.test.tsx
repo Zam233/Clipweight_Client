@@ -9,6 +9,7 @@
  *    SixElementBundleEditor, TypeDetailPage, and asText resilience on stage_notes / rationale objects
  */
 import React from 'react';
+import { asText } from '@/lib/render';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
@@ -356,10 +357,8 @@ describe('M2 Feature #21 (progressively gated): StageOrchestrationHint round-tri
       rationale: '纯动画节奏由配音驱动',
     });
 
-    let latestBundle: Record<string, unknown> = normalized;
-    const onChange = vi.fn((next: CreativeBundle) => {
-      latestBundle = next as unknown as Record<string, unknown>;
-    });
+    const expectedHint = structuredClone(inputWithHint.stage_orchestration);
+    const onChange = vi.fn<(next: CreativeBundle) => void>();
 
     const { container } = render(
       <SixElementBundleEditor
@@ -376,7 +375,14 @@ describe('M2 Feature #21 (progressively gated): StageOrchestrationHint round-tri
     expect(container.querySelectorAll('input[type="range"]').length).toBe(0);
     // Soft orchestration section must surface rationale / stage notes without crashing
     expect(container.textContent).toContain('纯动画节奏由配音驱动');
-    expect(latestBundle.stage_orchestration).toBeDefined();
+    fireEvent.change(screen.getByLabelText('自然语言动效气质描述'), {
+      target: { value: '节奏鲜明' },
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0]).toMatchObject({
+      animation_style: { motion_temperament: '节奏鲜明' },
+      stage_orchestration: expectedHint,
+    });
   });
 
   it('round-trips stage_orchestration through TypeDetailPage validate -> update and survives object payloads in stage_notes/rationale', async (ctx) => {
@@ -417,17 +423,26 @@ describe('M2 Feature #21 (progressively gated): StageOrchestrationHint round-tri
     expect(container.textContent).toContain('DirtyAudioNoteObj');
 
     fireEvent.click(screen.getByRole('button', { name: /编辑/ }));
+    fireEvent.change(screen.getByLabelText('自然语言动效气质描述'), {
+      target: { value: '节拍驱动' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /保存/ }));
 
     await waitFor(() => expect(mocks.validate).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
 
-    const savedBundle = (mocks.update.mock.calls[0][1] as { bundle: Record<string, unknown> }).bundle;
-    expect(savedBundle.stage_orchestration).toBeDefined();
-    expect((savedBundle.stage_orchestration as { recommended_order: string[] }).recommended_order).toEqual([
-      'audio',
-      'edit',
-      'animation',
-    ]);
+    const validated = mocks.validate.mock.calls[0][0];
+    expect(validated.bundle.animation_style.motion_temperament).toBe('节拍驱动');
+    const hint = validated.bundle.stage_orchestration;
+    expect(asText(hint.stage_notes.audio)).toBe('DirtyAudioNoteObj');
+    expect(asText(hint.rationale)).toBe('DirtyRationaleObj');
+    expect(hint).toMatchObject({
+      recommended_order: ['audio', 'edit', 'animation'],
+      optional_stages: ['material'],
+      stage_notes: {
+        edit: '紧贴口播节拍',
+      },
+    });
+    expect(mocks.update).toHaveBeenCalledWith('custom_explainer', validated);
   });
 });
