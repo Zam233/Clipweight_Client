@@ -39,6 +39,107 @@ export interface Transform2D {
 
 export const IDENTITY_TRANSFORM: Transform2D = { x: 0, y: 0, scale: 1, rotation: 0 };
 
+/** 纯动画 / 无视频时间线兜底画布底色（与既有监视器保持一致）。 */
+export const DEFAULT_PREVIEW_BACKGROUND = '#0E101A';
+
+const CSS_NAMED_COLOR_RE = /^[a-zA-Z]{3,20}$/;
+
+/** 把后端/草稿传入的颜色收敛为可安全赋给 Canvas fillStyle 的 CSS 颜色；非法值返回 null。 */
+function normalizePreviewColor(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s) return null;
+  const lower = s.toLowerCase();
+  if (lower === 'transparent' || lower === 'none') return null;
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(s);
+  if (hex) {
+    let h = hex[1];
+    if (h.length === 4) h = h.slice(0, 3);
+    else if (h.length === 8) h = h.slice(0, 6);
+    else if (h.length !== 3 && h.length !== 6) return null;
+    return `#${h}`;
+  }
+  if (/^(?:rgba?|hsla?)\([^()]*\)$/i.test(s)) return s;
+  if (CSS_NAMED_COLOR_RE.test(s)) return lower;
+  return null;
+}
+
+function mgDefBackgroundColor(metadata: Record<string, unknown> | undefined): string | null {
+  if (!metadata || typeof metadata !== 'object') return null;
+  const rawSpec = metadata.mg_def ?? metadata.mg_spec;
+  if (!rawSpec || typeof rawSpec !== 'object' || Array.isArray(rawSpec)) return null;
+  const spec = rawSpec as Record<string, unknown>;
+  const elements = Array.isArray(spec.elements) ? spec.elements : [];
+  for (const rawEl of elements) {
+    if (!rawEl || typeof rawEl !== 'object' || Array.isArray(rawEl)) continue;
+    const el = rawEl as Record<string, unknown>;
+    const type = String(el.type ?? '').trim().toLowerCase();
+    if (type !== 'bg' && type !== 'background') continue;
+    for (const key of ['background', 'background_color', 'color', 'fill']) {
+      const color = normalizePreviewColor(el[key]);
+      if (color) return color;
+    }
+  }
+  const style = spec.style;
+  if (style && typeof style === 'object' && !Array.isArray(style)) {
+    const color = normalizePreviewColor((style as Record<string, unknown>).background);
+    if (color) return color;
+  }
+  return null;
+}
+
+function findBgAnimClip(timeline: Timeline, t: number): Clip | undefined {
+  let fallback: Clip | undefined;
+  for (const track of timeline.tracks ?? []) {
+    if (track.hidden) continue;
+    const trackLayer = String(track.metadata?.layer ?? '').trim().toLowerCase();
+    for (const clip of track.clips ?? []) {
+      if (clip.enabled === false) continue;
+      const clipLayer = String(clip.metadata?.layer ?? '').trim().toLowerCase();
+      if (trackLayer !== 'bg_anim' && clipLayer !== 'bg_anim') continue;
+      if (!fallback) fallback = clip;
+      if (t >= clip.start_sec && t < clip.start_sec + clip.duration_sec) return clip;
+    }
+  }
+  return fallback;
+}
+
+/**
+ * M3/F3.1：解析纯动画（无 video 轨）时间线的画布底色。
+ *
+ * 与后端 `RenderService._resolve_pure_animation_bg_color` 对齐：
+ * `metadata.style_bible.palette.background` → 项目底色（metadata）→ `bg_anim` mg_def → 默认底色。
+ * 颜色只写入 Canvas `fillStyle`，非法/透明值安全回退，不让脏元数据阻塞预览。
+ */
+export function resolveTimelineBackgroundColor(timeline: Timeline, t = 0): string {
+  const meta: Record<string, unknown> =
+    timeline.metadata && typeof timeline.metadata === 'object' && !Array.isArray(timeline.metadata)
+      ? timeline.metadata
+      : {};
+  const styleBible = meta.style_bible;
+  if (styleBible && typeof styleBible === 'object' && !Array.isArray(styleBible)) {
+    const sb = styleBible as Record<string, unknown>;
+    const palette = sb.palette;
+    if (palette && typeof palette === 'object' && !Array.isArray(palette)) {
+      const p = palette as Record<string, unknown>;
+      for (const key of ['background', 'bg']) {
+        const color = normalizePreviewColor(p[key]);
+        if (color) return color;
+      }
+    }
+    const direct = normalizePreviewColor(sb.background);
+    if (direct) return direct;
+  }
+  for (const key of ['background_color', 'bg_color', 'canvas_background', 'project_background']) {
+    const color = normalizePreviewColor(meta[key]);
+    if (color) return color;
+  }
+  const bgClip = findBgAnimClip(timeline, t);
+  const fromBgAnim = bgClip ? mgDefBackgroundColor(bgClip.metadata) : null;
+  if (fromBgAnim) return fromBgAnim;
+  return DEFAULT_PREVIEW_BACKGROUND;
+}
+
 export interface TransitionGeometry {
   /** 水平位移（像素）：slide 转场用 */
   dx: number;
