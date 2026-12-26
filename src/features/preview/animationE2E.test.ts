@@ -968,7 +968,15 @@ describe('Suite 2 (M1, progressively gated): Feature #16 — MGDef v2 primitives
     expect(texts.some((c) => String(c.args[0]).includes('万'))).toBe(true);
     const childText = texts.find((c) => c.args[0] === '分组子元素');
     expect(childText).toBeDefined();
-    expect(childText?.alpha).toBeCloseTo(0.25, 2);
+    // Isolated group surfaces paint opaque children at their own alpha, then apply
+    // group alpha once when compositing the layer. Fallback contexts multiply inline.
+    const groupLayerDraw = harness.commands.find((c) => c.op === 'drawImage');
+    if (groupLayerDraw) {
+      expect(childText?.alpha).toBeCloseTo(0.5, 2);
+      expect(groupLayerDraw.alpha).toBeCloseTo(0.5, 2);
+    } else {
+      expect(childText?.alpha).toBeCloseTo(0.25, 2);
+    }
   });
 
   it('reports non-empty fidelity labels whenever unsupportedProps or approxProps are present on v2 specs', (ctx) => {
@@ -1046,6 +1054,7 @@ describe('Suite 3 (M1, progressively gated): Feature #19 — Multi-layer animati
                 y: 100,
                 width: 400,
                 height: 200,
+                backdrop_blur: 0,
                 color: '#4f8cff',
                 keyframes: [
                   { time: 0.0, opacity: 1 },
