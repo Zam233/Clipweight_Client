@@ -627,22 +627,6 @@ export function applyMaskClip(
   ctx.clip();
 }
 
-/** 嵌套序列合成（深度上限 4 防止循环嵌套）。 */
-export function drawNestedTimeline(
-  ctx: CanvasRenderingContext2D,
-  parent: Clip,
-  _parentTrack: Track,
-  fx: number, fy: number, fw: number, fh: number,
-  t: number,
-  depth: number,
-  dpr = 1,
-  perf?: FramePerf,
-): void {
-  if (depth >= 4 || !parent.nested_timeline) return;
-  compositeTimelineAt(ctx, parent.nested_timeline, t - parent.start_sec,
-    { fx, fy, fw, fh }, dpr, perf, false, depth + 1);
-}
-
 /** Collect video seeks in each nested timeline's local clock. */
 export function snapshotVideoGroups(timeline: Timeline, t: number): Map<number, Clip[]> {
   const groups = new Map<number, Clip[]>([[t, []]]);
