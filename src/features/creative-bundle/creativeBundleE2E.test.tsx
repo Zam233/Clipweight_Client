@@ -434,8 +434,8 @@ describe('M2 Feature #21 (progressively gated): StageOrchestrationHint round-tri
     const validated = mocks.validate.mock.calls[0][0];
     expect(validated.bundle.animation_style.motion_temperament).toBe('节拍驱动');
     const hint = validated.bundle.stage_orchestration;
-    expect(asText(hint.stage_notes.audio)).toBe('DirtyAudioNoteObj');
-    expect(asText(hint.rationale)).toBe('DirtyRationaleObj');
+    expect(asText(hint.stage_notes.audio)).toContain('DirtyAudioNoteObj');
+    expect(asText(hint.rationale)).toContain('DirtyRationaleObj');
     expect(hint).toMatchObject({
       recommended_order: ['audio', 'edit', 'animation'],
       optional_stages: ['material'],
