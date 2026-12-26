@@ -332,7 +332,7 @@ beforeEach(() => {
     return 'data:image/png;base64,iVBORw0KGgo=';
   });
 
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     width: 960,
     height: 540,
     top: 0,
