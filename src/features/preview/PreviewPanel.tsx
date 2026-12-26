@@ -40,8 +40,6 @@ import {
   applyTransitionAlpha,
   bumpPreviewMediaVersion,
   compositeTimelineClips,
-  drawClipToPreview,
-  drawNestedTimeline,
   getClipTransform,
   getPreviewMediaVersion,
   hitTestTextClipForEdit,
@@ -50,6 +48,7 @@ import {
   IDENTITY_TRANSFORM,
   perfNow,
   resolveTimelineBackgroundColor,
+  snapshotVideoGroups,
   transitionGeometry,
   type Transform2D,
   type TransitionGeometry,
@@ -731,17 +730,12 @@ export function PreviewPanel() {
             const t = tl.duration_sec > 0
               ? Math.min(usePreviewStore.getState().currentTimeSec, tl.duration_sec - 0.001)
               : 0;
-            const visibleClips = orderTracksForComposite(tl.tracks)
-              .filter((track) => !track.hidden && track.kind === 'video')
-              .flatMap((track) => track.clips)
-              .filter((clip) => clip.kind === 'video'
-                && !clip.nested_timeline
-                && clip.enabled !== false
-                && t >= clip.start_sec && t < clip.start_sec + clip.duration_sec);
-            const prep = await mediaManager.prepareFrameAt(visibleClips, t);
-            if (!prep.ready) {
-              toast(i18nT('feat_preview.k_dccb91ed'), 'info');
-              return;
+            for (const [localTime, clips] of snapshotVideoGroups(tl, t)) {
+              const prep = await mediaManager.prepareFrameAt(clips, localTime);
+              if (!prep.ready) {
+                toast(i18nT('feat_preview.k_dccb91ed'), 'info');
+                return;
+              }
             }
             const off = document.createElement('canvas');
             off.width = tl.width;
@@ -750,21 +744,10 @@ export function PreviewPanel() {
             if (!ctx) return;
             ctx.fillStyle = resolveTimelineBackgroundColor(tl, t);
             ctx.fillRect(0, 0, off.width, off.height);
-            for (const track of orderTracksForComposite(tl.tracks)) {
-              if (track.hidden) continue;
-              if (track.muted && (track.kind === 'audio' || track.kind === 'waveform')) continue;
-              for (const clip of track.clips) {
-                if (t < clip.start_sec || t >= clip.start_sec + clip.duration_sec) continue;
-                if (clip.enabled === false) continue;
-                if (clip.nested_timeline) {
-                  drawNestedTimeline(ctx, clip, track, 0, 0, off.width, off.height, t, 0);
-                  continue;
-                }
-                drawClipToPreview(ctx, clip, track, 0, 0, off.width, off.height, t);
-              }
-            }
+            compositeTimelineClips(ctx, tl, t, { fx: 0, fy: 0, fw: off.width, fh: off.height },
+              1, undefined, false, true);
             const link = document.createElement('a');
-            link.download = `frame_${Math.floor(usePreviewStore.getState().currentTimeSec * 1000)}.png`;
+            link.download = `frame_${Math.floor(t * 1000)}.png`;
             link.href = off.toDataURL('image/png');
             link.click();
           })();
