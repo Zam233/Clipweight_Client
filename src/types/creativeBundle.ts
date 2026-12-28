@@ -5,6 +5,8 @@
  * 彻底零量化数值滑块。
  */
 
+import { asText, textList } from '@/lib/render';
+
 export type SkillScope =
   | 'master'
   | 'structure'
@@ -140,6 +142,18 @@ export interface PromptBundleValue {
   version?: number;
 }
 
+/**
+ * 子 Agent 软性编排建议（供主 Agent 自主参考，不是固定串行管线）。
+ *
+ * 与后端 `StageOrchestrationHint` 对齐：未知 stage 名由后端校验，前端只负责呈现与序列化。
+ */
+export interface StageOrchestrationHint {
+  recommended_order: string[];
+  optional_stages: string[];
+  stage_notes: Record<string, string>;
+  rationale: string;
+}
+
 export interface CreativeBundle {
   capabilities: CapabilityPrefs;
   skills: string[];
@@ -147,6 +161,8 @@ export interface CreativeBundle {
   visual_theme_id: string;
   animation_style: AnimationStyleGuide;
   prompts: PromptBundleValue;
+  /** 视频类型给主 Agent 的软性编排建议（可选，兼容旧 bundle 缺省）。 */
+  stage_orchestration?: StageOrchestrationHint;
 }
 
 export type ProvenanceSource = 'default' | 'type' | 'persona' | 'override' | 'merged';
@@ -240,6 +256,33 @@ function normalizePromptSlots(raw: unknown): Record<string, PromptSlotValue> {
   return out;
 }
 
+function normalizeTextList(raw: unknown): string[] {
+  return dedupeStrings(textList(raw));
+}
+
+function normalizeStageNotes(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    const stage = key.trim();
+    if (!stage) continue;
+    const text = asText(val).trim();
+    if (text) out[stage] = text;
+  }
+  return out;
+}
+
+function normalizeStageOrchestrationHint(raw: unknown): StageOrchestrationHint | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  return {
+    recommended_order: normalizeTextList(rec.recommended_order),
+    optional_stages: normalizeTextList(rec.optional_stages),
+    stage_notes: normalizeStageNotes(rec.stage_notes),
+    rationale: asText(rec.rationale).trim(),
+  };
+}
+
 /** 宽容归一后端/草稿返回的不完整 bundle，确保组件永不崩溃。 */
 export function normalizeCreativeBundle(raw: unknown): CreativeBundle {
   if (!raw || typeof raw !== 'object') {
@@ -260,7 +303,7 @@ export function normalizeCreativeBundle(raw: unknown): CreativeBundle {
     ? rec.animation_style
     : {}) as Record<string, unknown>;
 
-  return {
+  const normalized: CreativeBundle = {
     capabilities: {
       preferred: dedupeStrings(caps.preferred),
       required: dedupeStrings(caps.required),
@@ -281,6 +324,11 @@ export function normalizeCreativeBundle(raw: unknown): CreativeBundle {
       version: 1,
     },
   };
+  const stage_orchestration = normalizeStageOrchestrationHint(rec.stage_orchestration);
+  if (stage_orchestration) {
+    normalized.stage_orchestration = stage_orchestration;
+  }
+  return normalized;
 }
 
 export function getPromptSlotText(bundle: CreativeBundle, slotKey: string): string {

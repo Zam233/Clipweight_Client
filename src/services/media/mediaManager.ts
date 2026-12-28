@@ -317,9 +317,13 @@ class MediaManager {
    * 时刷新媒体元素（V6）；无法解析 URL 的片段静默跳过（预览回退占位块）。
    * blob: 对象 URL（本地上传）不参与刷新。
    */
-  registerTimeline(timeline: Timeline): void {
+  registerTimeline(timeline: Timeline, depth = 0): void {
     for (const track of timeline.tracks) {
       for (const clip of track.clips) {
+        if (clip.nested_timeline) {
+          if (depth < 4) this.registerTimeline(clip.nested_timeline, depth + 1);
+          continue;
+        }
         if (clip.kind !== 'video' && clip.kind !== 'audio' && clip.kind !== 'image') continue;
         const url = resolveMediaUrl(clip);
         if (!url) continue;

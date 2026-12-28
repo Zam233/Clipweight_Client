@@ -12,10 +12,9 @@
  */
 import { t as i18nT } from '@/i18n';
 import { TRACK_COLORS } from '@/types/timeline';
-import type { Clip, Keyframe, Timeline, Track } from '@/types/timeline';
+import type { Clip, Keyframe, MaskRect, Timeline, Track } from '@/types/timeline';
 import { captionFontSize, textLayout } from '../captionLayout';
 import { drawChapterOverlays, drawProductionCaption } from './subtitleOverlayRenderer';
-import { orderTracksForComposite } from '../compositeOrder';
 import { drawMgFrame, emptyFidelity, mgParamsOf, mgSpecOf } from '../mgRenderer';
 import { motionPreviewState } from '@/features/textMotion/adapter';
 import { reportMgFidelity } from '../mgFidelity';
@@ -24,7 +23,13 @@ import type { FrameRect } from '../frameGeometry';
 import { clamp } from '@/lib/utils';
 import { secondsToFrame } from '@/lib/mediaTime';
 import { mediaManager } from '@/services/media/mediaManager';
-import { interpolateProperties } from '@/features/timeline/engine/easing';
+import {
+  EasingFunctions,
+  cubicBezierEase,
+  interpolateProperties,
+  normalizeBezier,
+  type EasingName,
+} from '@/features/timeline/engine/easing';
 import { contentKey, getPreviewLayerCache, quantize, type Layer2DContext } from '../layerCache';
 import type { FramePerf } from '../perf';
 
@@ -39,11 +44,348 @@ export interface Transform2D {
 
 export const IDENTITY_TRANSFORM: Transform2D = { x: 0, y: 0, scale: 1, rotation: 0 };
 
+/** 纯动画 / 无视频时间线兜底画布底色（与既有监视器保持一致）。 */
+export const DEFAULT_PREVIEW_BACKGROUND = '#0E101A';
+
+const CSS_NAMED_COLOR_RE = /^[a-zA-Z]{3,20}$/;
+
+/** 把后端/草稿传入的颜色收敛为可安全赋给 Canvas fillStyle 的 CSS 颜色；非法值返回 null。 */
+function normalizePreviewColor(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s) return null;
+  const lower = s.toLowerCase();
+  if (lower === 'transparent' || lower === 'none') return null;
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(s);
+  if (hex) {
+    let h = hex[1];
+    if (h.length === 4) h = h.slice(0, 3);
+    else if (h.length === 8) h = h.slice(0, 6);
+    else if (h.length !== 3 && h.length !== 6) return null;
+    return `#${h}`;
+  }
+  if (/^(?:rgba?|hsla?)\([^()]*\)$/i.test(s)) return s;
+  if (CSS_NAMED_COLOR_RE.test(s)) return lower;
+  return null;
+}
+
+function mgDefBackgroundColor(metadata: Record<string, unknown> | undefined): string | null {
+  if (!metadata || typeof metadata !== 'object') return null;
+  const rawSpec = metadata.mg_def ?? metadata.mg_spec;
+  if (!rawSpec || typeof rawSpec !== 'object' || Array.isArray(rawSpec)) return null;
+  const spec = rawSpec as Record<string, unknown>;
+  const elements = Array.isArray(spec.elements) ? spec.elements : [];
+  for (const rawEl of elements) {
+    if (!rawEl || typeof rawEl !== 'object' || Array.isArray(rawEl)) continue;
+    const el = rawEl as Record<string, unknown>;
+    const type = String(el.type ?? '').trim().toLowerCase();
+    if (type !== 'bg' && type !== 'background') continue;
+    for (const key of ['background', 'background_color', 'color', 'fill']) {
+      const color = normalizePreviewColor(el[key]);
+      if (color) return color;
+    }
+  }
+  const style = spec.style;
+  if (style && typeof style === 'object' && !Array.isArray(style)) {
+    const color = normalizePreviewColor((style as Record<string, unknown>).background);
+    if (color) return color;
+  }
+  return null;
+}
+
+const OVERLAY_LAYER_RANK: Readonly<Record<string, number>> = {
+  bg_anim: 0, main_anim: 1, accent_anim: 2, text_mg: 3, text: 3, caption: 3,
+};
+
+function overlayLayer(track: Track, clip: Clip): string {
+  for (const value of [clip.metadata?.layer, track.metadata?.layer]) {
+    if (typeof value === 'string' && value.trim()) return value.trim().toLowerCase();
+  }
+  for (const value of [track.name, track.id]) {
+    const layer = value.trim().toLowerCase();
+    if (Object.hasOwn(OVERLAY_LAYER_RANK, layer)) return layer;
+  }
+  return clip.kind === 'text' || track.kind === 'text' ? 'text' : 'main_anim';
+}
+
+function isCaption(track: Track, clip: Clip): boolean {
+  return track.kind === 'caption' || clip.kind === 'caption' || clip.metadata?.category === 'caption';
+}
+
+function isOverlay(track: Track, clip: Clip): boolean {
+  return isCaption(track, clip) || track.kind === 'text' || clip.kind === 'text'
+    || track.kind === 'animation' || clip.kind === 'animation';
+}
+
+function isVisibleClip(track: Track, clip: Clip): boolean {
+  if (track.hidden || clip.enabled === false) return false;
+  if (isOverlay(track, clip)) {
+    return !track.muted && track.metadata?.visible !== false && track.metadata?.hidden !== true
+      && track.metadata?.invisible !== true && clip.metadata?.visible !== false
+      && clip.metadata?.invisible !== true;
+  }
+  return !track.muted || (track.kind !== 'audio' && track.kind !== 'waveform');
+}
+
+function activeCompositeClips(tracks: Track[], t: number) {
+  const rankOf = (track: Track, clip: Clip) => {
+    if (isCaption(track, clip)) return 4;
+    if (!isOverlay(track, clip)) return -1;
+    const layer = overlayLayer(track, clip);
+    return Object.hasOwn(OVERLAY_LAYER_RANK, layer) ? OVERLAY_LAYER_RANK[layer] : 1;
+  };
+  return tracks.flatMap((track) => track.clips
+    .filter((clip) => t >= clip.start_sec && t < clip.start_sec + clip.duration_sec
+      && isVisibleClip(track, clip))
+    .map((clip) => ({ track, clip, rank: rankOf(track, clip) })))
+    .sort((a, b) => a.rank - b.rank || a.track.index - b.track.index
+      || (a.rank >= 0 ? a.clip.start_sec - b.clip.start_sec : 0));
+}
+
+function findBgAnimClip(timeline: Timeline, t: number): Clip | undefined {
+  let fallback: Clip | undefined;
+  for (const track of timeline.tracks ?? []) {
+    for (const clip of track.clips ?? []) {
+      if (!isOverlay(track, clip) || !isVisibleClip(track, clip) || overlayLayer(track, clip) !== 'bg_anim') continue;
+      fallback ??= clip;
+      if (t >= clip.start_sec && t < clip.start_sec + clip.duration_sec) return clip;
+    }
+  }
+  return fallback;
+}
+
+/**
+ * M3/F3.1：解析纯动画（无 video 轨）时间线的画布底色。
+ *
+ * 与后端 `RenderService._resolve_pure_animation_bg_color` 对齐：
+ * `metadata.style_bible.palette.background` → 项目底色（metadata）→ `bg_anim` mg_def → 默认底色。
+ * 颜色只写入 Canvas `fillStyle`，非法/透明值安全回退，不让脏元数据阻塞预览。
+ */
+export function resolveTimelineBackgroundColor(timeline: Timeline, t = 0): string {
+  const meta: Record<string, unknown> =
+    timeline.metadata && typeof timeline.metadata === 'object' && !Array.isArray(timeline.metadata)
+      ? timeline.metadata
+      : {};
+  const styleBible = meta.style_bible;
+  if (styleBible && typeof styleBible === 'object' && !Array.isArray(styleBible)) {
+    const sb = styleBible as Record<string, unknown>;
+    const palette = sb.palette;
+    if (palette && typeof palette === 'object' && !Array.isArray(palette)) {
+      const p = palette as Record<string, unknown>;
+      for (const key of ['background', 'bg']) {
+        const color = normalizePreviewColor(p[key]);
+        if (color) return color;
+      }
+    }
+    const direct = normalizePreviewColor(sb.background);
+    if (direct) return direct;
+  }
+  for (const key of ['background_color', 'bg_color', 'canvas_background', 'project_background']) {
+    const color = normalizePreviewColor(meta[key]);
+    if (color) return color;
+  }
+  const bgClip = findBgAnimClip(timeline, t);
+  const fromBgAnim = bgClip ? mgDefBackgroundColor(bgClip.metadata) : null;
+  if (fromBgAnim) return fromBgAnim;
+  return DEFAULT_PREVIEW_BACKGROUND;
+}
+
 export interface TransitionGeometry {
   /** 水平位移（像素）：slide 转场用 */
   dx: number;
   /** 可见宽度（像素）：wipe 转场用；null = 不裁剪 */
   clipW: number | null;
+}
+
+/** M4：解析后的视频构图运镜状态（identity 见 `IDENTITY_FRAMING`）。 */
+export interface ResolvedFraming {
+  /** 是否存在可用的 framing_keyframes（缺省/空数组/非法输入时为 false） */
+  active: boolean;
+  /** 缩放倍率（identity = 1） */
+  scale: number;
+  /** 相对画面中心的归一化水平平移（identity = 0） */
+  translateX: number;
+  /** 相对画面中心的归一化垂直平移（identity = 0） */
+  translateY: number;
+  /** 归一化源裁切框（x/y/w/h，0..1；null = 不裁切） */
+  cropRect: MaskRect | null;
+  /** 输出画幅像素的圆角半径（identity = 0） */
+  borderRadius: number;
+}
+
+export const IDENTITY_FRAMING: ResolvedFraming = {
+  active: false,
+  scale: 1,
+  translateX: 0,
+  translateY: 0,
+  cropRect: null,
+  borderRadius: 0,
+};
+
+const FRAMING_EASING_ALIASES: Record<string, EasingName> = {
+  ease: 'ease-in-out',
+  'ease-in-out': 'ease-in-out',
+  easeinout: 'ease-in-out',
+  smooth: 'ease-in-out',
+  smoothstep: 'ease-in-out',
+  'ease-in': 'ease-in',
+  easein: 'ease-in',
+  'ease-out': 'ease-out',
+  easeout: 'ease-out',
+  'back-out': 'ease-out-back',
+  'elastic-out': 'ease-out-elastic',
+  bounce: 'ease-out-bounce',
+};
+
+function framingNumber(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+function framingCropRect(raw: unknown): MaskRect | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const x = framingNumber(rec.x);
+  const y = framingNumber(rec.y);
+  const w = framingNumber(rec.w);
+  const h = framingNumber(rec.h);
+  if (x == null || y == null || w == null || h == null) return null;
+  const cx = clamp(x, 0, 0.999);
+  const cy = clamp(y, 0, 0.999);
+  const cw = clamp(w, 0.001, 1 - cx);
+  const ch = clamp(h, 0.001, 1 - cy);
+  if (!(cw > 0 && ch > 0)) return null;
+  return { x: cx, y: cy, w: cw, h: ch };
+}
+
+function resolveFramingEasing(raw: unknown): (progress: number) => number {
+  if (Array.isArray(raw) && raw.length === 4) {
+    const handles = normalizeBezier({ x1: raw[0], y1: raw[1], x2: raw[2], y2: raw[3] });
+    if (handles) return (progress) => cubicBezierEase(progress, handles);
+  }
+  if (typeof raw === 'string') {
+    const s = raw.trim();
+    if (!s) return EasingFunctions.linear;
+    const cubic = /^cubic-bezier\(([^)]+)\)$/i.exec(s);
+    if (cubic) {
+      const parts = cubic[1].split(',').map((v) => Number(v.trim()));
+      if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
+        const handles = normalizeBezier({ x1: parts[0], y1: parts[1], x2: parts[2], y2: parts[3] });
+        if (handles) return (progress) => cubicBezierEase(progress, handles);
+      }
+    }
+    const normalized = s
+      .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+      .toLowerCase()
+      .replace(/[\s_]+/g, '-');
+    const mapped = FRAMING_EASING_ALIASES[normalized] ?? normalized;
+    const fns = EasingFunctions as Record<string, (progress: number) => number>;
+    if (Object.prototype.hasOwnProperty.call(fns, mapped)) return fns[mapped];
+  }
+  return EasingFunctions.linear;
+}
+
+interface NormalizedFramingKeyframe {
+  timeSec: number;
+  scale: number;
+  translateX: number;
+  translateY: number;
+  cropRect: MaskRect | null;
+  borderRadius: number;
+  easing: unknown;
+}
+
+function normalizeFramingKeyframes(raw: unknown): NormalizedFramingKeyframe[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NormalizedFramingKeyframe[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const timeSec = framingNumber(rec.time_sec);
+    if (timeSec == null) continue;
+    const scaleRaw = framingNumber(rec.scale);
+    const scale = scaleRaw != null && scaleRaw > 0 ? scaleRaw : 1;
+    const radiusRaw = framingNumber(rec.border_radius);
+    const borderRadius = radiusRaw != null && radiusRaw > 0 ? radiusRaw : 0;
+    out.push({
+      timeSec,
+      scale,
+      translateX: framingNumber(rec.translate_x) ?? 0,
+      translateY: framingNumber(rec.translate_y) ?? 0,
+      cropRect: framingCropRect(rec.crop_rect),
+      borderRadius,
+      easing: rec.easing,
+    });
+  }
+  out.sort((a, b) => a.timeSec - b.timeSec);
+  return out;
+}
+
+function framingFromKeyframe(kf: NormalizedFramingKeyframe): ResolvedFraming {
+  return {
+    active: true,
+    scale: kf.scale,
+    translateX: kf.translateX,
+    translateY: kf.translateY,
+    cropRect: kf.cropRect ? { ...kf.cropRect } : null,
+    borderRadius: kf.borderRadius,
+  };
+}
+
+/**
+ * M4/F4.1：对 framing_keyframes 按 clip-local 秒做平滑插值。
+ *
+ * 缺省/空数组/全非法条目时返回 identity（scale=1、translate=0、无裁切/圆角），
+ * 保证 legacy clip 与 standard video 行为完全不变。
+ */
+export function interpolateFramingAt(rawKeyframes: unknown, timeSec: number): ResolvedFraming {
+  const kfs = normalizeFramingKeyframes(rawKeyframes);
+  if (kfs.length === 0) return { ...IDENTITY_FRAMING };
+  const t = Number.isFinite(timeSec) ? timeSec : 0;
+  if (t <= kfs[0].timeSec) return framingFromKeyframe(kfs[0]);
+  const last = kfs[kfs.length - 1];
+  if (t >= last.timeSec) return framingFromKeyframe(last);
+
+  let lo = 0;
+  let hi = kfs.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (kfs[mid].timeSec <= t) lo = mid; else hi = mid;
+  }
+  const prev = kfs[lo];
+  const next = kfs[hi];
+  const span = next.timeSec - prev.timeSec;
+  const rawProgress = span > 0 ? clamp((t - prev.timeSec) / span, 0, 1) : 1;
+  const ease = resolveFramingEasing(prev.easing ?? next.easing);
+  const eased = ease(rawProgress);
+  const lerp = (a: number, b: number) => a + (b - a) * eased;
+  const scale = Math.max(0.01, lerp(prev.scale, next.scale));
+  const translateX = lerp(prev.translateX, next.translateX);
+  const translateY = lerp(prev.translateY, next.translateY);
+  const borderRadius = Math.max(0, lerp(prev.borderRadius, next.borderRadius));
+  let cropRect: MaskRect | null = null;
+  if (prev.cropRect || next.cropRect) {
+    const a = prev.cropRect ?? { x: 0, y: 0, w: 1, h: 1 };
+    const b = next.cropRect ?? { x: 0, y: 0, w: 1, h: 1 };
+    cropRect = {
+      x: clamp(lerp(a.x, b.x), 0, 1),
+      y: clamp(lerp(a.y, b.y), 0, 1),
+      w: clamp(lerp(a.w, b.w), 0.001, 1),
+      h: clamp(lerp(a.h, b.h), 0.001, 1),
+    };
+  }
+  return { active: true, scale, translateX, translateY, cropRect, borderRadius };
+}
+
+/** 从视频 clip 顶层 framing_keyframes 解析 timeline 时间点的 framing（clip-local 时间）。 */
+export function resolveClipFraming(clip: Clip, timelineTimeSec: number): ResolvedFraming {
+  const localTimeSec = timelineTimeSec - (clip.start_sec || 0);
+  const resolved = interpolateFramingAt(clip.framing_keyframes, localTimeSec);
+  return resolved.active ? resolved : interpolateFramingAt(clip.metadata?.framing_keyframes, localTimeSec);
 }
 
 /** 预览循环时钟（performance.now 优先） */
@@ -285,37 +627,25 @@ export function applyMaskClip(
   ctx.clip();
 }
 
-/** 嵌套序列合成（深度上限 4 防止循环嵌套）。 */
-export function drawNestedTimeline(
-  ctx: CanvasRenderingContext2D,
-  parent: Clip,
-  _parentTrack: Track,
-  fx: number, fy: number, fw: number, fh: number,
-  t: number,
-  depth: number,
-  dpr = 1,
-  perf?: FramePerf,
-): void {
-  if (depth >= 4 || !parent.nested_timeline) return;
-  const nestedT = t - parent.start_sec;
-  const nt = parent.nested_timeline;
-  const sorted = orderTracksForComposite(nt.tracks);
-  for (const track of sorted) {
-    if (track.hidden) continue;
-    if (track.muted && (track.kind === 'audio' || track.kind === 'waveform')) continue;
-    for (const clip of track.clips) {
-      if (nestedT < clip.start_sec || nestedT >= clip.start_sec + clip.duration_sec) continue;
-      if (clip.enabled === false) continue;
+/** Collect video seeks in each nested timeline's local clock. */
+export function snapshotVideoGroups(timeline: Timeline, t: number): Map<number, Clip[]> {
+  const groups = new Map<number, Clip[]>([[t, []]]);
+  function collect(current: Timeline, time: number, depth: number) {
+    for (const { clip } of activeCompositeClips(current.tracks, time)) {
       if (clip.nested_timeline) {
-        drawNestedTimeline(ctx, clip, track, fx, fy, fw, fh, clip.start_sec + nestedT, depth + 1, dpr, perf);
-        continue;
+        if (depth < 4) collect(clip.nested_timeline, time - clip.start_sec, depth + 1);
+      } else if (clip.kind === 'video') {
+        const clips = groups.get(time);
+        if (clips) clips.push(clip);
+        else groups.set(time, [clip]);
       }
-      drawClipToPreview(ctx, clip, track, fx, fy, fw, fh, nestedT, dpr, perf);
     }
   }
+  collect(timeline, t, 0);
+  return groups;
 }
 
-/** 合成一帧：把时间线上 t 时刻的可见片段按轨道顺序画进 ctx 的给定矩形。 */
+/** Composite one frame, painting captions after all animation layers. */
 export function compositeTimelineClips(
   ctx: CanvasRenderingContext2D,
   timeline: Timeline,
@@ -324,37 +654,33 @@ export function compositeTimelineClips(
   dpr = 1,
   perf?: FramePerf,
   playing = false,
+  includeEditingText = false,
+): number {
+  return compositeTimelineAt(ctx, timeline, t, geom, dpr, perf, playing, 0,
+    includeEditingText ? [] : useOverlayStore.getState().activeClipIds);
+}
+
+function compositeTimelineAt(
+  ctx: CanvasRenderingContext2D, timeline: Timeline, t: number, geom: FrameRect,
+  dpr: number, perf: FramePerf | undefined, playing: boolean, depth: number,
+  overlayIds: readonly string[] = [],
 ): number {
   const { fx, fy, fw, fh } = geom;
   let drawn = 0;
-  const sorted = orderTracksForComposite(timeline.tracks);
-  for (const track of sorted) {
-    if (track.hidden) continue;
-    if (track.muted && (track.kind === 'audio' || track.kind === 'waveform')) continue;
-    for (const clip of track.clips) {
-      if (t < clip.start_sec || t >= clip.start_sec + clip.duration_sec) continue;
-      if (clip.enabled === false) continue;
-      if (useOverlayStore.getState().activeClipIds.includes(clip.id)) continue;
-      if (clip.nested_timeline) {
-        drawNestedTimeline(ctx, clip, track, fx, fy, fw, fh, t, 0, dpr, perf);
-        drawn += 1;
-        continue;
-      }
-      const isCaptionClip = track.kind === 'caption' || clip.kind === 'caption';
-      if (isCaptionClip && timeline.subtitle_config) {
-        if (timeline.subtitle_config.enabled === false) {
-          continue;
-        }
-        const hasCustomMg = !!(clip.metadata && (clip.metadata.mg_def || clip.metadata.motion_spec));
-        if (!hasCustomMg) {
-          drawProductionCaption(ctx, clip, timeline.subtitle_config, fx, fy, fw, fh, t);
-          drawn += 1;
-          continue;
-        }
-      }
+  for (const { track, clip } of activeCompositeClips(timeline.tracks, t)) {
+    if (track.kind === 'text' && overlayIds.includes(clip.id)) continue;
+    const captionConfig = isCaption(track, clip) ? timeline.subtitle_config : undefined;
+    if (captionConfig?.enabled === false) continue;
+    if (clip.nested_timeline) {
+      if (depth >= 4) continue;
+      compositeTimelineAt(ctx, clip.nested_timeline, t - clip.start_sec, geom,
+        dpr, perf, playing, depth + 1, overlayIds);
+    } else if (captionConfig && !clip.metadata?.mg_def && !clip.metadata?.motion_spec) {
+      drawProductionCaption(ctx, clip, captionConfig, fx, fy, fw, fh, t);
+    } else {
       drawClipToPreview(ctx, clip, track, fx, fy, fw, fh, t, dpr, perf, playing);
-      drawn += 1;
     }
+    drawn += 1;
   }
   if (timeline.chapter_config) {
     drawChapterOverlays(ctx, timeline.chapter_config, fx, fy, fw, fh, t);
@@ -373,6 +699,7 @@ interface ClipPaintEnv {
   perf?: FramePerf;
   now: () => number;
   playing?: boolean;
+  framing?: ResolvedFraming | null;
 }
 
 function paintClipContent(
@@ -417,7 +744,15 @@ function paintClipContent(
           mediaManager.seekVideo(clip.asset_id, sourceT);
           if (env.perf) env.perf.resolveMs += env.now() - seekStart;
         }
-        drawMediaFit(ctx, videoEl, fx, fy, fw, fh, tf, clip.image_fit ?? 'cover', clip.image_rect ?? null);
+        drawMediaFit(
+          ctx,
+          videoEl,
+          fx, fy, fw, fh,
+          tf,
+          clip.image_fit ?? 'cover',
+          clip.image_rect ?? null,
+          env.framing,
+        );
         drewReal = true;
       }
 
@@ -471,15 +806,19 @@ function paintClipContent(
         const _mgLocal = Math.max(0, sourceTimeSec + clip.source_offset_sec);
         ctx.save();
         ctx.globalAlpha = clamp(env.opacity, 0, 1);
-        const _cw = ctx.canvas.clientWidth || ctx.canvas.width;
-        const _ch = ctx.canvas.clientHeight || ctx.canvas.height;
-        const _dx = ctx.canvas.width / _cw;
-        const _dy = ctx.canvas.height / _ch;
-        ctx.setTransform(_dx, 0, 0, _dy, 0, 0);
+        if (tf.x !== 0 || tf.y !== 0) {
+          ctx.translate(tf.x * fw, tf.y * fh);
+        }
+        if (tf.rotation !== 0 || tf.scale !== 1) {
+          ctx.translate(fx + fw / 2, fy + fh / 2);
+          if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
+          if (tf.scale !== 1) ctx.scale(tf.scale, tf.scale);
+          ctx.translate(-(fx + fw / 2), -(fy + fh / 2));
+        }
         drawMgFrame(ctx, _textMg, _mgLocal, { x: fx, y: fy, w: fw, h: fh }, _mgFid,
           mgParamsOf(clip.metadata));
         ctx.restore();
-        reportMgFidelity(clip.asset_id, _mgFid);
+        reportMgFidelity(clip.id || clip.asset_id || 'unknown', _mgFid);
         return false;
       }
       const fontSize = captionFontSize(clip.font_size ?? 48, fw, fh, tf.scale);
@@ -626,14 +965,18 @@ function paintClipContent(
         const specLocal = Math.max(0, sourceTimeSec + clip.source_offset_sec);
         ctx.save();
         ctx.globalAlpha = clamp(env.opacity, 0, 1);
-        if (tf.rotation !== 0) {
+        if (tf.x !== 0 || tf.y !== 0) {
+          ctx.translate(tf.x * fw, tf.y * fh);
+        }
+        if (tf.rotation !== 0 || tf.scale !== 1) {
           ctx.translate(fx + fw / 2, fy + fh / 2);
-          ctx.rotate((tf.rotation * Math.PI) / 180);
+          if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
+          if (tf.scale !== 1) ctx.scale(tf.scale, tf.scale);
           ctx.translate(-(fx + fw / 2), -(fy + fh / 2));
         }
         drawMgFrame(ctx, spec, specLocal, { x: fx, y: fy, w: fw, h: fh }, mgFidelity, mgParamsOf(clip.metadata));
         ctx.restore();
-        reportMgFidelity(clip.asset_id, mgFidelity);
+        reportMgFidelity(clip.id || clip.asset_id || 'unknown', mgFidelity);
         return false;
       }
       const cx = fx + fw / 2 + tf.x * fw;
@@ -669,7 +1012,7 @@ function paintClipContent(
       }
       ctx.fill();
       ctx.restore();
-      reportMgFidelity(clip.asset_id, { ...emptyFidelity(), missingSpec: true });
+      reportMgFidelity(clip.id || clip.asset_id || 'unknown', { ...emptyFidelity(), missingSpec: true });
       return false;
     }
     case 'shape': {
@@ -739,7 +1082,14 @@ function paintClipContent(
 }
 
 function isCacheableTrack(track: Track, clip: Clip): boolean {
-  if (track.kind === 'text' || track.kind === 'caption') {
+  if (track.kind === 'caption' || clip.kind === 'caption') {
+    // A plain line needs only one fillText. Reserve full-frame textures for costly
+    // multi-pass captions. Live style overrides are not part of the media key.
+    const multiPass = (clip.stroke_width ?? 0) > 0 || (clip.glow_width ?? 0) > 0
+      || (clip.shadow_blur ?? 0) > 0;
+    return multiPass && !clip.metadata?.style && !hasAnimatedTextMotion(clip);
+  }
+  if (track.kind === 'text') {
     // WP-2.2：动效文字/字幕与 MG 旁路静态离屏缓存
     return !hasAnimatedTextMotion(clip);
   }
@@ -796,8 +1146,11 @@ export function drawClipToPreview(
     perf.layers += 1;
   }
 
+  // M4/F4.1：仅 video clip 消费顶层 framing_keyframes；undefined/空即 identity
+  const framing = track.kind === 'video' ? resolveClipFraming(clip, t) : null;
+
   const env: ClipPaintEnv = {
-    tf, localT, speed, sourceTimeSec, color, opacity, entry, perf, now: perfNow, playing,
+    tf, localT, speed, sourceTimeSec, color, opacity, entry, perf, now: perfNow, playing, framing,
   };
 
   ctx.save();
@@ -838,10 +1191,22 @@ export function drawClipToPreview(
     const sourceFrame = track.kind === 'video' && entry?.videoEl
       ? secondsToFrame(sourceTimeSec + clip.source_offset_sec, sourceFps)
       : -1;
+    const framingKey = framing?.active
+      ? [
+          quantize(framing.scale, 4),
+          quantize(framing.translateX, 4),
+          quantize(framing.translateY, 4),
+          quantize(framing.borderRadius, 2),
+          framing.cropRect
+            ? `${quantize(framing.cropRect.x, 4)},${quantize(framing.cropRect.y, 4)},${quantize(framing.cropRect.w, 4)},${quantize(framing.cropRect.h, 4)}`
+            : '',
+        ].join(',')
+      : '';
     const key = contentKey('media', [
       track.kind, clip.asset_id, clip.id, sourceFrame, previewMediaVersion,
       quantize(fx, 1), quantize(fy, 1), quantize(fw, 1), quantize(fh, 1), quantize(dpr, 2),
       quantize(tf.x), quantize(tf.y), quantize(tf.scale), quantize(tf.rotation),
+      framingKey,
       clip.image_fit ?? 'cover',
       clip.image_rect ? `${clip.image_rect.x},${clip.image_rect.y},${clip.image_rect.w},${clip.image_rect.h}` : '',
       clip.text ?? '', clip.font ?? '', clip.font_size ?? '', clip.font_weight ?? '',
@@ -876,33 +1241,27 @@ export function hitTestTopClipAt(
   if (px < frame.fx || px > frame.fx + frame.fw || py < frame.fy || py > frame.fy + frame.fh) {
     return null;
   }
-  const sorted = orderTracksForComposite(tracks).slice().reverse();
-  for (const track of sorted) {
-    if (track.hidden) continue;
+  for (const { track, clip } of activeCompositeClips(tracks, t).reverse()) {
     if (track.kind === 'audio' || track.kind === 'waveform') continue;
-    for (const clip of track.clips) {
-      if (clip.enabled === false) continue;
-      if (t < clip.start_sec || t >= clip.start_sec + clip.duration_sec) continue;
-      if (track.kind === 'text' || track.kind === 'caption') {
-        const hit = hitTestTextClipForEdit(px, py, frame, [track], t);
-        if (hit && hit.clip.id === clip.id) return clip;
-        continue;
-      }
-      const tf = interpolatedTransformAt(clip, t);
-      const cx = frame.fx + frame.fw / 2 + tf.x * frame.fw;
-      const cy = frame.fy + frame.fh / 2 + tf.y * frame.fh;
-      const dx = px - cx;
-      const dy = py - cy;
-      const rad = (-tf.rotation * Math.PI) / 180;
-      const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
-      const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
-      const scaleW = track.kind === 'shape' ? 0.4 : 1;
-      const scaleH = track.kind === 'shape' ? 0.4 : 1;
-      const halfW = (frame.fw * scaleW * tf.scale) / 2;
-      const halfH = (frame.fh * scaleH * tf.scale) / 2;
-      if (Math.abs(lx) <= halfW && Math.abs(ly) <= halfH) {
-        return clip;
-      }
+    if (track.kind === 'text' || track.kind === 'caption') {
+      const hit = hitTestTextClipForEdit(px, py, frame, [{ ...track, clips: [clip] }], t);
+      if (hit && hit.clip.id === clip.id) return clip;
+      continue;
+    }
+    const tf = interpolatedTransformAt(clip, t);
+    const cx = frame.fx + frame.fw / 2 + tf.x * frame.fw;
+    const cy = frame.fy + frame.fh / 2 + tf.y * frame.fh;
+    const dx = px - cx;
+    const dy = py - cy;
+    const rad = (-tf.rotation * Math.PI) / 180;
+    const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+    const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+    const scaleW = track.kind === 'shape' ? 0.4 : 1;
+    const scaleH = track.kind === 'shape' ? 0.4 : 1;
+    const halfW = (frame.fw * scaleW * tf.scale) / 2;
+    const halfH = (frame.fh * scaleH * tf.scale) / 2;
+    if (Math.abs(lx) <= halfW && Math.abs(ly) <= halfH) {
+      return clip;
     }
   }
   return null;
@@ -914,12 +1273,8 @@ export function hitTestTextClipForEdit(
   tracks: Track[],
   t: number,
 ): { clip: Clip; x: number; y: number } | null {
-  const sorted = orderTracksForComposite(tracks).slice().reverse();
-  for (const track of sorted) {
-    if (track.hidden) continue;
+  for (const { track, clip } of activeCompositeClips(tracks, t).reverse()) {
     if (track.kind !== 'text' && track.kind !== 'caption') continue;
-    const clip = track.clips.find((c) => t >= c.start_sec && t < c.start_sec + c.duration_sec && c.enabled !== false);
-    if (!clip) continue;
     const stackIndex = track.clips
       .slice(0, track.clips.indexOf(clip))
       .filter((c) => (c.kind === 'text' || c.kind === 'caption') && !c.metadata?.position)
@@ -965,6 +1320,126 @@ function drawErrorPlaceholder(
   ctx.textBaseline = 'alphabetic';
 }
 
+function clipRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number, radius: number,
+): void {
+  const rr = Math.max(0, Math.min(radius, w / 2, h / 2));
+  ctx.beginPath();
+  const roundedCtx = ctx as CanvasRenderingContext2D & {
+    roundRect?: (rx: number, ry: number, rw: number, rh: number, rr: number) => void;
+  };
+  if (typeof roundedCtx.roundRect === 'function') {
+    roundedCtx.roundRect(x, y, w, h, rr);
+  } else if (typeof ctx.arcTo === 'function') {
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  } else {
+    ctx.rect(x, y, w, h);
+  }
+  ctx.clip();
+}
+
+/**
+ * M4/F4.1：把视频按 framing_keyframes 解析结果平滑缩放/平移/圆角裁切。
+ *
+ * 坐标系约定（与 Suite 5 及后端 framing 语义一致）：
+ * 1. 先平移到 `画面中心 + (translate_x + tf.x) * fw/fh`（平移不随缩放缩放）；
+ * 2. 再 `scale(framing.scale * tf.scale)`，让画布矩阵直接携带 scale / 平移；
+ * 3. 在缩放后的本地坐标以 `(0,0)` 为中心绘制拟合后的画面，圆角半径按输出像素折算回本地坐标；
+ * 4. crop_rect 为归一化源裁切框，先裁源再按 cover/contain/free 拟合到画幅。
+ */
+function drawMediaFitWithFraming(
+  ctx: CanvasRenderingContext2D,
+  src: HTMLVideoElement | HTMLImageElement,
+  sw: number,
+  sh: number,
+  fx: number, fy: number, fw: number, fh: number,
+  tf: Transform2D,
+  fit: 'cover' | 'contain' | 'free',
+  imageRect: { x: number; y: number; w: number; h: number } | null,
+  framing: ResolvedFraming,
+): void {
+  const tfScale = tf.scale > 0 ? tf.scale : 1;
+  const totalScale = Math.max(0.01, framing.scale * tfScale);
+  const centerX = fx + fw / 2;
+  const centerY = fy + fh / 2;
+  const offsetX = (framing.translateX + tf.x) * fw;
+  const offsetY = (framing.translateY + tf.y) * fh;
+
+  const crop = framing.cropRect ?? { x: 0, y: 0, w: 1, h: 1 };
+  const cropX = clamp(crop.x, 0, 0.999) * sw;
+  const cropY = clamp(crop.y, 0, 0.999) * sh;
+  const cropW = Math.max(1, clamp(crop.w, 0.001, 1) * sw);
+  const cropH = Math.max(1, clamp(crop.h, 0.001, 1) * sh);
+
+  let destX = -fw / 2;
+  let destY = -fh / 2;
+  let destW = fw;
+  let destH = fh;
+  let srcX = cropX;
+  let srcY = cropY;
+  let srcW = cropW;
+  let srcH = cropH;
+
+  if (fit === 'free' && imageRect) {
+    destW = Math.max(1, imageRect.w * fw);
+    destH = Math.max(1, imageRect.h * fh);
+    destX = (imageRect.x + imageRect.w / 2 - 0.5) * fw - destW / 2;
+    destY = (imageRect.y + imageRect.h / 2 - 0.5) * fh - destH / 2;
+  } else if (fit === 'contain') {
+    const subAspect = cropW / cropH;
+    const dstAspect = fw / fh;
+    let dw = fw;
+    let dh = fh;
+    if (subAspect > dstAspect) {
+      dh = fw / subAspect;
+    } else {
+      dw = fh * subAspect;
+    }
+    destW = dw;
+    destH = dh;
+    destX = -dw / 2;
+    destY = -dh / 2;
+  } else {
+    const subAspect = cropW / cropH;
+    const dstAspect = fw / fh;
+    if (subAspect > dstAspect) {
+      srcW = cropH * dstAspect;
+      srcX = cropX + (cropW - srcW) / 2;
+      srcY = cropY;
+      srcH = cropH;
+    } else {
+      srcH = cropW / dstAspect;
+      srcY = cropY + (cropH - srcH) / 2;
+      srcX = cropX;
+      srcW = cropW;
+    }
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(fx, fy, fw, fh);
+  ctx.clip();
+
+  ctx.translate(centerX + offsetX, centerY + offsetY);
+  if (tf.rotation !== 0) ctx.rotate((tf.rotation * Math.PI) / 180);
+  ctx.scale(totalScale, totalScale);
+
+  if (framing.borderRadius > 0) {
+    clipRoundedRect(ctx, destX, destY, destW, destH, framing.borderRadius / totalScale);
+  }
+
+  try {
+    ctx.drawImage(src, srcX, srcY, srcW, srcH, destX, destY, destW, destH);
+  } catch { /* frame not ready */ }
+  ctx.restore();
+}
+
 /** WP-2.2：支持 cover / contain / free（配合 image_rect）的统一媒体绘制。 */
 export function drawMediaFit(
   ctx: CanvasRenderingContext2D,
@@ -973,10 +1448,16 @@ export function drawMediaFit(
   tf: Transform2D,
   fit: 'cover' | 'contain' | 'free' = 'cover',
   imageRect: { x: number; y: number; w: number; h: number } | null = null,
+  framing?: ResolvedFraming | null,
 ): void {
   const sw = (src as HTMLVideoElement).videoWidth || (src as HTMLImageElement).naturalWidth;
   const sh = (src as HTMLVideoElement).videoHeight || (src as HTMLImageElement).naturalHeight;
   if (!sw || !sh) return;
+
+  if (framing?.active) {
+    drawMediaFitWithFraming(ctx, src, sw, sh, fx, fy, fw, fh, tf, fit, imageRect, framing);
+    return;
+  }
 
   ctx.save();
   ctx.beginPath();

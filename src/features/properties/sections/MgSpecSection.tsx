@@ -17,7 +17,9 @@ export function MgSpecSection({ clip }: { clip: Clip }) {
   useTranslation();
   const spec = useMemo(() => mgSpecOf(clip.metadata), [clip.metadata]);
   const [expanded, setExpanded] = useState(false);
-  const clipFidelityLabels = useMgFidelityStore((s) => (clip.asset_id ? s.labelsByAsset[clip.asset_id] : undefined));
+  const clipFidelityLabels = useMgFidelityStore(
+    (s) => s.labelsByAsset[clip.id] ?? (clip.asset_id ? s.labelsByAsset[clip.asset_id] : undefined),
+  );
 
   if (!spec) {
     return (

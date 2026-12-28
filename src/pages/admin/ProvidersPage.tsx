@@ -30,6 +30,11 @@ const TABS: { kind: ProviderKind; label: string; hint: string }[] = [
   { kind: 'rerank', get label() { return i18nT('admin_providers.k_d676727c'); }, get hint() { return i18nT('admin_providers.k_62a7ea85'); } },
   { kind: 'tts', get label() { return i18nT('admin_providers.k_38340c27'); }, get hint() { return i18nT('admin_providers.k_7c4af14f'); } },
   { kind: 'image', get label() { return i18nT('admin_providers.k_fe8e0abd'); }, get hint() { return i18nT('admin_providers.k_1d1508d0'); } },
+  {
+    kind: 'subject_detector',
+    label: '主体检测',
+    hint: '配置主体检测 Provider（下拉与配置字段由后端 available.provider_meta 与 /api/providers/schemas 自动驱动）。',
+  },
 ];
 
 interface HeaderRow { key: string; value: string }
@@ -239,7 +244,14 @@ export function ProvidersPage() {
   useEffect(() => { void reload(); }, [reload]);
 
   const kindCounts = useMemo(() => {
-    const counts: Record<ProviderKind, number> = { llm: 0, embedding: 0, rerank: 0, tts: 0, image: 0 };
+    const counts: Record<ProviderKind, number> = {
+      llm: 0,
+      embedding: 0,
+      rerank: 0,
+      tts: 0,
+      image: 0,
+      subject_detector: 0,
+    };
     for (const s of sources) {
       const k = (s.kind ?? 'llm') as ProviderKind;
       if (k in counts) counts[k] += 1;

@@ -51,6 +51,23 @@ export interface MaskRect {
   h: number;
 }
 
+/** M4：口播视频自主构图运镜关键帧（time_sec 相对 clip 起点，单位秒）。 */
+export interface FramingKeyframe {
+  time_sec: number;
+  /** 缩放倍率（缺省 1 = identity） */
+  scale?: number;
+  /** 相对画面中心的归一化水平平移（缺省 0；-0.25 = 左移 25% 画幅宽） */
+  translate_x?: number;
+  /** 相对画面中心的归一化垂直平移（缺省 0） */
+  translate_y?: number;
+  /** 归一化源裁切框（x/y/w/h，0..1；缺省/空 = 整帧） */
+  crop_rect?: MaskRect | null;
+  /** 输出画幅像素的圆角半径（缺省 0） */
+  border_radius?: number;
+  /** 缓动名（linear / ease-in / ease-out / ease-in-out / cubic-bezier(...) 等） */
+  easing?: string;
+}
+
 export interface Clip {
   id: string;
   kind: ClipKind;
@@ -100,6 +117,9 @@ export interface Clip {
   mask_feather?: number | null;
   /** 反相：保留形状之外（形状内部透明） */
   mask_inverted?: boolean | null;
+
+  /** M4: 自主构图运镜关键帧（顶层字段；缺省/空数组 = identity） */
+  framing_keyframes?: FramingKeyframe[] | null;
 
   /** C3: 嵌套序列 — 片段内嵌子时间线，预览递归合成 */
   nested_timeline?: Timeline | null;

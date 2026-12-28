@@ -8,7 +8,8 @@ import { useOverlayStore } from './overlayStore';
 import { buildOverlayPlan } from './mgDomPlan';
 import { overlayEligibility } from './overlayEligibility';
 import { transformCss, has3D } from './mgLayout';
-import { mgSpecOf, resolveElementProps } from '../mgRenderer';
+import { mgParamsOf, mgSpecOf, requiresMgCanvas, resolveElementProps } from '../mgRenderer';
+import { asText } from '@/lib/render';
 import { computePreviewFrameRect, type FrameRect } from '../frameGeometry';
 import { useProjectStore } from '@/stores/projectStore';
 import { isMotionSpec3DEnabled } from '@/features/textMotion/rollout';
@@ -59,7 +60,7 @@ export function MotionSpecOverlay({ wrapRef }: { wrapRef: RefObject<HTMLDivEleme
       .map(({ c }) => c)
       .filter((c) => {
         const spec = mgSpecOf(c.metadata);
-        return !!spec && (spec.elements ?? []).some((el) => (el.keyframes ?? []).some(
+        return !!spec && !requiresMgCanvas(spec) && (spec.elements ?? []).some((el) => (el.keyframes ?? []).some(
           (k) => has3D({ ...el, ...(k.properties as Record<string, unknown>), ...k } as Record<string, unknown>),
         ));
       });
@@ -81,15 +82,23 @@ export function MotionSpecOverlay({ wrapRef }: { wrapRef: RefObject<HTMLDivEleme
     for (const clip of active) {
       const spec = mgSpecOf(clip.metadata);
       if (!spec) continue;
-      const plan = buildOverlayPlan(spec as never, {}, { width: timeline.width, height: timeline.height, fps: timeline.fps });
-      plan.elements.forEach((pe, i) => {
-        const el = nodeRefs.current.get(`${clip.id}-${i}`);
+      const plan = buildOverlayPlan(spec as never, mgParamsOf(clip.metadata), { width: timeline.width, height: timeline.height, fps: timeline.fps });
+      plan.elements.forEach((pe) => {
+        const el = nodeRefs.current.get(`${clip.id}-${pe.elementIndex}`);
         if (!el || pe.tag === 'img' || typeof el.animate !== 'function') return;
         const frames = pe.keyframes.map((k) => ({
           offset: k.offset,
           transform: `${pe.baseStyle.transform ?? ''} ${k.transform ?? ''}`.trim(),
           opacity: k.opacity ?? '1',
           ...(k.filter ? { filter: k.filter } : {}),
+          ...(k.clipPath ? { clipPath: k.clipPath } : {}),
+          ...(k.width ? { width: k.width } : {}),
+          ...(k.height ? { height: k.height } : {}),
+          ...(k.fontSize ? { fontSize: k.fontSize } : {}),
+          ...(k.letterSpacing ? { letterSpacing: k.letterSpacing } : {}),
+          ...(k.color ? { color: k.color } : {}),
+          ...(k.background ? { background: k.background } : {}),
+          ...(k.borderRadius ? { borderRadius: k.borderRadius } : {}),
           easing: 'linear',
         }));
         const a = el.animate(frames as Keyframe[], {
@@ -130,26 +139,39 @@ export function MotionSpecOverlay({ wrapRef }: { wrapRef: RefObject<HTMLDivEleme
       <div style={{ position: 'absolute', left: 0, top: 0, width: timeline.width, height: timeline.height, transformOrigin: '0 0', transform: `scale(${u})` }}>
         {active.map((clip) => {
           const spec = mgSpecOf(clip.metadata);
-          const plan = spec ? buildOverlayPlan(spec as never, {}, { width: timeline.width, height: timeline.height, fps: timeline.fps }) : null;
+          const plan = spec ? buildOverlayPlan(spec as never, mgParamsOf(clip.metadata), { width: timeline.width, height: timeline.height, fps: timeline.fps }) : null;
           if (!spec || !plan) return null;
           const local = Math.max(0, (t - clip.start_sec) * clip.speed + clip.source_offset_sec);
           return (
             <div key={clip.id} style={{ position: 'absolute', inset: 0, opacity: clip.opacity }}>
-              {plan.elements.map((pe, i) => {
-                const raw = (spec.elements ?? [])[i] as Record<string, unknown>;
+              {plan.elements.map((pe) => {
+                const raw = (spec.elements ?? [])[pe.elementIndex] as Record<string, unknown>;
                 if (!raw) return null;
                 const p = propsOfElement(raw, local);
                 const tr = transformCss(p);
-                const baseTransform = plan.elements[i].baseStyle.transform;
+                const baseTransform = pe.baseStyle.transform;
+                const clipPath = Array.isArray(p.clip_inset) && p.clip_inset.length === 4
+                  ? `inset(${Number(p.clip_inset[0] ?? 0)}px ${Number(p.clip_inset[1] ?? 0)}px ${Number(p.clip_inset[2] ?? 0)}px ${Number(p.clip_inset[3] ?? 0)}px)`
+                  : undefined;
                 const style: React.CSSProperties = {
-                  ...(plan.elements[i].baseStyle as React.CSSProperties),
+                  ...(pe.baseStyle as React.CSSProperties),
                   transform: `${baseTransform ?? ''} ${tr}`.trim(),
-                  opacity: Number(p.opacity ?? 1),
+                  opacity: Math.max(0, Math.min(1, Number(p.opacity ?? raw.opacity ?? 1))),
                   filter: p.blur !== undefined ? `blur(${Number(p.blur)}px)` : undefined,
+                  ...(typeof p.width === 'number' && Number.isFinite(p.width) ? { width: `${p.width}px` } : {}),
+                  ...(typeof p.height === 'number' && Number.isFinite(p.height) ? { height: `${p.height}px` } : {}),
+                  ...(typeof p.font_size === 'number' && Number.isFinite(p.font_size) ? { fontSize: `${p.font_size}px` } : {}),
+                  ...(typeof p.letter_spacing === 'number' && Number.isFinite(p.letter_spacing) ? { letterSpacing: `${p.letter_spacing}px` } : {}),
+                  ...(clipPath ? { clipPath } : {}),
+                };
+                const refKey = `${clip.id}-${pe.elementIndex}`;
+                const setNodeRef = (el: HTMLElement | null) => {
+                  if (el) nodeRefs.current.set(refKey, el);
+                  else nodeRefs.current.delete(refKey);
                 };
                 return pe.tag === 'img'
-                  ? <img key={`${clip.id}-${i}`} ref={(el) => { if (el) nodeRefs.current.set(`${clip.id}-${i}`, el); }} src={pe.attrs.src} alt="" style={style} />
-                  : <div key={`${clip.id}-${i}`} ref={(el) => { if (el) nodeRefs.current.set(`${clip.id}-${i}`, el); }} style={style}>{pe.text}</div>;
+                  ? <img key={refKey} ref={setNodeRef} src={pe.attrs.src} alt="" style={style} />
+                  : <div key={refKey} ref={setNodeRef} style={style}>{pe.text !== undefined ? asText(pe.text) : null}</div>;
               })}
             </div>
           );
