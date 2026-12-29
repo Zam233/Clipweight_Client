@@ -1,16 +1,26 @@
 /**
  * TimingSection — 时间区间（起点/时长/素材偏移）、备注与转场（WP-3.3）。
  */
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { t as i18nT } from '@/i18n';
-import { Clock, FileText, ArrowRightLeft, Lock, ShieldCheck } from 'lucide-react';
+import { Clock, FileText, ArrowRightLeft, Lock, ShieldCheck, Play, RotateCcw } from 'lucide-react';
 import { Slider } from '@/components/ui';
 import { asText } from '@/lib/render';
 import { useTimelineStore } from '@/stores/timelineStore';
+import { useProjectStore } from '@/stores/projectStore';
+import { useTaskStore } from '@/stores/taskStore';
+import { editProposalApi, projectApi, taskApi } from '@/services/api';
 import { CollapsibleSection, Row } from '../controls/CollapsibleSection';
 import { NumericField } from '../controls/NumericField';
 import { round2 } from '../historyBridge';
-import type { Clip, ClipLocks, CandidateAlternative } from '@/types/timeline';
+import type {
+  Clip,
+  ClipLocks,
+  CandidateAlternative,
+  EditProposal,
+  EditProposalApplyReceipt,
+} from '@/types/timeline';
 
 const TRANSITIONS = ['', 'hard_cut', 'fade', 'dissolve', 'glitch', 'pixel_dissolve', 'slide', 'wipe'];
 
@@ -75,12 +85,178 @@ export function TimingSection({
   const verification = asText(meta.verification);
   const overrideReason = asText(meta.override_reason);
   const mediaMode = asText(meta.media_mode);
-  const alternatives = Array.isArray(meta.alternatives)
+  const localPath = asText(meta.local_path);
+  const baseAlternatives = Array.isArray(meta.alternatives)
     ? (meta.alternatives as CandidateAlternative[]).slice(0, 2)
     : [];
+
+  const projectId = useProjectStore((s) => s.projectId);
+  const projectRevision = useProjectStore((s) => s.projectRevision);
+  const setProjectRevision = useProjectStore((s) => s.setProjectRevision);
+  const activeTaskId = useTaskStore((s) => s.activeTaskId);
+
+  const [extraAlts, setExtraAlts] = useState<CandidateAlternative[]>([]);
+  const [altNextCursor, setAltNextCursor] = useState<number | null>(decisionId ? 2 : null);
+  const [altLoading, setAltLoading] = useState(false);
+  const [contextPreviewOpen, setContextPreviewOpen] = useState(false);
+  const [proposal, setProposal] = useState<EditProposal | null>(null);
+  const [appliedReceipt, setAppliedReceipt] = useState<EditProposalApplyReceipt | null>(null);
+  const [proposalBusy, setProposalBusy] = useState(false);
+  const [proposalMsg, setProposalMsg] = useState<string | null>(null);
+  const opGenRef = useRef(0);
+
+  // REV-03：切换任务或选中不同片段时立即清空旧提案与上下文预览
+  useEffect(() => {
+    opGenRef.current += 1;
+    setExtraAlts([]);
+    setAltNextCursor(decisionId ? 2 : null);
+    setContextPreviewOpen(false);
+    setProposal(null);
+    setAppliedReceipt(null);
+    setProposalMsg(null);
+  }, [activeTaskId, clip.id, decisionId]);
+
+  const alternatives = [...baseAlternatives, ...extraAlts];
   const hasProvenance = Boolean(
     decisionId || actualWindowId || actualShotRef || clip.source_start_sec != null || clip.source_end_sec != null,
   );
+  const srcStart = clip.source_start_sec ?? clip.source_offset_sec ?? 0;
+  const srcEnd = clip.source_end_sec ?? (srcStart + clip.duration_sec);
+  const ctxPre = Math.max(0, round2(srcStart - 2));
+  const ctxPost = round2(srcEnd + 2);
+
+  const loadMoreAlternatives = async () => {
+    if (!activeTaskId || !decisionId || altNextCursor == null) return;
+    const gen = ++opGenRef.current;
+    setAltLoading(true);
+    try {
+      const res = await taskApi.getEditDecision(activeTaskId, decisionId, {
+        alt_cursor: altNextCursor,
+        alt_limit: 2,
+      });
+      if (gen !== opGenRef.current) return;
+      if (Array.isArray(res?.alternatives) && res.alternatives.length > 0) {
+        setExtraAlts((prev) => [...prev, ...res.alternatives]);
+      }
+      setAltNextCursor(res?.next_cursor ?? null);
+    } catch {
+      if (gen === opGenRef.current) setAltNextCursor(null);
+    } finally {
+      if (gen === opGenRef.current) setAltLoading(false);
+    }
+  };
+
+  const proposeAlternative = async (alt: CandidateAlternative) => {
+    if (!projectId) {
+      setProposalMsg('未关联后端项目，无法创建提案');
+      return;
+    }
+    const gen = ++opGenRef.current;
+    setProposalBusy(true);
+    setProposalMsg(null);
+    setAppliedReceipt(null);
+    try {
+      const baseRev = projectRevision ?? 1;
+      const prop = await editProposalApi.create(projectId, {
+        base_revision: baseRev,
+        target_clip_ids: [clip.id],
+        replacement: {
+          asset_id: alt.asset_id,
+          window_id: alt.window_id,
+          shot_ref: alt.shot_ref,
+          title: alt.title,
+          source_in_sec: alt.source_in_sec ?? undefined,
+          source_out_sec: alt.source_out_sec ?? undefined,
+        },
+        allow_fields: ['asset', 'source_window'],
+        task_id: activeTaskId || '',
+      });
+      if (gen !== opGenRef.current) return;
+      setProposal(prop);
+    } catch (e: unknown) {
+      if (gen !== opGenRef.current) return;
+      const err = e as { response?: { status?: number; data?: { detail?: { message?: string } | string } }; message?: string };
+      const detail = err?.response?.data?.detail;
+      const msg = typeof detail === 'object' && detail?.message ? asText(detail.message) : asText(detail ?? err?.message ?? e);
+      setProposalMsg(err?.response?.status === 409 ? `版本冲突（请先刷新）：${msg}` : `创建提案失败：${msg}`);
+    } finally {
+      if (gen === opGenRef.current) setProposalBusy(false);
+    }
+  };
+
+  const applyActiveProposal = async () => {
+    if (!projectId || !proposal) return;
+    const gen = ++opGenRef.current;
+    setProposalBusy(true);
+    setProposalMsg(null);
+    try {
+      const rcpt = await editProposalApi.apply(projectId, proposal.proposal_id, {
+        base_revision: proposal.base_revision,
+        idempotency_key: `apply_${proposal.proposal_id}`,
+      });
+      if (gen !== opGenRef.current) return;
+      setProjectRevision(rcpt.applied_revision);
+      setAppliedReceipt(rcpt);
+      setProposal(null);
+      const reloaded = await projectApi.load(projectId);
+      if (gen === opGenRef.current && reloaded?.timeline) {
+        useTimelineStore.getState().setTimeline(reloaded.timeline);
+      }
+      setProposalMsg('已应用替换，可随时撤销');
+    } catch (e: unknown) {
+      if (gen !== opGenRef.current) return;
+      const err = e as { response?: { status?: number; data?: { detail?: { message?: string } | string } }; message?: string };
+      const detail = err?.response?.data?.detail;
+      const msg = typeof detail === 'object' && detail?.message ? asText(detail.message) : asText(detail ?? err?.message ?? e);
+      setProposalMsg(err?.response?.status === 409 ? `提案已过期（请刷新重算）：${msg}` : `应用失败：${msg}`);
+    } finally {
+      if (gen === opGenRef.current) setProposalBusy(false);
+    }
+  };
+
+  const cancelActiveProposal = async () => {
+    if (!projectId || !proposal) return;
+    const gen = ++opGenRef.current;
+    setProposalBusy(true);
+    try {
+      await editProposalApi.cancel(projectId, proposal.proposal_id);
+      if (gen === opGenRef.current) {
+        setProposal(null);
+        setProposalMsg('已取消提案，原稿未改动');
+      }
+    } finally {
+      if (gen === opGenRef.current) setProposalBusy(false);
+    }
+  };
+
+  const undoAppliedProposal = async () => {
+    if (!projectId || !appliedReceipt) return;
+    const gen = ++opGenRef.current;
+    setProposalBusy(true);
+    setProposalMsg(null);
+    try {
+      const u = await editProposalApi.undo(projectId, appliedReceipt.proposal_id, {
+        current_revision: projectRevision ?? appliedReceipt.applied_revision,
+        idempotency_key: `undo_${appliedReceipt.proposal_id}`,
+      });
+      if (gen !== opGenRef.current) return;
+      setProjectRevision(u.revision);
+      setAppliedReceipt(null);
+      const reloaded = await projectApi.load(projectId);
+      if (gen === opGenRef.current && reloaded?.timeline) {
+        useTimelineStore.getState().setTimeline(reloaded.timeline);
+      }
+      setProposalMsg('已恢复到替换前版本');
+    } catch (e: unknown) {
+      if (gen !== opGenRef.current) return;
+      const err = e as { response?: { status?: number; data?: { detail?: { message?: string } | string } }; message?: string };
+      const detail = err?.response?.data?.detail;
+      const msg = typeof detail === 'object' && detail?.message ? asText(detail.message) : asText(detail ?? err?.message ?? e);
+      setProposalMsg(err?.response?.status === 409 ? `存在后续编辑，保留新稿未撤销：${msg}` : `撤销失败：${msg}`);
+    } finally {
+      if (gen === opGenRef.current) setProposalBusy(false);
+    }
+  };
   const verificationLabel =
     verification === 'verified'
       ? '已核实'
@@ -218,8 +394,35 @@ export function TimingSection({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-on-surface-variant">原片区间</span>
                 <span className="font-mono">
-                  {round2(clip.source_start_sec ?? 0)}s – {round2(clip.source_end_sec ?? clip.duration_sec)}s
+                  {round2(srcStart)}s – {round2(srcEnd)}s
                 </span>
+              </div>
+            )}
+            <div className="flex items-center gap-2 pt-0.5">
+              <button
+                type="button"
+                data-testid="clip-context-preview-btn"
+                onClick={() => setContextPreviewOpen((v) => !v)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container hover:bg-surface-container-high text-primary text-[11px] cursor-pointer"
+              >
+                <Play className="w-3 h-3" />
+                {contextPreviewOpen ? '收起原片上下文' : '带前后文试看原片'}
+              </button>
+            </div>
+            {contextPreviewOpen && (
+              <div
+                data-testid="clip-context-preview-box"
+                className="p-2 rounded bg-surface-container/80 border border-outline-variant/30 space-y-1"
+              >
+                <div className="text-[11px] text-on-surface-variant">
+                  上下文试看范围（不写入成片）：<span className="font-mono text-on-surface">{ctxPre}s – {ctxPost}s</span>
+                  （实际取用 <span className="font-mono">{round2(srcStart)}s – {round2(srcEnd)}s</span>）
+                </div>
+                {localPath && (
+                  <div className="text-[10px] font-mono text-on-surface-variant/80 truncate" title={localPath}>
+                    {localPath}
+                  </div>
+                )}
               </div>
             )}
             {mediaMode && (
@@ -243,17 +446,101 @@ export function TimingSection({
             )}
             {alternatives.length > 0 && (
               <div className="pt-1 border-t border-outline-variant/20 space-y-1">
-                <div className="text-on-surface-variant">首屏备选（{alternatives.length}）</div>
+                <div className="flex items-center justify-between">
+                  <span className="text-on-surface-variant">备选素材（{alternatives.length}）</span>
+                  {activeTaskId && decisionId && altNextCursor != null && (
+                    <button
+                      type="button"
+                      data-testid="load-more-alternatives"
+                      disabled={altLoading}
+                      onClick={() => void loadMoreAlternatives()}
+                      className="text-[11px] text-primary hover:underline disabled:opacity-40 cursor-pointer"
+                    >
+                      {altLoading ? '加载中…' : '展开更多'}
+                    </button>
+                  )}
+                </div>
                 {alternatives.map((alt, idx) => (
-                  <div key={asText(alt.window_id || alt.asset_id) || idx} className="flex items-center justify-between gap-2 text-body-xs">
-                    <span className="truncate max-w-[135px]">{asText(alt.title || alt.asset_id || `备选 ${idx + 1}`)}</span>
-                    <span className="text-on-surface-variant font-mono">
-                      {alt.source_in_sec != null && alt.source_out_sec != null
-                        ? `${round2(alt.source_in_sec)}-${round2(alt.source_out_sec)}s`
-                        : asText(alt.verification || '未核实')}
-                    </span>
+                  <div
+                    key={asText(alt.window_id || alt.asset_id) || idx}
+                    className="flex items-center justify-between gap-1.5 text-body-xs"
+                  >
+                    <span className="truncate max-w-[115px]">{asText(alt.title || alt.asset_id || `备选 ${idx + 1}`)}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-on-surface-variant font-mono text-[10px]">
+                        {alt.source_in_sec != null && alt.source_out_sec != null
+                          ? `${round2(alt.source_in_sec)}-${round2(alt.source_out_sec)}s`
+                          : asText(alt.verification || '未核实')}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid={`propose-alt-${idx}`}
+                        disabled={proposalBusy || trackLocked}
+                        onClick={() => void proposeAlternative(alt)}
+                        className="px-1.5 py-0.5 rounded bg-primary/15 text-primary hover:bg-primary/25 text-[10px] disabled:opacity-40 cursor-pointer"
+                      >
+                        替换
+                      </button>
+                    </div>
                   </div>
                 ))}
+              </div>
+            )}
+            {proposal && (
+              <div
+                data-testid="inline-proposal-card"
+                className="p-2 rounded bg-primary/8 border border-primary/30 space-y-1.5"
+              >
+                <div className="font-medium text-on-surface">
+                  局部替换提案（仅换画面 · {proposal.diff.duration_delta_sec === 0 ? '总长不变' : `时长 ${proposal.diff.duration_delta_sec}s`}）
+                </div>
+                <div className="text-[11px] text-on-surface-variant">
+                  音轨与字幕：{proposal.diff.audio_affected || proposal.diff.captions_affected ? '有影响' : '保持不变'}
+                </div>
+                {proposal.conflicts.length > 0 && (
+                  <div data-testid="inline-proposal-conflicts" className="text-[11px] text-amber-400">
+                    冲突（禁止应用）：{proposal.conflicts.map((c) => asText(c.message)).join('；')}
+                  </div>
+                )}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="inline-proposal-apply"
+                    disabled={proposalBusy || proposal.conflicts.length > 0}
+                    onClick={() => void applyActiveProposal()}
+                    className="px-2 py-0.5 rounded bg-primary text-on-primary text-[11px] disabled:opacity-40 cursor-pointer"
+                  >
+                    应用
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="inline-proposal-cancel"
+                    disabled={proposalBusy}
+                    onClick={() => void cancelActiveProposal()}
+                    className="px-2 py-0.5 rounded bg-surface-container text-on-surface text-[11px] cursor-pointer"
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            )}
+            {appliedReceipt && (
+              <div className="flex items-center justify-between gap-2 p-1.5 rounded bg-emerald-500/10 border border-emerald-500/30">
+                <span className="text-[11px] text-emerald-400">已应用（r{appliedReceipt.applied_revision}）</span>
+                <button
+                  type="button"
+                  data-testid="inline-proposal-undo"
+                  disabled={proposalBusy}
+                  onClick={() => void undoAppliedProposal()}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container text-on-surface text-[11px] cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> 撤销
+                </button>
+              </div>
+            )}
+            {proposalMsg && (
+              <div data-testid="inline-proposal-msg" className="text-[11px] text-on-surface-variant">
+                {proposalMsg}
               </div>
             )}
           </div>
