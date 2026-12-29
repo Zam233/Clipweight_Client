@@ -3,7 +3,21 @@
  * timeline and produces a structured change list (added / removed / modified).
  * Powers the Agent co-pilot's "review changes before accepting" flow.
  */
-import type { Timeline, Clip, Track } from '@/types/timeline';
+import type { Timeline, Clip, Track, ClipLocks } from '@/types/timeline';
+
+export interface LockConflict {
+  clipId: string;
+  code: 'track_locked' | 'lock_asset' | 'lock_source_window' | 'lock_timeline_slot';
+  message: string;
+}
+
+export interface TimelineDiffImpact {
+  audioAffected: boolean;
+  captionsAffected: boolean;
+  animationsAffected: boolean;
+  durationDeltaSec: number;
+  lockConflicts: LockConflict[];
+}
 
 export interface ModifiedClip {
   current: Clip;
@@ -20,6 +34,8 @@ export interface TimelineDiff {
   isEmpty: boolean;
   /** Human-readable summary counts */
   summary: { added: number; removed: number; modified: number };
+  /** M4 / REV-02：影响范围与锁冲突明细 */
+  impact?: TimelineDiffImpact;
   /** P2-01: 提案时间线本体（mergeTimeline 采纳轨道级/时间线级变更用） */
   proposedTimeline?: Timeline;
 }
@@ -71,6 +87,48 @@ function indexClips(tl: Timeline): Map<string, Clip> {
   return map;
 }
 
+function clipLocksOf(clip: Clip): ClipLocks {
+  const raw = (clip.metadata as Record<string, unknown> | undefined)?.locks;
+  if (!raw || typeof raw !== 'object') return {};
+  const obj = raw as Record<string, unknown>;
+  return {
+    lock_asset: Boolean(obj.lock_asset),
+    lock_source_window: Boolean(obj.lock_source_window),
+    lock_timeline_slot: Boolean(obj.lock_timeline_slot),
+  };
+}
+
+function detectLockConflictsForMod(
+  track: Track | undefined,
+  current: Clip,
+  fields: string[],
+): LockConflict[] {
+  const conflicts: LockConflict[] = [];
+  if (track?.locked) {
+    conflicts.push({
+      clipId: current.id,
+      code: 'track_locked',
+      message: `轨道 ${track.name || track.id} 已锁定`,
+    });
+    return conflicts;
+  }
+  const locks = clipLocksOf(current);
+  const fset = new Set(fields);
+  if (locks.lock_asset && (fset.has('asset_id') || fset.has('source_asset_id'))) {
+    conflicts.push({ clipId: current.id, code: 'lock_asset', message: `片段 ${current.id} 已锁定素材` });
+  }
+  if (
+    locks.lock_source_window &&
+    (fset.has('source_offset_sec') || fset.has('source_start_sec') || fset.has('source_end_sec'))
+  ) {
+    conflicts.push({ clipId: current.id, code: 'lock_source_window', message: `片段 ${current.id} 已锁定源区间` });
+  }
+  if (locks.lock_timeline_slot && (fset.has('start_sec') || fset.has('duration_sec') || fset.has('track_id'))) {
+    conflicts.push({ clipId: current.id, code: 'lock_timeline_slot', message: `片段 ${current.id} 已锁定成片位置与时长` });
+  }
+  return conflicts;
+}
+
 /**
  * Compute the diff from `current` to `proposed`.
  * Clips are matched by id; matched clips with differing fields are "modified".
@@ -78,10 +136,15 @@ function indexClips(tl: Timeline): Map<string, Clip> {
 export function computeTimelineDiff(current: Timeline, proposed: Timeline): TimelineDiff {
   const cur = indexClips(current);
   const prop = indexClips(proposed);
+  const curTrackByClip = new Map<string, Track>();
+  for (const t of current.tracks) {
+    for (const c of t.clips) curTrackByClip.set(c.id, t);
+  }
 
   const addedClips: Clip[] = [];
   const removedClips: Clip[] = [];
   const modifiedClips: ModifiedClip[] = [];
+  const lockConflicts: LockConflict[] = [];
 
   // Added + modified
   for (const [id, pClip] of prop) {
@@ -93,6 +156,7 @@ export function computeTimelineDiff(current: Timeline, proposed: Timeline): Time
     const fields = clipFieldNames(cClip, pClip).filter((f) => fieldDiffers(cClip, pClip, f));
     if (fields.length > 0) {
       modifiedClips.push({ current: cClip, proposed: pClip, fields });
+      lockConflicts.push(...detectLockConflictsForMod(curTrackByClip.get(id), cClip, fields));
     }
   }
 
@@ -100,6 +164,13 @@ export function computeTimelineDiff(current: Timeline, proposed: Timeline): Time
   for (const [id, cClip] of cur) {
     if (!prop.has(id)) {
       removedClips.push(cClip);
+      const t = curTrackByClip.get(id);
+      const locks = clipLocksOf(cClip);
+      if (t?.locked) {
+        lockConflicts.push({ clipId: id, code: 'track_locked', message: `轨道 ${t.name || t.id} 已锁定` });
+      } else if (locks.lock_asset || locks.lock_source_window || locks.lock_timeline_slot) {
+        lockConflicts.push({ clipId: id, code: 'lock_timeline_slot', message: `片段 ${id} 已锁定，禁止删除` });
+      }
     }
   }
 
@@ -107,6 +178,23 @@ export function computeTimelineDiff(current: Timeline, proposed: Timeline): Time
   addedClips.sort((a, b) => a.start_sec - b.start_sec);
   removedClips.sort((a, b) => a.start_sec - b.start_sec);
   modifiedClips.sort((a, b) => a.current.start_sec - b.current.start_sec);
+
+  const allTouched: Clip[] = [
+    ...addedClips,
+    ...removedClips,
+    ...modifiedClips.map((m) => m.proposed),
+  ];
+  const audioAffected = allTouched.some((c) => c.kind === 'audio' || c.kind === 'waveform');
+  const captionsAffected = allTouched.some((c) => c.kind === 'caption');
+  const animationsAffected = allTouched.some((c) => c.kind === 'animation' || c.kind === 'text');
+  const curDur = current.tracks.reduce(
+    (m, t) => Math.max(m, ...t.clips.map((c) => c.start_sec + c.duration_sec), 0),
+    0,
+  );
+  const propDur = proposed.tracks.reduce(
+    (m, t) => Math.max(m, ...t.clips.map((c) => c.start_sec + c.duration_sec), 0),
+    0,
+  );
 
   return {
     addedClips,
@@ -117,6 +205,13 @@ export function computeTimelineDiff(current: Timeline, proposed: Timeline): Time
       added: addedClips.length,
       removed: removedClips.length,
       modified: modifiedClips.length,
+    },
+    impact: {
+      audioAffected,
+      captionsAffected,
+      animationsAffected,
+      durationDeltaSec: Math.round((propDur - curDur) * 1000) / 1000,
+      lockConflicts,
     },
     // P2-01: 携带提案本体（浅引用即可，merge 时只读级属性）
     proposedTimeline: proposed,
@@ -149,7 +244,8 @@ export function mergeTimeline(
       for (const pt of prop.tracks) {
         const rt = result.tracks.find((t) => t.id === pt.id);
         if (!rt) continue;
-        if (typeof pt.locked === 'boolean') rt.locked = pt.locked;
+        // 既有用户轨道锁优先，提案不得静默解锁轨道（REV-02）
+        if (typeof pt.locked === 'boolean' && !rt.locked) rt.locked = pt.locked;
         if (typeof pt.muted === 'boolean') rt.muted = pt.muted;
         if (typeof pt.hidden === 'boolean') rt.hidden = pt.hidden;
         if (typeof pt.index === 'number') rt.index = pt.index;
@@ -158,16 +254,20 @@ export function mergeTimeline(
     }
   }
 
-  // Apply removals
+  const lockedConflictIds = new Set((diff.impact?.lockConflicts ?? []).map((c) => c.clipId));
+
+  // Apply removals (skip locked tracks / locked clips)
   if (removeIds.size > 0) {
     for (const track of result.tracks) {
-      track.clips = track.clips.filter((c) => !removeIds.has(c.id));
+      if (track.locked) continue;
+      track.clips = track.clips.filter((c) => !(removeIds.has(c.id) && !lockedConflictIds.has(c.id)));
     }
   }
 
-  // Apply modifications
+  // Apply modifications (skip clips with lock conflicts)
   for (const mod of diff.modifiedClips) {
     if (!acceptIds.has(mod.proposed.id)) continue;
+    if (lockedConflictIds.has(mod.proposed.id)) continue;
     for (const track of result.tracks) {
       const idx = track.clips.findIndex((c) => c.id === mod.proposed.id);
       if (idx < 0) continue;
