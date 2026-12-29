@@ -79,8 +79,37 @@ export interface WorkspaceMaterial {
     evidence?: Record<string, string>;
   };
   indexed_at?: string;
+  /** M1-02 / MAT-01：统一分析状态 */
+  analysis_status?: 'pending' | 'analyzing' | 'partial' | 'ready' | 'failed' | 'removed' | string;
+  shot_index?: { status?: string; shot_count?: number; index_version?: number; error?: string };
   /** #13：识别摘要（后端识别完成后回填） */
   recognition_summary?: RecognitionSummary;
+}
+
+/** M4-04 / MAT-01：工作区素材分析分页条目 */
+export interface WorkspaceAnalysisItem {
+  sha256: string;
+  asset_id: string;
+  rel: string;
+  kind: string;
+  status: 'pending' | 'analyzing' | 'partial' | 'ready' | 'failed' | 'removed' | string;
+  completed_dimensions: string[];
+  missing_dimensions: string[];
+  shot_count: number;
+  index_version: number;
+  index_generation: number;
+  retryable_reason: string;
+  indexed_at: string;
+}
+
+export interface WorkspaceAnalysisPage {
+  schema_version: number;
+  project_id: string;
+  total: number;
+  offset: number;
+  limit: number;
+  has_more: boolean;
+  items: WorkspaceAnalysisItem[];
 }
 
 /** 子 agent 报告（v2 DTO：机器事实来自 AgentResult；正文是自由 Markdown） */
@@ -438,6 +467,18 @@ export const workspaceApi = {
       `/api/workspace/${encodeURIComponent(projectId)}/materials/batch`,
       form,
       { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300_000 },
+    );
+    return data;
+  },
+
+  /** M4-04 / MAT-01：分页查询工作区素材分析进度、已完成维度与可重试原因 */
+  async analysis(
+    projectId: string,
+    opts?: { offset?: number; limit?: number; kind?: string },
+  ): Promise<WorkspaceAnalysisPage> {
+    const { data } = await getApiClient().get<WorkspaceAnalysisPage>(
+      `/api/workspace/${encodeURIComponent(projectId)}/analysis`,
+      { params: opts },
     );
     return data;
   },
