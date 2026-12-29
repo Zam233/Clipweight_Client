@@ -3,13 +3,14 @@
  */
 import { useTranslation } from 'react-i18next';
 import { t as i18nT } from '@/i18n';
-import { Clock, FileText, ArrowRightLeft } from 'lucide-react';
+import { Clock, FileText, ArrowRightLeft, Lock, ShieldCheck } from 'lucide-react';
 import { Slider } from '@/components/ui';
+import { asText } from '@/lib/render';
 import { useTimelineStore } from '@/stores/timelineStore';
 import { CollapsibleSection, Row } from '../controls/CollapsibleSection';
 import { NumericField } from '../controls/NumericField';
 import { round2 } from '../historyBridge';
-import type { Clip } from '@/types/timeline';
+import type { Clip, ClipLocks, CandidateAlternative } from '@/types/timeline';
 
 const TRANSITIONS = ['', 'hard_cut', 'fade', 'dissolve', 'glitch', 'pixel_dissolve', 'slide', 'wipe'];
 
@@ -51,6 +52,45 @@ export function TimingSection({
   reportLearn: (action: string, params: Record<string, unknown>) => void;
 }) {
   useTranslation();
+
+  const meta = (clip.metadata && typeof clip.metadata === 'object'
+    ? clip.metadata
+    : {}) as Record<string, unknown>;
+  const locksRaw = (meta.locks && typeof meta.locks === 'object'
+    ? meta.locks
+    : {}) as ClipLocks;
+  const trackLocked = useTimelineStore((s) =>
+    Boolean(s.timeline.tracks.find((t) => t.id === clip.track_id)?.locked),
+  );
+
+  const toggleLock = (key: keyof ClipLocks) => {
+    pushHistory();
+    const nextLocks: ClipLocks = { ...locksRaw, [key]: !locksRaw[key] };
+    set({ metadata: { ...meta, locks: nextLocks } });
+  };
+
+  const decisionId = asText(meta.decision_id);
+  const actualWindowId = asText(meta.actual_window_id);
+  const actualShotRef = asText(meta.actual_shot_ref);
+  const verification = asText(meta.verification);
+  const overrideReason = asText(meta.override_reason);
+  const mediaMode = asText(meta.media_mode);
+  const alternatives = Array.isArray(meta.alternatives)
+    ? (meta.alternatives as CandidateAlternative[]).slice(0, 2)
+    : [];
+  const hasProvenance = Boolean(
+    decisionId || actualWindowId || actualShotRef || clip.source_start_sec != null || clip.source_end_sec != null,
+  );
+  const verificationLabel =
+    verification === 'verified'
+      ? '已核实'
+      : verification === 'rejected'
+        ? '状态不符'
+        : verification === 'unavailable'
+          ? '素材不可用'
+          : verification
+            ? '状态未核实'
+            : '无历史依据';
 
   return (
     <>
@@ -125,6 +165,98 @@ export function TimingSection({
             value={round2(clip.transition_duration_sec ?? 0.5)}
             onChange={(v) => { pushHistory(); set({ transition_duration_sec: v }); }}
           />
+        )}
+      </CollapsibleSection>
+
+      <CollapsibleSection title="剪辑锁定保护" icon={<Lock className="w-3 h-3" />} sectionKey="clip_locks" defaultOpen={false}>
+        {trackLocked && (
+          <div className="text-body-xs text-amber-400 mb-1.5">
+            当前轨道已锁定（轨道锁优先于片段锁）
+          </div>
+        )}
+        <div className="space-y-1 text-body-xs text-on-surface">
+          <label className="flex items-center justify-between gap-2 cursor-pointer">
+            <span>锁定素材（不换原片）</span>
+            <input
+              type="checkbox"
+              checked={Boolean(locksRaw.lock_asset)}
+              disabled={trackLocked}
+              onChange={() => toggleLock('lock_asset')}
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 cursor-pointer">
+            <span>锁定源区间（不改入出点）</span>
+            <input
+              type="checkbox"
+              checked={Boolean(locksRaw.lock_source_window)}
+              disabled={trackLocked}
+              onChange={() => toggleLock('lock_source_window')}
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 cursor-pointer">
+            <span>锁定成片位置与时长</span>
+            <input
+              type="checkbox"
+              checked={Boolean(locksRaw.lock_timeline_slot)}
+              disabled={trackLocked}
+              onChange={() => toggleLock('lock_timeline_slot')}
+            />
+          </label>
+        </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection title="采用依据与备选" icon={<ShieldCheck className="w-3 h-3" />} sectionKey="provenance" defaultOpen={false}>
+        {!hasProvenance ? (
+          <div className="text-body-xs text-on-surface-variant">无历史依据</div>
+        ) : (
+          <div className="space-y-1.5 text-body-xs text-on-surface">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-on-surface-variant">核验状态</span>
+              <span>{verificationLabel}</span>
+            </div>
+            {(clip.source_start_sec != null || clip.source_end_sec != null) && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-on-surface-variant">原片区间</span>
+                <span className="font-mono">
+                  {round2(clip.source_start_sec ?? 0)}s – {round2(clip.source_end_sec ?? clip.duration_sec)}s
+                </span>
+              </div>
+            )}
+            {mediaMode && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-on-surface-variant">取用方式</span>
+                <span>{mediaMode === 'pretrimmed' ? '预裁片段' : '直读原片'}</span>
+              </div>
+            )}
+            {(actualShotRef || actualWindowId) && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-on-surface-variant">窗口引用</span>
+                <span className="font-mono truncate max-w-[140px]" title={actualShotRef || actualWindowId}>
+                  {actualShotRef || actualWindowId}
+                </span>
+              </div>
+            )}
+            {overrideReason && (
+              <div className="text-on-surface-variant break-words">
+                改选理由：{overrideReason}
+              </div>
+            )}
+            {alternatives.length > 0 && (
+              <div className="pt-1 border-t border-outline-variant/20 space-y-1">
+                <div className="text-on-surface-variant">首屏备选（{alternatives.length}）</div>
+                {alternatives.map((alt, idx) => (
+                  <div key={asText(alt.window_id || alt.asset_id) || idx} className="flex items-center justify-between gap-2 text-body-xs">
+                    <span className="truncate max-w-[135px]">{asText(alt.title || alt.asset_id || `备选 ${idx + 1}`)}</span>
+                    <span className="text-on-surface-variant font-mono">
+                      {alt.source_in_sec != null && alt.source_out_sec != null
+                        ? `${round2(alt.source_in_sec)}-${round2(alt.source_out_sec)}s`
+                        : asText(alt.verification || '未核实')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </CollapsibleSection>
 
