@@ -8,7 +8,7 @@ export { assetApi } from './asset';
 export { taskApi } from './task';
 export { renderApi } from './render';
 export { requirementsApi } from './requirements';
-export { projectApi, healthApi, pluginApi, animationApi, skillApi } from './project';
+export { projectApi, versionApi, editProposalApi, healthApi, pluginApi, animationApi, skillApi } from './project';
 export { toolApi } from './tool';
 export { voiceApi } from './voice';
 export { fontApi } from './font';
@@ -49,8 +49,8 @@ export { workspaceApi } from './workspace';
 export { speechEditApi } from './speechEdit';
 export type { SpeechEditPlanItemPatch } from './speechEdit';
 export type {
-  ScanReport, WorkspaceDoc, WorkspaceEvent, WorkspaceEventsBatch, WorkspaceMaterial,
-  WorkspaceReport, WorkspaceReportBody, WorkspaceStatus,
+  ScanReport, WorkspaceAnalysisItem, WorkspaceAnalysisPage, WorkspaceDoc, WorkspaceEvent,
+  WorkspaceEventsBatch, WorkspaceMaterial, WorkspaceReport, WorkspaceReportBody, WorkspaceStatus,
 } from './workspace';
 export { evalApi } from './eval';
 export type { EvalReportPayload, EvalReportSummary } from './eval';
