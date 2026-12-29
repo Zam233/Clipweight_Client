@@ -358,4 +358,17 @@ export const taskApi = {
       }>;
     };
   },
+
+  /** M4-04 / REV-01：按决定 ID 读取计划与实际源窗口、证据摘要及分页备选 */
+  async getEditDecision(
+    taskId: string,
+    decisionId: string,
+    opts?: { alt_cursor?: number; alt_limit?: number },
+  ): Promise<import('@/types/timeline').CutDecisionInspection> {
+    const { data } = await getApiClient().get<import('@/types/timeline').CutDecisionInspection>(
+      `/api/task/${encodeURIComponent(taskId)}/edit-decisions/${encodeURIComponent(decisionId)}`,
+      { params: opts },
+    );
+    return data;
+  },
 };
