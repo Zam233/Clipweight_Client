@@ -32,6 +32,8 @@ export interface HealthResponse {
 export interface Project {
   id: string;
   name: string;
+  /** M4-01：项目单调修订号（老工程缺省 0） */
+  revision?: number;
   timeline: Timeline | null;
   created_at: string;
   updated_at: string;
@@ -47,6 +49,7 @@ export interface Project {
 export interface ProjectSummary {
   id: string;
   name: string;
+  revision?: number;
   created_at: string;
   updated_at: string;
   persona_id?: string;
@@ -66,6 +69,8 @@ export interface ProjectSaveRequest {
   folder?: string;
   tags?: string[];
   agent_state?: AgentStateSnapshot | null;
+  /** M4-01：乐观并发校验（不匹配时后端返回 409） */
+  expect_revision?: number;
 }
 
 /** 随项目持久化的 Agent 状态快照（需求对话/简报/规划书/执行日志） */
