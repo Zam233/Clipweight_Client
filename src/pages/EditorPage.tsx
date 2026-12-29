@@ -241,7 +241,7 @@ export function EditorPage() {
 
         // Load from backend; on failure (offline / not found) fall back to an
         // empty local project so the editor remains usable in demo mode.
-        let project: { id: string; name: string; persona_id?: string; plugin_id?: string; timeline: ReturnType<typeof createEmptyTimeline> | null; agent_state?: import('@/types/api').AgentStateSnapshot | null; updated_at?: string };
+        let project: { id: string; name: string; revision?: number; persona_id?: string; plugin_id?: string; timeline: ReturnType<typeof createEmptyTimeline> | null; agent_state?: import('@/types/api').AgentStateSnapshot | null; updated_at?: string };
         try {
           project = await projectApi.load(projectId);
         } catch (loadErr) {
@@ -253,6 +253,8 @@ export function EditorPage() {
         }
         if (!alive) return;
         useProjectStore.getState().setProjectId(project.id);
+        useProjectStore.getState().setProjectRevision(typeof project.revision === 'number' ? project.revision : null);
+        useProjectStore.getState().setSaveConflict(null);
         // 副驾驶标签按项目绑定/恢复。生产代码此前从未调用 bindProject，
         // projectId 恒为空 → persist() 早退，标签既不会保存也不会按项目恢复。
         useCopilotStore.getState().bindProject(project.id);
@@ -494,13 +496,18 @@ export function EditorPage() {
           ? { requirementsSourceAssets: st.requirementsSourceAssets }
           : {}),
       };
-      await projectApi.save(st.projectId, {
+      const saved = await projectApi.save(st.projectId, {
         name: st.projectName,
         timeline: useTimelineStore.getState().timeline,
         persona_id: st.personaId ?? undefined,
         plugin_id: st.pluginId ?? undefined,
         agent_state: agentState,
+        expect_revision: st.projectRevision ?? undefined,
       });
+      if (typeof saved?.revision === 'number') {
+        st.setProjectRevision(saved.revision);
+      }
+      st.setSaveConflict(null);
       st.setSaving(false);
       st.setLastSaved(new Date().toISOString());
       dirtyRef.current = false;
@@ -512,9 +519,20 @@ export function EditorPage() {
       void getDraftRepository().deleteDraft(st.projectId).catch(() => {});
       // G3: 广播保存事件，通知其他标签页重新拉取
       tabSync.broadcastSaved(st.projectId);
-    } catch {
+    } catch (saveErr: unknown) {
       st.setSaving(false);
       st.setSaveError(true);
+      const ax = saveErr as { response?: { status?: number; data?: { detail?: { expected_revision?: number; actual_revision?: number; message?: string } | string } } };
+      if (ax?.response?.status === 409) {
+        const detail = ax.response.data?.detail;
+        const expected = typeof detail === 'object' && detail ? Number(detail.expected_revision ?? st.projectRevision ?? 0) : (st.projectRevision ?? 0);
+        const actual = typeof detail === 'object' && detail ? Number(detail.actual_revision ?? 0) : 0;
+        const msg = typeof detail === 'object' && detail?.message
+          ? String(detail.message)
+          : '项目在其他位置已更新，已保留本地编辑，请刷新或另存';
+        st.setSaveConflict({ expected, actual, message: msg });
+        toast(msg, 'error');
+      }
     }
   }, []);
 
