@@ -270,9 +270,73 @@ export const versionApi = {
     return data;
   },
 
+  /** M4-02：按稳定 version_id 恢复版本快照（避免版本列表变化造成误恢复） */
+  async restoreById(projectId: string, versionId: string) {
+    const { data } = await getApiClient().post<{
+      version_id: string;
+      revision: number;
+      timeline: import('@/types/timeline').Timeline;
+    }>(`/api/project/${encodeURIComponent(projectId)}/versions/by-id/${encodeURIComponent(versionId)}/restore`);
+    return data;
+  },
+
   /** 清空全部版本快照 */
   async clear(projectId: string) {
     const { data } = await getApiClient().delete<{ deleted: boolean }>(`/api/project/${projectId}/versions`);
+    return data;
+  },
+};
+
+/** M4-02 / M4-04：局部修改提案（预演 → 幂等应用 → 取消 / 稳定撤销） */
+export const editProposalApi = {
+  async create(
+    projectId: string,
+    body: {
+      base_revision: number;
+      target_clip_ids: string[];
+      replacement: Record<string, unknown>;
+      allow_fields?: string[];
+      task_id?: string;
+      run_id?: string;
+      board_revision?: number;
+      policy_digest?: string;
+    },
+  ) {
+    const { data } = await getApiClient().post<import('@/types/timeline').EditProposal>(
+      `/api/project/${encodeURIComponent(projectId)}/edit-proposals`,
+      body,
+    );
+    return data;
+  },
+
+  async apply(
+    projectId: string,
+    proposalId: string,
+    body: { base_revision: number; idempotency_key: string },
+  ) {
+    const { data } = await getApiClient().post<import('@/types/timeline').EditProposalApplyReceipt>(
+      `/api/project/${encodeURIComponent(projectId)}/edit-proposals/${encodeURIComponent(proposalId)}/apply`,
+      body,
+    );
+    return data;
+  },
+
+  async cancel(projectId: string, proposalId: string) {
+    const { data } = await getApiClient().post<{ schema_version: number; proposal_id: string; status: string }>(
+      `/api/project/${encodeURIComponent(projectId)}/edit-proposals/${encodeURIComponent(proposalId)}/cancel`,
+    );
+    return data;
+  },
+
+  async undo(
+    projectId: string,
+    proposalId: string,
+    body: { current_revision: number; idempotency_key: string },
+  ) {
+    const { data } = await getApiClient().post<import('@/types/timeline').EditProposalUndoReceipt>(
+      `/api/project/${encodeURIComponent(projectId)}/edit-proposals/${encodeURIComponent(proposalId)}/undo`,
+      body,
+    );
     return data;
   },
 };
