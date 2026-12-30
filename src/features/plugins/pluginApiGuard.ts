@@ -91,9 +91,10 @@ function resolveToolName(body: Record<string, unknown>): unknown {
 /** 把授权后的调用改写为受限代理请求（服务端最终裁定）。
  *  `contributionId`（可选）写入 proxy.body 顶层，供后端核对 (ui_slot,id) 归属。 */
 export function toPluginProxyRequest(
-  pluginId: string, call: AuthorizedPluginCall, contributionId?: string,
+  pluginId: string, call: AuthorizedPluginCall, contributionId?: string, readOnly?: boolean,
 ): { url: string; body: Record<string, unknown> } {
-  const action = PLUGIN_PROXY_ACTIONS[call.endpoint] ?? '';
+  const baseAction = PLUGIN_PROXY_ACTIONS[call.endpoint] ?? '';
+  const action = readOnly && baseAction === 'tool' ? 'tool_read' : baseAction;
   const methodPart = call.method === 'GET' ? 'get' : 'post';
   // 工具执行：显式 params 优先且**只**用它——旧实现（C4 之前）就是只转发
   // body.params，把顶层其它键当参数会让第三方旧 ui.json 的元数据变成工具
