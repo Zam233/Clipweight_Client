@@ -25,6 +25,8 @@ export interface PluginActionSpec {
   endpoint?: unknown;
   method?: unknown;
   body?: unknown;
+  /** 标记为只读插件自有工具调用（路由至 action=tool_read，由服务端强校验 tier=read）。 */
+  readOnly?: boolean;
 }
 
 export interface ExecutePluginActionOptions {
@@ -36,6 +38,8 @@ export interface ExecutePluginActionOptions {
   confirmHandled?: boolean;
   /** 确认框里展示的可读动作名（缺省用端点）。 */
   label?: string;
+  /** 只读工具调用（仅在 endpoint=/api/tool/execute 且服务端强校验 tier=read 时免原生弹窗）。 */
+  readOnly?: boolean;
 }
 
 export type PluginActionResultReason =
@@ -96,9 +100,13 @@ export async function executePluginAction(
   // 写操作在真正发请求前逐次确认；`requireConfirm` 只可加强，不可关闭默认确认。
   // `confirmHandled` 用于“宿主刚刚自己弹过确认”的入口（例如安装依赖：用户点的
   // “立即安装”本身就是确认），避免同一动作弹两次原生框。
+  const isReadOnlyTool =
+    (options.readOnly === true || spec.readOnly === true) && endpoint === '/api/tool/execute';
   const mustConfirm =
     options.requireConfirm === true ||
-    (!options.confirmHandled && (pluginCallNeedsConfirm(endpoint) || method !== 'GET'));
+    (!options.confirmHandled && !isReadOnlyTool && (pluginCallNeedsConfirm(endpoint) || method !== 'GET'));
+
+
   if (mustConfirm) {
     const label = options.label || endpoint;
     const confirmed =
@@ -111,7 +119,7 @@ export async function executePluginAction(
   }
 
   // 统一走后端受限代理：URL 尾段 get/post 表达语义，HTTP 一律 POST（见 W01 契约）。
-  const proxy = toPluginProxyRequest(ownerId, decision.call, options.contributionId);
+  const proxy = toPluginProxyRequest(ownerId, decision.call, options.contributionId, isReadOnlyTool);
   try {
     const res = await getApiClient().post(proxy.url, proxy.body);
     return { ok: true, data: res?.data };

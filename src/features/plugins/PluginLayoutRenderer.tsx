@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui';
-import { Loader2, AlertCircle, CheckCircle2, Info, Upload, X } from 'lucide-react';
+import { Loader2, AlertCircle, CheckCircle2, Info, Upload, X, Copy, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { asText } from '@/lib/render';
 import type { UILayout, UIWidget, UIRenderState } from './types';
@@ -33,6 +33,7 @@ function sanitizeLayout(raw: UILayout): UILayout {
       'type', 'key', 'label', 'placeholder', 'title', 'content', 'alt',
       'sourceField', 'textField', 'contentField', 'optionsFrom', 'accept',
       'defaultValue', 'severity', 'size', 'variant',
+      'copyLabel', 'copiedLabel', 'text', 'tone', 'defaultTab',
     ]) {
       if (key in o && o[key] !== undefined) {
         // 数值型 defaultValue / 控件类型等按原类型保留；其余展示字段一律收成字符串
@@ -42,6 +43,18 @@ function sanitizeLayout(raw: UILayout): UILayout {
     }
     if ('options' in o && Array.isArray(o.options)) {
       o.options = (o.options as unknown[]).filter((s): s is string => typeof s === 'string');
+    }
+    // tabs.items 递归消毒，确保每个 tab 的 label 与 children 全部安全收口
+    if (o.type === 'tabs' && 'items' in o) {
+      o.items = Array.isArray(o.items)
+        ? (o.items as unknown[])
+            .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
+            .map((it, idx) => ({
+              id: str(it.id, `tab_${idx}`),
+              label: str(it.label, `Tab ${idx + 1}`),
+              children: Array.isArray(it.children) ? it.children.map(walk) : [],
+            }))
+        : [];
     }
     // C4：容器 children/widgets 非数组时安全降级为空数组（旧实现直接 .map 会白屏）。
     for (const container of ['children', 'widgets']) {
@@ -102,6 +115,14 @@ export function collectInitialState(
         if (Array.isArray(w.children)) walk(w.children);
         continue;
       }
+      if (w.type === 'tabs') {
+        if (Array.isArray(w.items)) {
+          for (const tab of w.items) {
+            if (Array.isArray(tab.children)) walk(tab.children);
+          }
+        }
+        continue;
+      }
       const key = (w as { key?: string }).key;
       if (!safeStateKey(key)) continue;
       if (w.type === 'textarea' || w.type === 'input' || w.type === 'string') {
@@ -125,6 +146,148 @@ export function collectInitialState(
   return seed;
 }
 
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* 降级到 execCommand */
+  }
+  try {
+    if (typeof document !== 'undefined') {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function CopyableWidgetView({
+  label,
+  text,
+  copyLabel,
+  copiedLabel,
+  maxHeight,
+  monospace,
+}: {
+  label?: string;
+  text: string;
+  copyLabel?: string;
+  copiedLabel?: string;
+  maxHeight?: number;
+  monospace?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const onCopy = async () => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopied(true);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5" data-testid="plugin-widget-copyable">
+      <div className="flex items-center justify-between gap-2">
+        {label ? (
+          <span className="text-label-sm font-medium text-on-surface-variant">{label}</span>
+        ) : <span />}
+        <Button
+          type="button"
+          size="sm"
+          variant={copied ? 'default' : 'outline'}
+          onClick={() => void onCopy()}
+          disabled={!text}
+          data-testid="plugin-copyable-btn"
+          className="h-7 px-2.5 text-caption gap-1.5"
+        >
+          {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+          <span>{copied ? (copiedLabel || '已复制') : (copyLabel || '复制')}</span>
+        </Button>
+      </div>
+      <pre
+        data-testid="plugin-copyable-content"
+        className={cn(
+          'w-full overflow-auto rounded-cw-sm border border-outline-variant/30 bg-surface-container px-3 py-2.5 text-xs text-on-surface whitespace-pre-wrap break-all select-all leading-relaxed',
+          monospace !== false && 'font-mono',
+        )}
+        style={{ maxHeight: Math.min(480, Math.max(80, Number(maxHeight) || 220)) }}
+      >
+        {text || '加载中…'}
+      </pre>
+    </div>
+  );
+}
+
+function TabsWidgetView({
+  items,
+  defaultTab,
+  renderChild,
+}: {
+  items: Array<{ id: string; label: string; children: UIWidget[] }>;
+  defaultTab?: string;
+  renderChild: (w: UIWidget, idx: number, prefix: string) => React.ReactNode;
+}) {
+  const firstId = items[0]?.id ?? '';
+  const [active, setActive] = useState<string>(() =>
+    defaultTab && items.some((t) => t.id === defaultTab) ? defaultTab : firstId,
+  );
+  const current = items.find((t) => t.id === active) ?? items[0];
+  if (!items.length || !current) return null;
+
+  return (
+    <div className="space-y-2.5" data-testid="plugin-widget-tabs">
+      <div role="tablist" className="flex flex-wrap gap-1 border-b border-outline-variant/25 pb-1.5">
+        {items.map((tab) => {
+          const selected = tab.id === current.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setActive(tab.id)}
+              className={cn(
+                'px-2.5 py-1 rounded-cw-xs text-caption font-medium transition-colors cursor-pointer',
+                selected
+                  ? 'bg-primary/15 text-primary ring-1 ring-primary/30'
+                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container',
+              )}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+      <div role="tabpanel" className="space-y-2.5">
+        {current.children.map((child, idx) => renderChild(child, idx, `tab_${current.id}`))}
+      </div>
+    </div>
+  );
+}
+
 export function PluginLayoutRenderer({
   layout,
   optionSources,
@@ -133,6 +296,9 @@ export function PluginLayoutRenderer({
   stateKey,
   contributionId,
   readOnly = false,
+  initialState,
+  onOpenAction,
+  refreshToken = 0,
 }: {
   layout: UILayout;
   /** 宿主提供的动态选项（白名单数据源名 → 选项）。插件不能读任意数据。 */
@@ -151,6 +317,12 @@ export function PluginLayoutRenderer({
   contributionId?: string;
   /** C4：管理页 UI 预览只读——禁用全部输入控件、button/file，image 不渲染外链。 */
   readOnly?: boolean;
+  /** 宿主注入的只读上下文初始键值（如 client_api_url / client_api_token）。 */
+  initialState?: Record<string, unknown>;
+  /** 面板挂载或刷新时自动执行的只读动作（仅放行 GET 或 readOnly=true 的插件自有只读工具）。 */
+  onOpenAction?: import('./types').UIAction;
+  /** 宿主递增该计数触发重新执行 onOpenAction。 */
+  refreshToken?: number;
 }) {
   useTranslation();
   const uidPrefix = useId();
@@ -160,9 +332,22 @@ export function PluginLayoutRenderer({
   const optionSourcesRef = useRef(optionSources);
   optionSourcesRef.current = optionSources;
 
-  // P10：初始化时将各控件 defaultValue 与 select 首项种入初始 state
+  const seedWithInitial = useCallback(
+    (widgets: UIWidget[], opts?: Record<string, PluginOptionSource[]>): UIRenderState => {
+      const base = collectInitialState(widgets, opts);
+      if (initialState) {
+        for (const [k, v] of Object.entries(initialState)) {
+          if (safeStateKey(k) && v !== undefined) base[k] = v;
+        }
+      }
+      return base;
+    },
+    [initialState],
+  );
+
+  // P10：初始化时将各控件 defaultValue、select 首项与宿主初始上下文种入初始 state
   const [state, setState] = useState<UIRenderState>(() =>
-    collectInitialState(safeLayout.widgets, optionSources),
+    seedWithInitial(safeLayout.widgets, optionSources),
   );
   const updatingRef = useRef(false);
 
@@ -173,9 +358,9 @@ export function PluginLayoutRenderer({
   useEffect(() => {
     if (prevSigRef.current !== sig) {
       prevSigRef.current = sig;
-      setState(collectInitialState(safeLayout.widgets, optionSourcesRef.current));
+      setState(seedWithInitial(safeLayout.widgets, optionSourcesRef.current));
     }
-  }, [sig, safeLayout]);
+  }, [sig, safeLayout, seedWithInitial]);
 
   // 异步到达的 optionSources 若为未设值的 select 补充首项默认值，不覆盖用户已选值
   useEffect(() => {
@@ -275,8 +460,8 @@ export function PluginLayoutRenderer({
       // C4：统一执行器——门禁、受限代理、owner 归属、写操作确认都收敛到一处。
       const result = await executePluginAction(
         owner ?? '',
-        { endpoint: action.endpoint, method: action.method, body: specBody },
-        { contributionId: contributionId, label: widget.label },
+        { endpoint: action.endpoint, method: action.method, body: specBody, readOnly: action.readOnly },
+        { contributionId: contributionId, label: widget.label, readOnly: action.readOnly },
       );
       if (seq !== actionSeqRef.current) return; // 过期响应，丢弃
 
@@ -311,6 +496,20 @@ export function PluginLayoutRenderer({
     },
     [state, owner, contributionId, readOnly],
   );
+
+  // 面板打开/刷新时自动执行只读加载动作（仅放行 GET 或 readOnly=true 的自有只读工具）
+  const handleActionRef = useRef(handleAction);
+  handleActionRef.current = handleAction;
+  useEffect(() => {
+    if (readOnly || !onOpenAction?.endpoint) return;
+    const isSafeReadOnly = onOpenAction.method === 'GET' || onOpenAction.readOnly === true;
+    if (!isSafeReadOnly) return;
+    void handleActionRef.current({
+      type: 'button',
+      label: safeLayout.title || 'load',
+      action: onOpenAction,
+    });
+  }, [onOpenAction, readOnly, refreshToken, sig, safeLayout.title]);
 
   const renderWidget = useMemo(
     () =>
@@ -598,6 +797,68 @@ export function PluginLayoutRenderer({
                 </label>
               </div>
             );
+          }
+
+          case 'copyable': {
+            const bound = widget.contentField ? getValue(widget.contentField) : undefined;
+            const text = typeof bound === 'string' && bound.length > 0
+              ? bound
+              : (widget.content ?? '');
+            return (
+              <CopyableWidgetView
+                key={`copyable-${widget.contentField ?? widget.key ?? nodePath}`}
+                label={widget.label}
+                text={text}
+                copyLabel={widget.copyLabel}
+                copiedLabel={widget.copiedLabel}
+                maxHeight={widget.maxHeight}
+                monospace={widget.monospace}
+              />
+            );
+          }
+
+          case 'tabs': {
+            const items = Array.isArray(widget.items) ? widget.items : [];
+            return (
+              <TabsWidgetView
+                key={`tabs-${nodePath}`}
+                items={items}
+                defaultTab={widget.defaultTab}
+                renderChild={(child, idx, prefix) => renderWidget(child, idx, `${nodePath}.${prefix}`)}
+              />
+            );
+          }
+
+          case 'badge': {
+            const bound = widget.textField ? getValue(widget.textField) : undefined;
+            const text = typeof bound === 'string' && bound.length > 0
+              ? bound
+              : (widget.text ?? '');
+            if (!text) return null;
+            const toneStyles: Record<string, string> = {
+              ok: 'text-track-audio border-track-audio/30 bg-track-audio/10',
+              warn: 'text-track-text border-track-text/30 bg-track-text/10',
+              error: 'text-error border-error/30 bg-error/10',
+              neutral: 'text-on-surface-variant border-outline-variant/30 bg-surface-container',
+            };
+            const toneClass = toneStyles[widget.tone ?? 'neutral'] ?? toneStyles.neutral;
+            return (
+              <span
+                key={`badge-${nodePath}`}
+                data-testid="plugin-widget-badge"
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-cw-full border px-2 py-0.5 text-[11px] font-medium',
+                  toneClass,
+                )}
+              >
+                <i className="w-1.5 h-1.5 rounded-full bg-current" />
+                {text}
+              </span>
+            );
+          }
+
+          case 'divider': {
+            return <hr key={`divider-${nodePath}`} className="border-outline-variant/25 my-1" />;
           }
 
           default:

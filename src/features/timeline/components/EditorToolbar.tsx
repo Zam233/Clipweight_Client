@@ -19,6 +19,7 @@ import { AnchoredPortal } from '@/components/ui/AnchoredPortal';
 import { useEditorAiBadge } from '@/pages/editor/useEditorAiRuntime';
 import type { WorkspacePreset } from '@/stores/workspaceStore';
 import { usePluginSlots } from '@/features/plugins/usePluginSlots';
+import { PluginMount } from '@/features/plugins/PluginMount';
 import { usableContributions } from '@/features/plugins/slots';
 import { executePluginAction } from '@/features/plugins/executePluginAction';
 import { HistoryPanel } from '@/features/history/HistoryPanel';
@@ -850,6 +851,8 @@ export function EditorToolbar({ readOnly = false }: { readOnly?: boolean } = {})
 
         {/* D-3d：插件工具栏按钮（带真实 SlotVisibilityContext） */}
         <PluginToolbarButtons />
+        <PluginMount id="editor.header-actions" />
+        <PluginMount id="shell.topbar-actions" />
 
         <Button size="sm" variant="outline" onClick={() => useProjectStore.getState().requestSave()}
           disabled={readOnly || isSaving}>
