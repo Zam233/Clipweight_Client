@@ -53,12 +53,43 @@ export const SLOT_NAMES: readonly SlotName[] = [
 /** lucide 图标白名单（渲染器仅能解析这些名字）。 */
 export const SLOT_ICON_WHITELIST: readonly string[] = [
   'Activity', 'AlertCircle', 'AudioLines', 'BookOpen', 'Boxes', 'ChartBar',
-  'Check', 'Circle', 'Clock', 'Database', 'Download', 'FileText', 'Film',
+  'Check', 'Circle', 'CliBadge', 'Clock', 'Database', 'Download', 'FileText', 'Film',
   'FolderOpen', 'Gauge', 'GitBranch', 'Globe', 'Image', 'LayoutPanelLeft',
   'Lightbulb', 'ListOrdered', 'Mic', 'Palette', 'Play', 'Puzzle', 'Scissors',
   'Settings', 'SlidersHorizontal', 'Sparkles', 'Star', 'Tag', 'Terminal',
   'Timer', 'Upload', 'Wand2', 'Waves', 'Wrench', 'Zap',
 ];
+
+/** 通用挂载点合法命名空间正则（点分小写段，如 `shell.topbar-actions` / `demo.custom`）。 */
+const DYNAMIC_MOUNT_ID_RE = /^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$/;
+
+/** 通用挂载展示形态（纯声明式，零任意宿主 JS）。 */
+export type MountPresentation =
+  | 'inline'
+  | 'button-popover'
+  | 'button-drawer'
+  | 'button-modal'
+  | 'floating-dock'
+  | 'bundle-iframe';
+
+export interface SlotTriggerSpec {
+  label?: string;
+  tooltip?: string;
+  icon?: string;
+  /** 受控短徽标文字（最多 4 字符字母数字，如 "CLI"）。 */
+  badgeText?: string;
+  variant?: 'ghost' | 'outline' | 'primary';
+  compact?: boolean;
+}
+
+export interface SlotPanelSpec {
+  title?: string;
+  subtitle?: string;
+  width?: number;
+  side?: 'top' | 'right' | 'bottom' | 'left';
+  align?: 'start' | 'center' | 'end';
+  refreshable?: boolean;
+}
 
 /** 宿主提供的可见性求值上下文（visibleWhen 只读这些字段）。 */
 export interface SlotVisibilityContext {
@@ -68,6 +99,10 @@ export interface SlotVisibilityContext {
   playing?: boolean;
   hasTimeline?: boolean;
   isAdmin?: boolean;
+  pathname?: string;
+  projectId?: string;
+  taskId?: string;
+  isDesktop?: boolean;
   [key: string]: unknown;
 }
 
@@ -81,10 +116,15 @@ export interface SlotAction {
   endpoint: string;
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   body?: Record<string, unknown>;
+  resultMap?: Record<string, string>;
+  loadingKey?: string;
+  successKey?: string;
+  errorKey?: string;
+  readOnly?: boolean;
 }
 
 export interface SlotContribution {
-  slot: SlotName;
+  slot: SlotName | (string & {});
   id: string;
   title: string;
   /** 贡献类型（后端 /contributions 返回；ui_slot / export_preset / …） */
@@ -97,6 +137,16 @@ export interface SlotContribution {
   icon?: string;
   /** 声明式可见性；受限表达式，禁止任意 JS。 */
   visibleWhen?: string;
+  /** 路由匹配模式："*" | "/editor" | "/editor/*"（纯前缀/通配，禁正则）。 */
+  routePattern?: string;
+  /** 通用展示形态：inline / button-popover / button-drawer / button-modal / floating-dock / bundle-iframe。 */
+  presentation?: MountPresentation;
+  /** 按钮触发器声明（button-* / floating-dock 形态消费）。 */
+  trigger?: SlotTriggerSpec;
+  /** 弹出小面板/抽屉/弹窗外观配置。 */
+  panel?: SlotPanelSpec;
+  /** 面板打开时自动执行的只读加载动作（仅允许插件自有 read 档工具或 GET 探针）。 */
+  onOpenAction?: SlotAction;
   /** 面板/分区类：复用现有 UILayout。 */
   layout?: SlotLayout;
   /** 预设/快捷键/工具类：纯数据载荷。 */
@@ -156,22 +206,35 @@ function parseLiteral(raw: string): unknown {
   return s; // 裸字符串
 }
 
-/** 贡献合法性校验：slot 名与图标白名单（D-2 渲染器入库前统一调用）。 */
+/** 贡献合法性校验：内置核心 slot 名白名单（保留供既有契约测试）。 */
 export function isSlotName(value: unknown): value is SlotName {
   return typeof value === 'string' && (SLOT_NAMES as readonly string[]).includes(value);
 }
 
-/**
- * C4：宿主侧统一可见性过滤（PRD §2.1「列数与 Slot 同集合」）。
- *
- * 所有消费方（Slot / EditorLayout / toolbar / timeline / nav / overlay / page）
- * 都应该用它决定一条贡献是否渲染——只靠 `items.length` 分列或入口自判会让
- * `visibleWhen=false` 的贡献占位或漏显。
- *
- * fail-closed 语义与 `evalVisibleWhen` 一致：表达式解析失败 = 不显示。
- * `entryOk` 由调用方提供该入口的额外有效性判定（如 toolbar 要有 payload.action、
- * page 要有 payload.layout）。
- */
+/** 开放式通用挂载点校验：允许既有 17 核心 slot 或合法点分命名空间（总长 <= 80）。 */
+export function isValidMountId(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const s = value.trim();
+  if (!s || s.length > 80) return false;
+  return isSlotName(s) || DYNAMIC_MOUNT_ID_RE.test(s);
+}
+
+/** 路由模式匹配："*" | 精确路径 "/editor" | 前缀通配 "/editor/*"（无正则，防 ReDoS）。 */
+export function matchesRoutePattern(
+  pattern: string | undefined,
+  pathname: string | undefined,
+): boolean {
+  if (!pattern || !pattern.trim() || pattern.trim() === '*') return true;
+  if (!pathname) return true;
+  const p = pattern.trim();
+  const cur = pathname.trim() || '/';
+  if (p.endsWith('/*')) {
+    const prefix = p.slice(0, -2);
+    return cur === prefix || cur.startsWith(`${prefix}/`);
+  }
+  return cur === p;
+}
+
 export function usableContributions(
   items: SlotContribution[],
   context: SlotVisibilityContext,
@@ -179,15 +242,27 @@ export function usableContributions(
 ): SlotContribution[] {
   return items.filter((c) => {
     if (entryOk && !entryOk(c)) return false;
+    if (!matchesRoutePattern(c.routePattern, context.pathname)) return false;
     return evalVisibleWhen(c.visibleWhen, context);
   });
 }
 
 export function sanitizeIContribution(c: SlotContribution): SlotContribution {
+  const triggerIcon = c.trigger?.icon;
+  const safeTrigger = c.trigger
+    ? {
+        ...c.trigger,
+        icon: triggerIcon && SLOT_ICON_WHITELIST.includes(triggerIcon) ? triggerIcon : undefined,
+        badgeText: typeof c.trigger.badgeText === 'string'
+          ? c.trigger.badgeText.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 4) || undefined
+          : undefined,
+      }
+    : undefined;
   return {
     ...c,
     order: typeof c.order === 'number' ? c.order : 100,
     icon: c.icon && SLOT_ICON_WHITELIST.includes(c.icon) ? c.icon : undefined,
+    trigger: safeTrigger,
   };
 }
 
