@@ -217,7 +217,7 @@ function CopyableWidgetView({
         <Button
           type="button"
           size="sm"
-          variant={copied ? 'primary' : 'outline'}
+          variant={copied ? 'default' : 'outline'}
           onClick={() => void onCopy()}
           disabled={!text}
           data-testid="plugin-copyable-btn"
