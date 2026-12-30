@@ -4,6 +4,7 @@ import { router } from './router';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Toaster } from './components/ui/toast';
 import { AppOverlayHost } from '@/features/plugins/AppOverlayHost';
+import { PluginPortalHost } from '@/features/plugins/PluginPortalHost';
 
 export function App() {
   return (
@@ -16,6 +17,8 @@ export function App() {
           新增/卸载插件无需改动这里。
         */}
         <AppOverlayHost />
+        {/* 全局插件浮窗停靠与 data-cw-mount 任意 DOM 锚点 Portal 投递宿主 */}
+        <PluginPortalHost />
         <Toaster />
       </Providers>
     </ErrorBoundary>
