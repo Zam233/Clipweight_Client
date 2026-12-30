@@ -8,6 +8,7 @@ import {
   Play, X, RefreshCw, ArrowUpRight,
 } from 'lucide-react';
 import { usePluginSlots } from '@/features/plugins/usePluginSlots';
+import { PluginMount } from '@/features/plugins/PluginMount';
 import { safePluginPath, usableContributions } from '@/features/plugins/slots';
 import { resolveSlotIcon } from '@/features/plugins/SlotIcon';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -146,6 +147,7 @@ export function AppSidebar({ autoCompact = false, drawerMode = false, onNavigate
 
       {/* ── Primary CTA + Quick Jump ── */}
       <div className={cn('pt-3 pb-2 space-y-1.5 shrink-0', collapsed ? 'px-2' : 'px-3')}>
+        <PluginMount id="shell.sidebar-header" context={{ pathname }} className="w-full" />
         {collapsed ? (
           <Tooltip content={t('nav.startCreate')} side="right">
             <Link
@@ -400,6 +402,7 @@ export function AppSidebar({ autoCompact = false, drawerMode = false, onNavigate
 
         <SidebarLink to="/settings" icon={Settings} label={t('nav.settings')} active={isActive('/settings')} collapsed={collapsed} onNavigate={onNavigate} />
         <SidebarLink to="/help" icon={HelpCircle} label={t('nav.help')} active={isActive('/help')} collapsed={collapsed} onNavigate={onNavigate} />
+        <PluginMount id="shell.sidebar-footer" context={{ pathname }} className="w-full pt-1" />
 
         {!drawerMode && collapsed && (
           <Tooltip content={t('nav.expandSidebar')} side="right">
