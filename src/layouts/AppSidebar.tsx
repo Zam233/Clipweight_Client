@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ComponentType } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import * as Popover from '@radix-ui/react-popover';
@@ -447,7 +447,7 @@ function SidebarLink({
   onNavigate,
 }: {
   to: string;
-  icon: typeof Home;
+  icon: ComponentType<{ className?: string }>;
   label: string;
   active: boolean;
   collapsed: boolean;
