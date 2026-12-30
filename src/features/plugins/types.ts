@@ -24,7 +24,11 @@ export type UIWidget =
   | UIRow
   | UIColumn
   | UIGroup
-  | UIFile;
+  | UIFile
+  | UICopyable
+  | UITabs
+  | UIBadge
+  | UIDivider;
 
 export interface UIWidgetBase {
   key?: string;
@@ -163,6 +167,48 @@ export interface UIFile extends UIWidgetBase {
   placeholder?: string;
 }
 
+/** 只读代码块/提示词展示框 + 一键复制按钮（纯声明式，零任意 JS）。 */
+export interface UICopyable extends UIWidgetBase {
+  type: 'copyable';
+  label?: string;
+  /** 静态展示文本 */
+  content?: string;
+  /** 从 UIRenderState 动态读取内容字段（非空时优先于 content） */
+  contentField?: string;
+  copyLabel?: string;
+  copiedLabel?: string;
+  /** 最大高度（px，默认 220，超出垂直滚动） */
+  maxHeight?: number;
+  /** 是否等宽字体（默认 true） */
+  monospace?: boolean;
+}
+
+export interface UITabItem {
+  id: string;
+  label: string;
+  children: UIWidget[];
+}
+
+/** 声明式多标签切换容器。 */
+export interface UITabs extends UIWidgetBase {
+  type: 'tabs';
+  defaultTab?: string;
+  items: UITabItem[];
+}
+
+/** 状态徽标。 */
+export interface UIBadge extends UIWidgetBase {
+  type: 'badge';
+  text?: string;
+  textField?: string;
+  tone?: 'ok' | 'warn' | 'error' | 'neutral';
+}
+
+/** 轻量分割线。 */
+export interface UIDivider extends UIWidgetBase {
+  type: 'divider';
+}
+
 /** Action triggered by button click */
 export interface UIAction {
   /** API endpoint (relative path like /api/tool/execute) */
@@ -178,6 +224,8 @@ export interface UIAction {
   successKey?: string;
   /** State key to set on error (stores error message) */
   errorKey?: string;
+  /** 标记为只读插件自有工具调用（路由到 action=tool_read，服务端强校验 permission_tier=read）。 */
+  readOnly?: boolean;
 }
 
 /** Runtime state managed by the renderer */
