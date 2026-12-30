@@ -10,6 +10,7 @@ import { useMemo, useState } from 'react';
 import { t as i18nT } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { computeTimelineDiff, mergeTimeline, type ModifiedClip } from './timelineDiff';
+import { asText } from '@/lib/render';
 import { useTimelineStore } from '@/stores/timelineStore';
 import { useHistoryStore } from '@/stores/historyStore';
 import { useAgentStore } from '@/stores/agentStore';
@@ -264,6 +265,16 @@ export function TimelineDiffView({
           {diff.summary.added > 0 && <Badge variant="success">+{diff.summary.added}</Badge>}
           {diff.summary.modified > 0 && <Badge variant="info">~{diff.summary.modified}</Badge>}
           {diff.summary.removed > 0 && <Badge variant="error">-{diff.summary.removed}</Badge>}
+          {diff.impact && (
+            <span className="text-caption text-on-surface-variant font-mono" data-testid="diff-impact-summary">
+              {diff.impact.durationDeltaSec === 0
+                ? '总长不变'
+                : `时长 ${diff.impact.durationDeltaSec > 0 ? '+' : ''}${diff.impact.durationDeltaSec.toFixed(2)}s`}
+              {diff.impact.audioAffected ? ' · 含音频' : ''}
+              {diff.impact.captionsAffected ? ' · 含字幕' : ''}
+              {diff.impact.animationsAffected ? ' · 含动画' : ''}
+            </span>
+          )}
           {mergeMode && (
             <>
               <Button size="sm" variant="ghost" onClick={selectAllMerge} data-testid="diff-select-all">
@@ -279,6 +290,16 @@ export function TimelineDiffView({
           </Button>
         </div>
       </div>
+
+      {diff.impact && diff.impact.lockConflicts.length > 0 && (
+        <div
+          data-testid="diff-lock-conflicts"
+          className="px-3.5 py-1.5 bg-amber-500/10 border-b border-amber-500/30 text-body-xs text-amber-300 shrink-0"
+        >
+          检测到 {diff.impact.lockConflicts.length} 处锁定冲突（合并时将自动保留原片段）：
+          {diff.impact.lockConflicts.slice(0, 3).map((c) => asText(c.message)).join('；')}
+        </div>
+      )}
 
       {sceneIds.length > 0 && (
         <div

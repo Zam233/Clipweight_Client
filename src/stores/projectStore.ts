@@ -12,6 +12,12 @@ interface ProjectState {
   lastSavedAt: string | null;
   saveError: boolean;
   saveNonce: number;
+  /** M4-01：项目单调修订号与 409 冲突告警（不覆盖本地编辑） */
+  projectRevision: number | null;
+  saveConflict: { expected: number; actual: number; message: string } | null;
+  /** MAT-02：独立来源限制与本地处理开关（两者分开设置、后端取交集） */
+  scopeProjectOnly: boolean;
+  scopeLocalOnly: boolean;
 
   voiceId: string | null;
   autoDub: boolean;
@@ -71,6 +77,10 @@ interface ProjectState {
   setSaving: (saving: boolean) => void;
   setLastSaved: (at: string | null) => void;
   setSaveError: (error: boolean) => void;
+  setProjectRevision: (rev: number | null) => void;
+  setSaveConflict: (conflict: { expected: number; actual: number; message: string } | null) => void;
+  setScopeProjectOnly: (v: boolean) => void;
+  setScopeLocalOnly: (v: boolean) => void;
   requestSave: () => void;
   setVoiceId: (id: string | null) => void;
   setAutoDub: (v: boolean) => void;
@@ -112,6 +122,10 @@ export const useProjectStore = create<ProjectState>((set) => ({
   lastSavedAt: null,
   saveError: false,
   saveNonce: 0,
+  projectRevision: null,
+  saveConflict: null,
+  scopeProjectOnly: false,
+  scopeLocalOnly: false,
 
   voiceId: null,
   autoDub: true,
@@ -150,6 +164,10 @@ export const useProjectStore = create<ProjectState>((set) => ({
   setSaving: (saving) => set({ isSaving: saving }),
   setLastSaved: (at) => set({ lastSavedAt: at }),
   setSaveError: (error) => set({ saveError: error }),
+  setProjectRevision: (rev) => set({ projectRevision: rev }),
+  setSaveConflict: (conflict) => set({ saveConflict: conflict }),
+  setScopeProjectOnly: (v) => set({ scopeProjectOnly: v }),
+  setScopeLocalOnly: (v) => set({ scopeLocalOnly: v }),
   requestSave: () => set((s) => ({ saveNonce: s.saveNonce + 1 })),
   setVoiceId: (id) => set({ voiceId: id }),
   setAutoDub: (v) => set({ autoDub: v }),
@@ -192,6 +210,10 @@ export const useProjectStore = create<ProjectState>((set) => ({
       lastSavedAt: null,
       saveError: false,
       saveNonce: 0,
+      projectRevision: null,
+      saveConflict: null,
+      scopeProjectOnly: false,
+      scopeLocalOnly: false,
       voiceId: null,
       autoDub: true,
       scriptText: '',

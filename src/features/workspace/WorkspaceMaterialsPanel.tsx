@@ -6,9 +6,10 @@ import { Button, Badge } from '@/components/ui';
 import { asText, textList } from '@/lib/render';
 import { connectSseStream, type SseStreamHandle } from '@/services/api/sseStream';
 import {
-  workspaceApi, type WorkspaceStatus, type WorkspaceMaterial, type WorkspaceEvent,
+  workspaceApi, type WorkspaceStatus, type WorkspaceMaterial, type WorkspaceEvent, type WorkspaceAnalysisItem,
 } from '@/services/api';
 import { useAssetStore } from '@/stores/assetStore';
+import { useProjectStore } from '@/stores/projectStore';
 import { mediaManager } from '@/services/media/mediaManager';
 
 /**
@@ -90,6 +91,15 @@ export function collectFailures(
   return Array.from(out.values()).slice(0, 50);
 }
 
+const ANALYSIS_LABELS: Record<string, string> = {
+  pending: '待分析',
+  analyzing: '分析中',
+  partial: '部分可用',
+  ready: '可检索',
+  failed: '分析失败',
+  removed: '已移除',
+};
+
 export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
   projectId: string;
   compact?: boolean;
@@ -97,6 +107,11 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
   const { t } = useTranslation();
   const [status, setStatus] = useState<WorkspaceStatus | null>(null);
   const [items, setItems] = useState<WorkspaceMaterial[]>([]);
+  const [analysisBySha, setAnalysisBySha] = useState<Record<string, WorkspaceAnalysisItem>>({});
+  const scopeProjectOnly = useProjectStore((s) => s.scopeProjectOnly);
+  const scopeLocalOnly = useProjectStore((s) => s.scopeLocalOnly);
+  const setScopeProjectOnly = useProjectStore((s) => s.setScopeProjectOnly);
+  const setScopeLocalOnly = useProjectStore((s) => s.setScopeLocalOnly);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -141,6 +156,20 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
       const list = await workspaceApi.materials(forProject);
       if (gen !== reloadGenRef.current) return;
       setItems(list.items ?? []);
+      if (typeof workspaceApi.analysis === 'function') {
+        try {
+          const page = await workspaceApi.analysis(forProject, { offset: 0, limit: 200 });
+          if (gen === reloadGenRef.current && Array.isArray(page?.items)) {
+            const map: Record<string, WorkspaceAnalysisItem> = {};
+            for (const row of page.items) {
+              if (row && row.sha256) map[asText(row.sha256)] = row;
+            }
+            setAnalysisBySha(map);
+          }
+        } catch {
+          /* 旧后端或测试桩未实现 /analysis 时静默降级 */
+        }
+      }
     } catch (e: unknown) {
       if (gen !== reloadGenRef.current) return;
       const err = e as { response?: { data?: { detail?: string } }; message?: string };
@@ -335,6 +364,34 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
         </p>
       )}
 
+      {/* MAT-02：独立区分来源范围「只用本项目」与处理边界「仅本地处理」，后端取交集 */}
+      <div
+        data-testid="workspace-scope-policy"
+        className="flex flex-wrap items-center gap-3 text-caption text-on-surface-variant"
+      >
+        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+          <input
+            type="checkbox"
+            data-testid="scope-project-only"
+            checked={scopeProjectOnly}
+            onChange={(e) => setScopeProjectOnly(e.target.checked)}
+          />
+          <span>只用本项目</span>
+        </label>
+        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+          <input
+            type="checkbox"
+            data-testid="scope-local-only"
+            checked={scopeLocalOnly}
+            onChange={(e) => setScopeLocalOnly(e.target.checked)}
+          />
+          <span>仅本地处理（禁止外发帧/转写/查询）</span>
+        </label>
+        {scopeProjectOnly && scopeLocalOnly && (
+          <span className="text-emerald-500 font-medium">策略交集生效：仅本项目 + 零外发</span>
+        )}
+      </div>
+
       {note && <p className="text-caption text-primary">{note}</p>}
       {error && <p className="text-caption text-error">{error}</p>}
 
@@ -412,6 +469,11 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
                 const transcriptPreview = asText(recSummary?.transcript_preview);
                 const rel = asText(m.rel) || asText(m.path);
                 const assetId = asText(m.sha256) || asText(m.asset_id) || rel;
+                const ana = analysisBySha[asText(m.sha256)];
+                const anaStatus = asText(ana?.status || m.analysis_status);
+                const anaLabel = anaStatus ? (ANALYSIS_LABELS[anaStatus] ?? anaStatus) : '';
+                const missingDims = textList(ana?.missing_dimensions);
+                const shotCount = Number(ana?.shot_count ?? m.shot_index?.shot_count ?? 0);
                 return (
                   <tr key={assetId} className="border-t border-outline-variant/20">
                     <td className="px-2 py-1 max-w-[240px] truncate" title={asText(m.path)}>{rel}</td>
@@ -420,6 +482,23 @@ export function WorkspaceMaterialsPanel({ projectId, compact = false }: {
                       <span className={asText(m.status) === 'indexed' ? 'text-primary' : 'text-on-surface-variant'}>
                         {asText(m.status)}
                       </span>
+                      {anaLabel && (
+                        <span
+                          data-testid={`material-analysis-status-${assetId}`}
+                          title={missingDims.length > 0 ? `缺失维度：${missingDims.join(', ')}` : ''}
+                          className={`ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] ${
+                            anaStatus === 'ready'
+                              ? 'bg-emerald-500/12 text-emerald-500'
+                              : anaStatus === 'partial'
+                                ? 'bg-amber-500/12 text-amber-400'
+                                : anaStatus === 'analyzing' || anaStatus === 'pending'
+                                  ? 'bg-primary/12 text-primary'
+                                  : 'bg-error/12 text-error'
+                          }`}
+                        >
+                          {anaLabel}{shotCount > 0 ? ` · ${shotCount}镜` : ''}
+                        </span>
+                      )}
                       {recStatus && (
                         <span
                           data-testid={`material-rec-status-${assetId}`}

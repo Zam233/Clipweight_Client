@@ -78,6 +78,10 @@ export interface Clip {
   start_sec: number;
   duration_sec: number;
   source_offset_sec: number;
+  /** M1/M4：原片素材与源区间溯源（老工程缺省 undefined 完全兼容） */
+  source_asset_id?: string | null;
+  source_start_sec?: number | null;
+  source_end_sec?: number | null;
 
   // Speed / Volume
   speed: number;
@@ -437,4 +441,112 @@ export function computeTotalDuration(tracks: Track[]): number {
     }
   }
   return maxEnd;
+}
+
+/** M4 / REV-02：片段级三类独立锁 */
+export interface ClipLocks {
+  lock_asset?: boolean;
+  lock_source_window?: boolean;
+  lock_timeline_slot?: boolean;
+}
+
+/** M4 / REV-01：剪辑决定备选素材条目 */
+export interface CandidateAlternative {
+  asset_id: string;
+  window_id?: string;
+  shot_ref?: string;
+  title?: string;
+  rank?: number;
+  final_score?: number | null;
+  verification?: 'verified' | 'unverified' | 'unavailable' | 'rejected' | string;
+  source_in_sec?: number | null;
+  source_out_sec?: number | null;
+  rights?: Record<string, unknown>;
+}
+
+/** M4 / REV-01：剪辑决定溯源详情（对应 GET /api/task/{id}/edit-decisions/{decision_id}） */
+export interface CutDecisionInspection {
+  schema_version: number;
+  task_id: string;
+  decision_id: string;
+  need_id: string;
+  scene_ids: string[];
+  phrase_ids: string[];
+  planned_ref: string;
+  actual_window_id: string;
+  asset_id: string;
+  media_mode: 'direct_source' | 'pretrimmed' | string;
+  source_range_sec: [number, number];
+  timeline_range_sec: [number, number];
+  rank: number;
+  reason: string;
+  override_reason: string;
+  locks: ClipLocks;
+  alternatives: CandidateAlternative[];
+  alternatives_total: number;
+  next_cursor: number | null;
+}
+
+/** M4 / REV-02：局部修改提案冲突项 */
+export interface EditProposalConflict {
+  code: string;
+  clip_id?: string;
+  track_id?: string;
+  message: string;
+}
+
+/** M4 / REV-02：局部修改提案差异摘要 */
+export interface EditProposalDiff {
+  touched_clips: Array<{
+    clip_id: string;
+    track_id: string;
+    before: Record<string, unknown>;
+    after: Record<string, unknown>;
+  }>;
+  affected_tracks: string[];
+  adjacent_transitions: Array<{ clip_id: string; edge: string; transition: string }>;
+  audio_affected: boolean;
+  captions_affected: boolean;
+  animations_affected: boolean;
+  duration_delta_sec: number;
+}
+
+/** M4 / REV-02 & REV-03：局部剪辑提案记录 */
+export interface EditProposal {
+  schema_version: number;
+  proposal_id: string;
+  project_id: string;
+  task_id: string;
+  run_id: string;
+  base_revision: number;
+  board_revision: number;
+  policy_digest: string;
+  dependency_digest: string;
+  touched_ids: string[];
+  diff: EditProposalDiff;
+  conflicts: EditProposalConflict[];
+  status: 'pending' | 'applied' | 'cancelled' | 'stale' | 'undone';
+  applied_revision: number | null;
+  pre_apply_version_id: string;
+}
+
+export interface EditProposalApplyReceipt {
+  schema_version: number;
+  proposal_id: string;
+  project_id: string;
+  status: 'applied';
+  applied_revision: number;
+  pre_apply_version_id: string;
+  idempotency_key: string;
+  diff: EditProposalDiff;
+}
+
+export interface EditProposalUndoReceipt {
+  schema_version: number;
+  proposal_id: string;
+  project_id: string;
+  status: 'undone';
+  restored_version_id: string;
+  revision: number;
+  idempotency_key: string;
 }
