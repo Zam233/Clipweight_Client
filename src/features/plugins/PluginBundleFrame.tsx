@@ -34,6 +34,7 @@ function withCsp(html: string): string {
 interface BundleMessage {
   type?: string;
   height?: number;
+  text?: unknown;
   api?: { endpoint?: string; method?: string; body?: unknown };
 }
 
@@ -77,6 +78,23 @@ export function PluginBundleFrame({ pluginId, title, contributionId }: {
 
       if (data.type === 'resize' && typeof data.height === 'number') {
         ref.current.style.height = `${Math.min(720, Math.max(80, Math.floor(data.height)))}px`;
+        return;
+      }
+      if (data.type === 'copy' && typeof data.text === 'string' && data.text.length <= 65536) {
+        const reply = (payload: unknown) => {
+          try {
+            ref.current?.contentWindow?.postMessage(payload, '*');
+          } catch {
+            /* ignore */
+          }
+        };
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(data.text)
+            .then(() => reply({ type: 'copy-result', ok: true }))
+            .catch(() => reply({ type: 'copy-result', ok: false }));
+        } else {
+          reply({ type: 'copy-result', ok: false });
+        }
         return;
       }
       if (data.type === 'call' && data.api?.endpoint) {
