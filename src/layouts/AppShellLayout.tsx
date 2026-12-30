@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { PluginMount, usePluginMountItems } from '@/features/plugins/PluginMount';
 import { AppSidebar, openCommandPalette } from './AppSidebar';
 
 /**
@@ -37,6 +38,7 @@ export function AppShellLayout() {
   const location = useLocation();
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const topbarItems = usePluginMountItems('shell.topbar-actions', { pathname: location.pathname, isDesktop });
 
   const inSettingsArea =
     location.pathname === '/settings'
@@ -83,14 +85,17 @@ export function AppShellLayout() {
               </span>
               <span className="text-body-sm font-bold text-on-surface">{t('common.appName')}</span>
             </div>
-            <button
-              type="button"
-              onClick={openCommandPalette}
-              aria-label={t('nav.quickJump')}
-              className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container cursor-pointer"
-            >
-              <Search className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <PluginMount id="shell.topbar-actions" context={{ pathname: location.pathname, isDesktop }} />
+              <button
+                type="button"
+                onClick={openCommandPalette}
+                aria-label={t('nav.quickJump')}
+                className="p-1.5 rounded-cw-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container cursor-pointer"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+            </div>
           </header>
         )}
 
@@ -123,8 +128,19 @@ export function AppShellLayout() {
           </div>
         )}
 
-        {/* 内容主区：局部 ErrorBoundary + 局部 Suspense + 轻量入场过渡 */}
+        {/* 内容主区：顶部插件扩展栏 + 局部 ErrorBoundary + 局部 Suspense */}
         <div className="relative z-10 flex-1 min-w-0 h-full overflow-hidden flex flex-col">
+          {isDesktop && topbarItems.length > 0 && (
+            <header
+              data-testid="app-shell-topbar"
+              className="h-11 shrink-0 flex items-center justify-end gap-2 px-4 border-b border-outline-variant/20 bg-surface-container-low/80 backdrop-blur-sm"
+            >
+              <PluginMount
+                id="shell.topbar-actions"
+                context={{ pathname: location.pathname, isDesktop }}
+              />
+            </header>
+          )}
           <ErrorBoundary region={t('common.appName')}>
             <Suspense fallback={<ContentPendingFallback />}>
               <div key={topSegment} className="cw-route-enter flex-1 min-h-0 h-full overflow-hidden flex flex-col">
