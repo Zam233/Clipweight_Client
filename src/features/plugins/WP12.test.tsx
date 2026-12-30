@@ -11,8 +11,8 @@ import type { UILayout } from './types';
 afterEach(() => cleanup());
 
 describe('WP-1.2 插件配置、图标白名单与布局渲染回归', () => {
-  it('SlotIcon 完整覆盖 SLOT_ICON_WHITELIST 全部 38 个图标', () => {
-    expect(SLOT_ICON_WHITELIST.length).toBe(38);
+  it('SlotIcon 完整覆盖 SLOT_ICON_WHITELIST 全部 39 个图标（含 CliBadge）', () => {
+    expect(SLOT_ICON_WHITELIST.length).toBe(39);
     for (const name of SLOT_ICON_WHITELIST) {
       expect(SLOT_ICON_MAP[name], `missing icon ${name}`).toBeDefined();
       expect(resolveSlotIcon(name)).toBe(SLOT_ICON_MAP[name]);
